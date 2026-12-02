@@ -1289,12 +1289,14 @@
 			yPos += offset.Y;
 		}
 
-		// On Linux desktop the container offset cached by onResize (FixedPosCheckElementX/Y) can be stale: the word
+		// The container offset cached by onResize (FixedPosCheckElementX/Y) can be stale: the word
 		// editor passes "id_main" (native viewer mode) while the caret lives in "id_main_view", which is shifted by the
-		// rulers. The hidden textarea then lands above the caret and the IME candidate window (IBus/Fcitx) covers the
-		// preedit text. Take the offset from the caret's own offset parent instead.
-		if (AscCommon.AscBrowser.isChrome && AscCommon.AscBrowser.isLinuxOS &&
-			this.Api.editorId === AscCommon.c_oEditorId.Document)
+		// rulers. The hidden textarea then lands away from the caret and the IME (IBus/Fcitx on Linux, TSF on Windows,
+		// the macOS input method) places its candidate window from the hidden textarea's composition text, covering the
+		// preedit text. Take the offset from the caret's own offset parent instead. Other editors and non-Chromium
+		// browsers are unchanged.
+		if (AscCommon.AscBrowser.isChrome &&
+			this.Api.editorId === AscCommon.c_oEditorId.Word)
 		{
 			var oContainer = oTarget.offsetParent || oTarget.parentNode;
 			if (oContainer)
@@ -1310,6 +1312,27 @@
 
 		this.HtmlArea.scrollTop = this.HtmlArea.scrollHeight;
 		//this.log("" + this.HtmlArea.scrollTop + ", " + this.HtmlArea.scrollHeight);
+
+		// The IME (IBus/Fcitx on Linux, TSF on Windows, the macOS input method) takes the cursor rectangle from the
+		// composition text inside this hidden textarea, not from the editor caret. With the default inline
+		// offset (left:-100px; top:-50px) the composition line sits far above/left of the caret, so the IME
+		// opens the candidate popup on the caret line and it covers the preedit text. Align the visible
+		// composition line with the caret instead: left edge at caret x, line bottom at caret bottom.
+		// The textarea stays invisible (color:transparent); other editors and non-Chromium browsers are unchanged.
+		if (AscCommon.AscBrowser.isChrome &&
+			this.Api.editorId === AscCommon.c_oEditorId.Word)
+		{
+			var oTargetRect = AscCommon.UI.getBoundingClientRect(oTarget);
+			var oDivRect    = AscCommon.UI.getBoundingClientRect(this.HtmlDiv);
+			var nLineHeight = parseFloat(window.getComputedStyle(this.HtmlArea).lineHeight);
+			if (isNaN(nLineHeight) || nLineHeight <= 0)
+				nLineHeight = 10;
+			// scrollTop = scrollHeight above: with several lines the composition line is the last
+			// visible one, whose bottom is the textarea's client bottom rather than the first line's.
+			var nVisibleHeight = (this.HtmlArea.scrollHeight > this.HtmlArea.clientHeight) ? this.HtmlArea.clientHeight : nLineHeight;
+			this.HtmlArea.style.left = (oTargetRect.left - oDivRect.left) + "px";
+			this.HtmlArea.style.top  = (oTargetRect.bottom - oDivRect.top - nVisibleHeight) + "px";
+		}
 
 		if (window.g_asc_plugins)
 			window.g_asc_plugins.onPluginEvent("onTargetPositionChanged");

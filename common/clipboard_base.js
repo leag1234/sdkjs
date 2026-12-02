@@ -27,6 +27,24 @@
 
 (function(window, undefined)
 {
+	// ElixirOffice local mode: internal (binary) pastes keep a map from the clipboard HTML so a picture whose
+	// blob: URL belongs to a closed window or another app instance can still be imported (wordcopypaste.js).
+	function eoSetPasteImageFallback(html)
+	{
+		var map = null;
+		try
+		{
+			var build = window["AscCommon"] && window["AscCommon"]["eoPasteImageFallbackFromHtml"];
+			map = typeof build === "function" ? build(html) : null;
+		}
+		catch (e)
+		{
+			map = null;
+		}
+		if (window["AscCommon"])
+			window["AscCommon"]["g_eoPasteImageFallback"] = map;
+	}
+
 	///
 	// api редактора должен иметь методы
 	// 1) asc_IsFocus(true /* bIsNaturalFocus */) - это принимаем ли мы сейчас клавиатуру.
@@ -401,6 +419,7 @@
 					});
 					AscCommon.g_specialPasteHelper.specialPasteData.images = _images.length ? _images : null;
 
+					eoSetPasteImageFallback(this.ClosureParams.getData("text/html"));
 					this.Api.asc_PasteData(AscCommon.c_oAscClipboardDataFormat.Internal, _internal.substr("asc_internalData2;".length), null, _text_format);
 					g_clipboardBase.Paste_End();
 					return false;
@@ -1222,6 +1241,7 @@
 				var _internal = data["text/x-custom"];
 				if (_internal && _internal.indexOf("asc_internalData2;") === 0)
 				{
+					eoSetPasteImageFallback(data["text/html"]);
 					t.Api.asc_PasteData(AscCommon.c_oAscClipboardDataFormat.Internal, _internal.substr("asc_internalData2;".length), null, data["text/plain"]);
 					t.Paste_End();
 					return;
@@ -1640,6 +1660,7 @@
 
 									if (undefined !== paste_data[AscCommon.c_oAscClipboardDataFormat.Internal])
 									{
+										eoSetPasteImageFallback(paste_data[AscCommon.c_oAscClipboardDataFormat.Html]);
 										Api.asc_PasteData(AscCommon.c_oAscClipboardDataFormat.Internal,
 											paste_data[AscCommon.c_oAscClipboardDataFormat.Internal].substr("asc_internalData2;".length),
 											null,

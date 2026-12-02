@@ -143,6 +143,43 @@ function ResetNewUrls(data, aUrls, aBuilderImagesByUrl, oImageMap)
     }
 }
 
+// ElixirOffice local mode: the binary clipboard data carries this frame's blob: picture URLs, which another
+// window or app instance cannot read once the source is gone. Each copied <img> keeps the URL the binary
+// writer emits (see prepareRasterImageIdForWrite) so paste can fall back to the rendered picture of the
+// same clipboard HTML, and only when the original cannot be fetched.
+function eoClipboardImageSource(graphic) {
+	try {
+		if (!graphic || !graphic.isImage || !graphic.isImage() || !graphic.blipFill || !graphic.blipFill.RasterImageId)
+			return null;
+		if (graphic.blipFill.srcRect)
+			return null; // cropped: the rendered fallback would be cropped twice
+		var id = graphic.blipFill.RasterImageId;
+		var local = AscCommon.g_oDocumentUrls.getImageLocal(id) || id;
+		var url = AscCommon.g_oDocumentUrls.getImageUrl(local);
+		return typeof url === "string" && 0 === url.indexOf("blob:") ? url : null;
+	} catch (e) {
+		return null;
+	}
+}
+
+function eoCollectPasteImageFallback(node) {
+	var map = null, total = 0, limit = 96 * 1024 * 1024;
+	var images = node && node.querySelectorAll ? node.querySelectorAll("img[data-eo-src]") : [];
+	for (var i = 0; i < images.length; i++) {
+		var key = images[i].getAttribute("data-eo-src"), value = images[i].getAttribute("src");
+		if (typeof key !== "string" || 0 !== key.indexOf("blob:") || typeof value !== "string" || 0 !== value.indexOf("data:image/"))
+			continue;
+		if (total + value.length > limit)
+			break;
+		map = map || {};
+		if (!Object.prototype.hasOwnProperty.call(map, key)) {
+			map[key] = value;
+			total += value.length;
+		}
+	}
+	return map;
+}
+
 //TODO на счёт коэффициэнта не нахожу подходящего преобразования. пересмотреть.
 var koef_mm_to_indent = 3.88;
 
@@ -531,6 +568,9 @@ CopyProcessor.prototype =
 					oImg.oAttributes["width"] = Math.round(_w);
 					oImg.oAttributes["height"] = Math.round(_h);
 					oImg.oAttributes["src"] = sSrc;
+					let sEoSrc = eoClipboardImageSource(oGraphicObj);
+					if (sEoSrc)
+						oImg.oAttributes["data-eo-src"] = CopyPasteCorrectString(sEoSrc);
 					oTarget.addChild(oImg);
                     break;
                 }
@@ -2093,6 +2133,9 @@ CopyProcessor.prototype =
 			attr["width"] = Math.round((bds.max_x - bds.min_x + 1) * g_dKoef_mm_to_pix);
 			attr["height"] = Math.round((bds.max_y - bds.min_y + 1) * g_dKoef_mm_to_pix);
 			attr["src"] = imageSrc;
+			let eoSrc = eoClipboardImageSource(drawing);
+			if (eoSrc)
+				attr["data-eo-src"] = CopyPasteCorrectString(eoSrc);
 			element.addChild(image);
 		}
 	},
@@ -2364,6 +2407,9 @@ CopyProcessor.prototype =
 			oImg.oAttributes["width"] = width;
 			oImg.oAttributes["height"] = height;
 			oImg.oAttributes["src"] = sSrc;
+			var sEoSrc = eoClipboardImageSource(oGraphicObj);
+			if (sEoSrc)
+				oImg.oAttributes["data-eo-src"] = CopyPasteCorrectString(sEoSrc);
 			if (this.api.DocumentReaderMode)
 				oImg.oAttributes["style"] = "max-width:100%;";
 			oDomTarget.addChild(oImg);
@@ -4227,6 +4273,10 @@ PasteProcessor.prototype =
 
 	Start : function (node, nodeDisplay, bDuplicate, fromBinary, text, callback) {
 		//PASTE
+		// Internal (binary) clipboard pastes have no node here: the clipboard handler already published the
+		// map from the clipboard HTML (eoSetPasteImageFallback in clipboard_base.js).
+		if (!this.bNested && (node || !fromBinary))
+			window['AscCommon']['g_eoPasteImageFallback'] = eoCollectPasteImageFallback(node);
 		var tempPresentation = !PasteElementsId.g_bIsDocumentCopyPaste && editor && editor.WordControl ? editor.WordControl.m_oLogicDocument : null;
 		var insertToPresentationWithoutSlides = tempPresentation && tempPresentation.Slides && !tempPresentation.Slides.length;
 
@@ -14595,6 +14645,12 @@ function addThemeImagesToMap(oImageMap, aDwnldUrls, aImages) {
   window["AscCommon"].Editor_Paste_Exec = Editor_Paste_Exec;
   window["AscCommon"].sendImgUrls = sendImgUrls;
   window["AscCommon"].PasteProcessor = PasteProcessor;
+  window["AscCommon"]["eoPasteImageFallbackFromHtml"] = function (html) {
+    if (typeof html !== "string" || -1 === html.indexOf("data-eo-src") || typeof DOMParser === "undefined")
+      return null;
+    // DOMParser builds an inert document: no script runs and no resource is loaded.
+    return eoCollectPasteImageFallback(new DOMParser().parseFromString(html, "text/html"));
+  };
   window["AscCommon"].GetContentFromHtml = GetContentFromHtml;
 
 

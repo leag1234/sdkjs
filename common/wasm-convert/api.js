@@ -17,6 +17,24 @@
    else if(code>=0xdc00&&code<=0xdfff)throw passwordError();
   }
  }
+ function isOdfEnvelope(bytes) {
+  if (bytes.length<4 || bytes[0]!==0x50 || bytes[1]!==0x4b || bytes[2]!==0x03 || bytes[3]!==0x04) return false;
+  var floor=Math.max(0,bytes.length-65557),end=-1;
+  for (var at=bytes.length-22;at>=floor;at--) {
+   if (bytes[at]===0x50&&bytes[at+1]===0x4b&&bytes[at+2]===0x05&&bytes[at+3]===0x06&&at+22+(bytes[at+20]|bytes[at+21]<<8)===bytes.length) { end=at; break; }
+  }
+  if (end<0) return false;
+  var count=bytes[end+10]|bytes[end+11]<<8,offset=bytes[end+16]|bytes[end+17]<<8|bytes[end+18]<<16|bytes[end+19]<<24;
+  if (count!==3 || offset+ (bytes[end+12]|bytes[end+13]<<8|bytes[end+14]<<16|bytes[end+15]<<24) > end) return false;
+  var names=[],at=offset;
+  for (var i=0;i<count;i++) {
+   if (at+46>bytes.length || bytes[at]!==0x50||bytes[at+1]!==0x4b||bytes[at+2]!==0x01||bytes[at+3]!==0x02) return false;
+   var nl=bytes[at+28]|bytes[at+29]<<8;names.push(String.fromCharCode.apply(null,bytes.subarray(at+46,at+46+nl)));
+   at+=46+nl+(bytes[at+30]|bytes[at+31]<<8)+(bytes[at+32]|bytes[at+33]<<8);
+  }
+  names.sort();
+  return names[0]==='META-INF/manifest.xml'&&names[1]==='encrypted-package'&&names[2]==='mimetype';
+ }
  async function convert(input,from,to,options) {
   options=options||{};
   passwordOption(options.openPassword);passwordOption(options.savePassword);
@@ -24,11 +42,23 @@
   if (!formats[from] || !formats[to]) throw error('format','Unsupported conversion format');
   if (!(input instanceof Uint8Array) && !(input instanceof ArrayBuffer)) throw error('input','Expected document bytes');
   if (options.signal && options.signal.aborted) throw error('cancelled','Conversion cancelled');
-  var runtime=new URL(options.runtime || 'runtime/c2293bc350da-a30297f48aa9-st/',base);
+  var runtime=new URL(options.runtime || 'runtime/f77735e26e75-ebce3cfc1c14-st/',base);
   if (!runtime.pathname.endsWith('/')) runtime.pathname += '/';
   if (runtime.origin !== window.location.origin) throw error('runtime','Conversion runtime must be same-origin');
   var bytes=new Uint8Array(input instanceof ArrayBuffer?input.slice(0):input.slice()),files=[];
   if (!bytes.length) throw error('input','Document is empty');
+  if (['odt','ods','odp'].indexOf(from)>=0 && isOdfEnvelope(bytes)) {
+   if (options.openPassword===undefined) throw error('password-required','This document is password-protected');
+   var bridge=window.eoDesktop || (window.parent && window.parent.eoDesktop);
+   if (!bridge || typeof bridge.odfEnvelope!=='function') throw error('unsupported-encryption','This document uses an encryption this build cannot open');
+   try { bytes=new Uint8Array(await bridge.odfEnvelope(bytes,options.openPassword)); }
+   catch(e) {
+    var message=e && e.message ? String(e.message).replace(/^Error invoking remote method '[^']*':\s*(Error:\s*)?/,'') : '';
+    if (e && (e.code==='password-incorrect' || /password is incorrect/i.test(message))) throw error('password-incorrect',message||'The password is incorrect');
+    throw error('conversion',message||'The document could not be decrypted');
+   }
+   options=Object.assign({},options);delete options.openPassword;
+  }
   var fonts=window.EOWasmFonts;
   if (!fonts) throw error('font','Shared font service is unavailable');
   var preparation=fonts.prepareFS({FS:{mkdirTree:function(){},writeFile:function(path,data){files.push({path:path,bytes:data.slice()});}}},options.fontNames||[]);
