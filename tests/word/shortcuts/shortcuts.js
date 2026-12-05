@@ -1418,5 +1418,128 @@
 
 			TurnOffRecalculate();
 		});
+
+		function MakeKeyEvent(nKeyCode, bCtrl, bShift, bAlt)
+		{
+			const e = new AscCommon.CKeyboardEvent();
+			e.KeyCode = nKeyCode;
+			e.CtrlKey = !!bCtrl;
+			e.ShiftKey = !!bShift;
+			e.AltKey = !!bAlt;
+			e.MacCmdKey = false;
+			return e;
+		}
+
+		function GetShortcutAction(nKeyCode, bCtrl, bShift, bAlt)
+		{
+			return editor.asc_getShortcutAction(nKeyCode, bCtrl, bShift, bAlt);
+		}
+
+		QUnit.test('Check Spanish localized shortcuts', (assert) =>
+		{
+			const T = Asc.c_oAscDocumentShortcutType;
+			const K = Asc.c_oAscKeyCodes;
+
+			// The app applies the interface locale once the full API is loaded (tmpInterfaceLocale otherwise).
+			const wasLoaded = editor.isLoadFullApi;
+			editor.isLoadFullApi = true;
+			editor.asc_setLocale('es');
+
+			// Each row of the Spanish table fires its action.
+			assert.strictEqual(GetShortcutAction(K.KeyN, true, false, false), T.Bold, 'es: Ctrl+N is Bold');
+			assert.strictEqual(GetShortcutAction(K.KeyK, true, false, false), T.Italic, 'es: Ctrl+K is Italic');
+			assert.strictEqual(GetShortcutAction(K.KeyS, true, false, false), T.Underline, 'es: Ctrl+S is Underline');
+			assert.strictEqual(GetShortcutAction(K.KeyT, true, false, false), T.CenterPara, 'es: Ctrl+T is CenterPara');
+			assert.strictEqual(GetShortcutAction(K.KeyQ, true, false, false), T.LeftPara, 'es: Ctrl+Q is LeftPara');
+			assert.strictEqual(GetShortcutAction(K.KeyD, true, false, false), T.RightPara, 'es: Ctrl+D is RightPara');
+			assert.strictEqual(GetShortcutAction(K.KeyJ, true, false, false), T.JustifyPara, 'es: Ctrl+J is JustifyPara');
+			assert.strictEqual(GetShortcutAction(K.KeyE, true, false, false), T.EditSelectAll, 'es: Ctrl+E is SelectAll');
+			assert.strictEqual(GetShortcutAction(K.KeyB, true, false, false), T.OpenFindDialog, 'es: Ctrl+B is Find');
+			assert.strictEqual(GetShortcutAction(K.KeyL, true, false, false), T.OpenFindAndReplaceMenu, 'es: Ctrl+L is Replace');
+			assert.strictEqual(GetShortcutAction(K.KeyI, true, false, false), T.MoveToLocation, 'es: Ctrl+I is GoTo');
+			assert.strictEqual(GetShortcutAction(K.KeyG, true, false, false), T.Save, 'es: Ctrl+G is Save');
+			assert.strictEqual(GetShortcutAction(K.KeyR, true, false, false), T.CloseFile, 'es: Ctrl+R is Close');
+			assert.strictEqual(GetShortcutAction(K.KeyP, true, false, false), T.PrintPreviewAndPrint, 'es: Ctrl+P is Print');
+			assert.strictEqual(GetShortcutAction(K.KeyK, true, false, true), T.InsertHyperlink, 'es: Ctrl+Alt+K is Hyperlink');
+
+			// The English meanings of these letters must not fire in Spanish.
+			assert.strictEqual(GetShortcutAction(K.KeyB, true, false, false) === T.Bold, false, 'es: Ctrl+B is no longer Bold');
+			assert.strictEqual(GetShortcutAction(K.KeyI, true, false, false) === T.Italic, false, 'es: Ctrl+I is no longer Italic');
+			assert.strictEqual(GetShortcutAction(K.KeyE, true, false, false) === T.CenterPara, false, 'es: Ctrl+E is no longer CenterPara');
+			assert.strictEqual(GetShortcutAction(K.KeyL, true, false, false) === T.LeftPara, false, 'es: Ctrl+L is no longer LeftPara');
+			assert.strictEqual(GetShortcutAction(K.KeyR, true, false, false) === T.RightPara, false, 'es: Ctrl+R is no longer RightPara');
+			assert.strictEqual(GetShortcutAction(K.KeyA, true, false, false) === T.EditSelectAll, false, 'es: Ctrl+A is no longer SelectAll');
+			assert.strictEqual(GetShortcutAction(K.KeyN, true, false, false) === T.SpecialOptionsNestTable, false, 'es: Ctrl+N is no longer NestTable');
+			assert.strictEqual(GetShortcutAction(K.KeyS, true, false, false) === T.Save, false, 'es: Ctrl+S is no longer Save');
+			assert.strictEqual(GetShortcutAction(K.KeyK, true, false, false) === T.InsertHyperlink, false, 'es: Ctrl+K no longer Hyperlink');
+			assert.strictEqual(GetShortcutAction(K.KeyT, true, false, false) === T.HangingIndent, false, 'es: Ctrl+T is no longer HangingIndent');
+			assert.strictEqual(GetShortcutAction(K.KeyQ, true, false, false) === T.ResetParagraph, false, 'es: Ctrl+Q is no longer ResetParagraph');
+			assert.strictEqual(GetShortcutAction(K.KeyD, true, false, false) === T.InsertEndnoteNow, false, 'es: Ctrl+D is no longer Endnote');
+
+			// Unchanged rows still work in Spanish.
+			assert.strictEqual(GetShortcutAction(K.KeyZ, true, false, false), T.EditUndo, 'es: Ctrl+Z still Undo');
+			assert.strictEqual(GetShortcutAction(K.KeyY, true, false, false), T.EditRedo, 'es: Ctrl+Y still Redo');
+			assert.strictEqual(GetShortcutAction(K.Digit1, true, false, true), T.ApplyHeading1, 'es: Ctrl+Alt+1 still Heading1');
+			assert.strictEqual(GetShortcutAction(K.F7, false, false, false), T.SpellingAndGrammar, 'es: F7 still Spelling');
+
+			// Firing: formatting and alignment rows act on the document.
+			ClearDocumentAndAddParagraph('Hello world');
+			logicDocument.SelectAll();
+			ExecuteShortcut(GetShortcutAction(K.KeyN, true, false, false));
+			assert.strictEqual(GetDirectTextPr().GetBold(), true, 'es: Ctrl+N makes selection bold');
+			ExecuteShortcut(GetShortcutAction(K.KeyN, true, false, false));
+			assert.strictEqual(GetDirectTextPr().GetBold(), false, 'es: Ctrl+N toggles bold off');
+			ExecuteShortcut(GetShortcutAction(K.KeyK, true, false, false));
+			assert.strictEqual(GetDirectTextPr().GetItalic(), true, 'es: Ctrl+K makes selection italic');
+			ExecuteShortcut(GetShortcutAction(K.KeyS, true, false, false));
+			assert.strictEqual(GetDirectTextPr().GetUnderline(), true, 'es: Ctrl+S underlines selection');
+
+			ExecuteShortcut(GetShortcutAction(K.KeyT, true, false, false));
+			assert.strictEqual(GetDirectParaPr().GetJc(), AscCommon.align_Center, 'es: Ctrl+T centers');
+			ExecuteShortcut(GetShortcutAction(K.KeyQ, true, false, false));
+			assert.strictEqual(GetDirectParaPr().GetJc(), AscCommon.align_Left, 'es: Ctrl+Q aligns left');
+			ExecuteShortcut(GetShortcutAction(K.KeyD, true, false, false));
+			assert.strictEqual(GetDirectParaPr().GetJc(), AscCommon.align_Right, 'es: Ctrl+D aligns right');
+			ExecuteShortcut(GetShortcutAction(K.KeyJ, true, false, false));
+			assert.strictEqual(GetDirectParaPr().GetJc(), AscCommon.align_Justify, 'es: Ctrl+J justifies');
+
+			ExecuteShortcut(GetShortcutAction(K.KeyE, true, false, false));
+			assert.strictEqual(logicDocument.IsSelectionUse(), true, 'es: Ctrl+E selects all');
+
+			editor.asc_setLocale('en-US');
+			editor.isLoadFullApi = wasLoaded;
+		});
+
+		QUnit.test('Check English shortcuts unchanged', (assert) =>
+		{
+			const T = Asc.c_oAscDocumentShortcutType;
+			const K = Asc.c_oAscKeyCodes;
+
+			editor.asc_setLocale('en-US');
+			editor.Shortcuts.Reset();
+			editor.initDefaultShortcuts();
+			editor.Shortcuts.ApplyFromStorage(new Asc.CAscShortcut(T.OpenFindDialog, K.KeyF, true, false, false, false));
+			editor.Shortcuts.ApplyFromStorage(new Asc.CAscShortcut(T.OpenFindAndReplaceMenu, K.KeyH, true, false, false, false));
+			editor.Shortcuts.ApplyFromStorage(new Asc.CAscShortcut(T.OpenExistingFile, K.KeyO, true, false, false, false));
+			editor.Shortcuts.ApplyFromStorage(new Asc.CAscShortcut(T.CloseFile, K.KeyW, true, false, false, false));
+
+			assert.strictEqual(GetShortcutAction(K.KeyB, true, false, false), T.Bold, 'en: Ctrl+B is Bold');
+			assert.strictEqual(GetShortcutAction(K.KeyI, true, false, false), T.Italic, 'en: Ctrl+I is Italic');
+			assert.strictEqual(GetShortcutAction(K.KeyU, true, false, false), T.Underline, 'en: Ctrl+U is Underline');
+			assert.strictEqual(GetShortcutAction(K.KeyE, true, false, false), T.CenterPara, 'en: Ctrl+E is CenterPara');
+			assert.strictEqual(GetShortcutAction(K.KeyL, true, false, false), T.LeftPara, 'en: Ctrl+L is LeftPara');
+			assert.strictEqual(GetShortcutAction(K.KeyR, true, false, false), T.RightPara, 'en: Ctrl+R is RightPara');
+			assert.strictEqual(GetShortcutAction(K.KeyF, true, false, false), T.OpenFindDialog, 'en: Ctrl+F is Find');
+			assert.strictEqual(GetShortcutAction(K.KeyH, true, false, false), T.OpenFindAndReplaceMenu, 'en: Ctrl+H is Replace');
+			assert.strictEqual(GetShortcutAction(K.KeyA, true, false, false), T.EditSelectAll, 'en: Ctrl+A is SelectAll');
+			assert.strictEqual(GetShortcutAction(K.KeyO, true, false, false), T.OpenExistingFile, 'en: Ctrl+O is Open');
+			assert.strictEqual(GetShortcutAction(K.KeyS, true, false, false), T.Save, 'en: Ctrl+S is Save');
+			assert.strictEqual(GetShortcutAction(K.KeyK, true, false, false), T.InsertHyperlink, 'en: Ctrl+K is Hyperlink');
+
+			ClearDocumentAndAddParagraph('Hello world');
+			logicDocument.SelectAll();
+			ExecuteShortcut(GetShortcutAction(K.KeyB, true, false, false));
+			assert.strictEqual(GetDirectTextPr().GetBold(), true, 'en: Ctrl+B makes selection bold');
+		});
 	});
 })(window);

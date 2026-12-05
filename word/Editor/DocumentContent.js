@@ -3021,10 +3021,12 @@ CDocumentContent.prototype.AddNewParagraph = function(bForceAdd)
 				var nContentPos = this.CurPos.ContentPos;
 
 				var oParaEndRun = Item.GetParaEndRun();
+				var nAutoCorrectResult = 0;
 				if (oParaEndRun)
-					oParaEndRun.ProcessAutoCorrectOnParaEnd();
+					nAutoCorrectResult = oParaEndRun.ProcessAutoCorrectOnParaEnd();
 
-				this.CurPos.ContentPos = nContentPos;
+				if (!(nAutoCorrectResult & AscWord.AUTOCORRECT_FLAGS_TABLES))
+					this.CurPos.ContentPos = nContentPos;
 			}
 		}
 		else if (type_Table === Item.GetType() || type_BlockLevelSdt === Item.GetType())

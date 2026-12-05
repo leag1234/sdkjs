@@ -40,6 +40,9 @@
 		this.DoubleSpaceWithPeriod  = false;
 		this.FirstLetterOfSentences = true;
 		this.FirstLetterOfCells     = true;
+		this.TwoInitialCapitals     = true;
+		this.BorderLines            = true;
+		this.Tables                 = true;
 		this.Hyperlinks             = true;
 		this.FirstLetterExceptions  = new AscCommon.CFirstLetterExceptions();
 	}
@@ -75,6 +78,26 @@
 	CAutoCorrectSettings.prototype.IsFirstLetterOfCells = function()
 	{
 		return this.FirstLetterOfCells;
+	};
+	CAutoCorrectSettings.prototype.IsBorderLines = function()
+	{
+		return this.BorderLines;
+	};
+	CAutoCorrectSettings.prototype.SetBorderLines = function(bVal)
+	{
+		this.BorderLines = bVal;
+	};
+	CAutoCorrectSettings.prototype.IsTables = function()
+	{
+		return this.Tables;
+	};
+	CAutoCorrectSettings.prototype.SetTables = function(bVal)
+	{
+		this.Tables = bVal;
+	};
+	CAutoCorrectSettings.prototype.IsTwoInitialCapitals = function()
+	{
+		return this.TwoInitialCapitals;
 	};
 	CAutoCorrectSettings.prototype.IsHyperlinks = function()
 	{
@@ -112,6 +135,10 @@
 	CAutoCorrectSettings.prototype.SetFirstLetterOfCells = function(bVal)
 	{
 		this.FirstLetterOfCells = bVal;
+	};
+	CAutoCorrectSettings.prototype.SetTwoInitialCapitals = function(bVal)
+	{
+		this.TwoInitialCapitals = bVal;
 	};
 	CAutoCorrectSettings.prototype.SetHyperlinks = function(bVal)
 	{

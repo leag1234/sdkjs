@@ -6721,5 +6721,53 @@ $(function () {
 		assert.strictEqual(g_cCalcRecursion.nRelativeError, 0.00001, 'API: UpdateCalcSettings. CalcRecursion check: "nRelativeError" is "0.00001"');
 	});
 
+	QUnit.test('Test: "Leading decimal numbers"', function (assert) {
+		oParser = new parserFormula('.3*5', "A1", ws);
+		assert.ok(oParser.parse(), '=.3*5 parses');
+		assert.strictEqual(oParser.calculate().getValue(), 1.5, '=.3*5 -> 1.5');
+
+		oParser = new parserFormula('-.5+1', "A1", ws);
+		assert.ok(oParser.parse(), '=-.5+1 parses');
+		assert.strictEqual(oParser.calculate().getValue(), 0.5, '=-.5+1 -> 0.5');
+
+		oParser = new parserFormula('.5E2', "A1", ws);
+		assert.ok(oParser.parse(), '=.5E2 parses');
+		assert.strictEqual(oParser.calculate().getValue(), 50, '=.5E2 -> 50');
+
+		oParser = new parserFormula('0.3*5', "A1", ws);
+		assert.ok(oParser.parse(), '=0.3*5 parses');
+		assert.strictEqual(oParser.calculate().getValue(), 1.5, '=0.3*5 -> 1.5');
+	});
+
+	QUnit.test('Test: "Leading decimal numbers, localized separator"', function (assert) {
+		AscCommon.parserHelp.setDigitSeparator(',');
+		try {
+			oParser = new parserFormula(',3*5', "A1", ws);
+			assert.ok(oParser.parse(true, true), '=,3*5 parses');
+			assert.strictEqual(oParser.calculate().getValue(), 1.5, '=,3*5 -> 1.5');
+
+			oParser = new parserFormula('- ,5+1', "A1", ws);
+			assert.ok(oParser.parse(true, true), '=- ,5+1 parses');
+			assert.strictEqual(oParser.calculate().getValue(), 0.5, '=- ,5+1 -> 0.5');
+		} finally {
+			AscCommon.parserHelp.setDigitSeparator('.');
+		}
+	});
+
+	QUnit.test('Test: "Plain input: lone separator stays text, leading-decimal is a number"', function (assert) {
+		var frCulture = {Name: 'fr-FR', NumberDecimalSeparator: ',', NumberGroupSeparator: '\u00A0'};
+		var enCulture = {Name: 'en-US', NumberDecimalSeparator: '.', NumberGroupSeparator: ','};
+		// A lone separator is not a number (Excel keeps it as text)
+		assert.notOk(AscCommon.g_oFormatParser.isLocaleNumber(',', frCulture), 'lone "," (fr) is not a number');
+		assert.notOk(AscCommon.g_oFormatParser.isLocaleNumber('.', enCulture), 'lone "." (en) is not a number');
+		// Leading-decimal plain input is a number (Excel: ",3" in a French cell -> 0,3)
+		assert.ok(AscCommon.g_oFormatParser.isLocaleNumber('0,3', frCulture), '"0,3" (fr) is a number');
+		assert.strictEqual(AscCommon.g_oFormatParser.parseLocaleNumber('0,3', frCulture), 0.3, '"0,3" (fr) -> 0.3');
+		assert.ok(AscCommon.g_oFormatParser.isLocaleNumber(',3', frCulture), '",3" (fr) is a number');
+		assert.strictEqual(AscCommon.g_oFormatParser.parseLocaleNumber(',3', frCulture), 0.3, '",3" (fr) -> 0.3');
+		assert.ok(AscCommon.g_oFormatParser.isLocaleNumber('.3', enCulture), '".3" (en) is a number');
+		assert.strictEqual(AscCommon.g_oFormatParser.parseLocaleNumber('.3', enCulture), 0.3, '".3" (en) -> 0.3');
+	});
+
 	wb.dependencyFormulas.unlockRecal();
 });

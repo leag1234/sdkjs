@@ -1371,6 +1371,7 @@ function CDocument(DrawingDocument, isMainLogicDocument)
     this.TurnOffRecalc          = 0;
     this.TurnOffInterfaceEvents = false;
     this.TurnOffRecalcCurPos    = false;
+    this.TableRowEndMark        = null; // transient end-of-row caret mark {Table, Row}
 
 	this.Numbering           = new AscWord.CNumbering();               // Форматный класс для хранения всех нумераций согласно формату
 	this.NumberingApplicator = new AscWord.CNumberingApplicator(this); // Класс для применения нумерации к текущему выделение
@@ -7619,6 +7620,8 @@ CDocument.prototype.GetSelectionBounds = function()
 };
 CDocument.prototype.Selection_SetStart         = function(X, Y, MouseEvent)
 {
+	this.TableRowEndMark = null;
+
     var bInText      = (null === this.IsInText(X, Y, this.CurPage) ? false : true);
     var bTableBorder = (null === this.IsTableBorder(X, Y, this.CurPage) ? false : true);
     var nInDrawing   = this.DrawingObjects.IsInDrawingObject(X, Y, this.CurPage, this);
@@ -8750,6 +8753,12 @@ CDocument.prototype.IsUseInDocument = function(Id)
 };
 CDocument.prototype.OnKeyDown = function(e)
 {
+	// The end-of-row mark survives only a plain Enter (and bare modifier keys)
+	if (this.TableRowEndMark
+		&& !(13 === e.KeyCode && !e.CtrlKey && !e.ShiftKey && !e.AltKey && !e.MetaKey)
+		&& 16 !== e.KeyCode && 17 !== e.KeyCode && 18 !== e.KeyCode)
+		this.TableRowEndMark = null;
+
 	this.sendEvent("asc_onBeforeKeyDown", e);
 	
 	// if (e.KeyCode < 34 || e.KeyCode > 40)
@@ -10176,6 +10185,8 @@ CDocument.prototype.executeShortcut = function(type)
 };
 CDocument.prototype.OnKeyPress = function(e)
 {
+	this.TableRowEndMark = null;
+
 	var Code;
 	if (null != e.Which)
 		Code = e.Which;
@@ -10210,6 +10221,8 @@ CDocument.prototype.CheckEnterSpaceAction = function()
 };
 CDocument.prototype.EnterText = function(value)
 {
+	this.TableRowEndMark = null;
+
 	if (undefined === value
 		|| null === value
 		|| (Array.isArray(value) && !value.length))
@@ -19601,6 +19614,10 @@ CDocument.prototype.controller_AddNewParagraph = function(bRecalculate, bForceAd
 	if (this.CurPos.ContentPos < 0)
 		return false;
 
+	// Enter over a selection replaces it: the end-of-row mark no longer applies
+	if (true === this.Selection.Use)
+		this.TableRowEndMark = null;
+
 	// Сначала удаляем заселекченую часть
 	if (true === this.Selection.Use)
 	{
@@ -19748,10 +19765,13 @@ CDocument.prototype.controller_AddNewParagraph = function(bRecalculate, bForceAd
 			var nContentPos = this.CurPos.ContentPos;
 
 			var oParaEndRun = Item.GetParaEndRun();
+			var nAutoCorrectResult = 0;
 			if (oParaEndRun)
-				oParaEndRun.ProcessAutoCorrectOnParaEnd();
+				nAutoCorrectResult = oParaEndRun.ProcessAutoCorrectOnParaEnd();
 
-			this.CurPos.ContentPos = nContentPos;
+			// The table autocorrection puts the caret into the first cell by itself
+			if (!(nAutoCorrectResult & AscWord.AUTOCORRECT_FLAGS_TABLES))
+				this.CurPos.ContentPos = nContentPos;
 		}
 	}
 	else if (type_Table === Item.GetType() || type_BlockLevelSdt === Item.GetType())
@@ -19760,6 +19780,9 @@ CDocument.prototype.controller_AddNewParagraph = function(bRecalculate, bForceAd
 		// данная таблица - первый элемент, тогда добавляем параграф до таблицы.
 
 		let newPos = -1;
+		if (this.TableRowEndMark && Item.TryAddRowAtEndMark && Item.TryAddRowAtEndMark())
+			return;
+
 		if (Item.IsCursorAtBegin(true) && (0 === this.CurPos.ContentPos || !this.Content[this.CurPos.ContentPos - 1].IsParagraph()))
 			newPos = this.CurPos.ContentPos;
 		else if (Item.IsCursorAtEnd() && (this.Content.length - 1 === this.CurPos.ContentPos || !this.Content[this.CurPos.ContentPos + 1].IsParagraph()))
@@ -25486,6 +25509,52 @@ CDocument.prototype.SetAutoCorrectFirstLetterOfSentences = function(isCorrect)
 CDocument.prototype.IsAutoCorrectFirstLetterOfSentences = function()
 {
 	return this.AutoCorrectSettings.IsFirstLetterOfSentences();
+};
+/**
+ * Sets the "border lines" AutoFormat as you type option (---, ___, === ... then Enter)
+ * @param {boolean} isCorrect
+ */
+CDocument.prototype.SetAutoCorrectBorderLines = function(isCorrect)
+{
+	this.AutoCorrectSettings.SetBorderLines(isCorrect);
+};
+/**
+ * @return {boolean}
+ */
+CDocument.prototype.IsAutoCorrectBorderLines = function()
+{
+	return this.AutoCorrectSettings.IsBorderLines();
+};
+/**
+ * Sets the "tables" AutoFormat as you type option (+---+---+ then Enter)
+ * @param {boolean} isCorrect
+ */
+CDocument.prototype.SetAutoCorrectTables = function(isCorrect)
+{
+	this.AutoCorrectSettings.SetTables(isCorrect);
+};
+/**
+ * @return {boolean}
+ */
+CDocument.prototype.IsAutoCorrectTables = function()
+{
+	return this.AutoCorrectSettings.IsTables();
+};
+/**
+ * Выставляем настройку атозамены двух первых прописных букв
+ * @param {boolean} isCorrect
+ */
+CDocument.prototype.SetAutoCorrectTwoInitialCapitals = function(isCorrect)
+{
+	this.AutoCorrectSettings.SetTwoInitialCapitals(isCorrect);
+};
+/**
+ * Запрашиваем настройку атозамены двух первых прописных букв
+ * @return {boolean}
+ */
+CDocument.prototype.IsAutoCorrectTwoInitialCapitals = function()
+{
+	return this.AutoCorrectSettings.IsTwoInitialCapitals();
 };
 /**
  * Выставляем настройку атозамены для первого символа в ячейке таблицы

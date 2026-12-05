@@ -1195,12 +1195,25 @@
 			AscCommon.oGeneralEditFormatCache.cleanCache();
 			AscCommon.oNumFormatCache.cleanCache();
 		}
+		// #144: localized Word shortcuts (Spanish). Applied on top of the current map, so user-customized
+		// shortcuts are kept; the interface language only changes with a reload.
+		if (this.Shortcuts)
+			AscCommon.applyLocalizedShortcuts(this.Shortcuts, val);
+	};
+
+	asc_docs_api.prototype.asc_applyLocalizedShortcuts = function()
+	{
+		if (this.Shortcuts)
+		{
+			AscCommon.applyLocalizedShortcuts(this.Shortcuts, this.InterfaceLocale);
+		}
 	};
 
 	asc_docs_api.prototype.asc_getLocale = function()
 	{
 		return this.InterfaceLocale;
 	};
+	asc_docs_api.prototype['asc_applyLocalizedShortcuts'] = asc_docs_api.prototype.asc_applyLocalizedShortcuts;
 
 	asc_docs_api.prototype.ChangeReaderMode  = function()
 	{
@@ -13015,6 +13028,30 @@ background-repeat: no-repeat;\
 
 		return oLogicDocument.SetAutoCorrectFirstLetterOfSentences(isCorrect);
 	};
+	asc_docs_api.prototype.asc_SetAutoCorrectTwoInitialCapitals = function(isCorrect)
+	{
+		var oLogicDocument = this.WordControl.m_oLogicDocument;
+		if (!oLogicDocument)
+			return;
+
+		return oLogicDocument.SetAutoCorrectTwoInitialCapitals(isCorrect);
+	};
+	asc_docs_api.prototype.asc_SetAutoCorrectBorderLines = function(isCorrect)
+	{
+		var oLogicDocument = this.WordControl.m_oLogicDocument;
+		if (!oLogicDocument)
+			return;
+
+		return oLogicDocument.SetAutoCorrectBorderLines(isCorrect);
+	};
+	asc_docs_api.prototype.asc_SetAutoCorrectTables = function(isCorrect)
+	{
+		var oLogicDocument = this.WordControl.m_oLogicDocument;
+		if (!oLogicDocument)
+			return;
+
+		return oLogicDocument.SetAutoCorrectTables(isCorrect);
+	};
 	asc_docs_api.prototype.asc_SetAutoCorrectHyperlinks = function(isCorrect)
 	{
 		var oLogicDocument = this.WordControl.m_oLogicDocument;
@@ -16639,6 +16676,9 @@ background-repeat: no-repeat;\
 	asc_docs_api.prototype['asc_SetAutoCorrectSmartQuotes']             = asc_docs_api.prototype.asc_SetAutoCorrectSmartQuotes;
 	asc_docs_api.prototype['asc_SetAutoCorrectHyphensWithDash']         = asc_docs_api.prototype.asc_SetAutoCorrectHyphensWithDash;
 	asc_docs_api.prototype['asc_SetAutoCorrectFirstLetterOfSentences']  = asc_docs_api.prototype.asc_SetAutoCorrectFirstLetterOfSentences;
+	asc_docs_api.prototype['asc_SetAutoCorrectTwoInitialCapitals']      = asc_docs_api.prototype.asc_SetAutoCorrectTwoInitialCapitals;
+	asc_docs_api.prototype['asc_SetAutoCorrectBorderLines']      = asc_docs_api.prototype.asc_SetAutoCorrectBorderLines;
+	asc_docs_api.prototype['asc_SetAutoCorrectTables']      = asc_docs_api.prototype.asc_SetAutoCorrectTables;
 	asc_docs_api.prototype['asc_SetAutoCorrectHyperlinks']              = asc_docs_api.prototype.asc_SetAutoCorrectHyperlinks;
 	asc_docs_api.prototype['asc_SetAutoCorrectFirstLetterOfCells']      = asc_docs_api.prototype.asc_SetAutoCorrectFirstLetterOfCells;
 	asc_docs_api.prototype['asc_SetAutoCorrectDoubleSpaceWithPeriod']   = asc_docs_api.prototype.asc_SetAutoCorrectDoubleSpaceWithPeriod;

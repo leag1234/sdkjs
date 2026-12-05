@@ -167,6 +167,7 @@
 	editor.asc_haveSpaceBeforeParagraph = AscCommon.DocumentEditorApi.prototype.asc_haveSpaceBeforeParagraph.bind(editor);
 	editor.asc_haveSpaceAfterParagraph = AscCommon.DocumentEditorApi.prototype.asc_haveSpaceAfterParagraph.bind(editor);
 	editor.initCollaborativeEditing = AscCommon.DocumentEditorApi.prototype.initCollaborativeEditing.bind(editor);
+	editor.asc_setLocale = AscCommon.DocumentEditorApi.prototype.asc_setLocale.bind(editor);
 	editor.asc_PasteData = AscCommon.DocumentEditorApi.prototype.asc_PasteData.bind(editor);
 	editor.GoToHeader = AscCommon.DocumentEditorApi.prototype.GoToHeader.bind(editor);
 	

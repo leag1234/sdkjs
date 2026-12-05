@@ -1059,8 +1059,85 @@
 		return null;
 	}
 
+	// Localized shortcut profiles (Windows). Each entry: {action, key, ctrl, shift, alt, keepExisting}.
+	// Only shortcuts that differ from the English set are listed; everything else stays default.
+	// Spanish (es) profile: Microsoft Word for Windows with a Spanish interface (decided by the lead;
+	// the Microsoft es-es support page mixes translated and untranslated English keys and is not usable).
+	const c_oAscLocalizedShortcuts = {
+		'es': [
+			{action: Asc.c_oAscDocumentShortcutType.Bold,                  key: keyCodes.KeyN, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.Italic,                key: keyCodes.KeyK, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.Underline,             key: keyCodes.KeyS, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.CenterPara,            key: keyCodes.KeyT, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.LeftPara,              key: keyCodes.KeyQ, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.RightPara,             key: keyCodes.KeyD, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.JustifyPara,           key: keyCodes.KeyJ, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.PrintPreviewAndPrint,  key: keyCodes.KeyP, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.EditSelectAll,         key: keyCodes.KeyE, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.OpenFindDialog,        key: keyCodes.KeyB, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.OpenFindAndReplaceMenu, key: keyCodes.KeyL, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.MoveToLocation,        key: keyCodes.KeyI, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.Save,                  key: keyCodes.KeyG, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.OpenExistingFile,      key: keyCodes.KeyA, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.CloseFile,             key: keyCodes.KeyR, ctrl: true,  shift: false, alt: false},
+			{action: Asc.c_oAscDocumentShortcutType.InsertHyperlink,       key: keyCodes.KeyK, ctrl: true,  shift: false, alt: true}
+		]
+	};
+
+	function getLocalizedShortcuts(sLocale)
+	{
+		if (!sLocale)
+			return null;
+		const sLang = ('' + sLocale).toLowerCase().split('-')[0];
+		return c_oAscLocalizedShortcuts[sLang] || null;
+	}
+
+	// Actions that lose their English shortcut entirely in a locale.
+	const c_oAscLocalizedRemoveOnly = {
+		es: [
+			Asc.c_oAscDocumentShortcutType.HangingIndent,
+			Asc.c_oAscDocumentShortcutType.ResetParagraph,
+			Asc.c_oAscDocumentShortcutType.SpecialOptionsNestTable
+		]
+	};
+
+	function getLocalizedRemoveOnly(sLocale)
+	{
+		if (!sLocale)
+			return null;
+		const sLang = ('' + sLocale).toLowerCase().split('-')[0];
+		return c_oAscLocalizedRemoveOnly[sLang] || null;
+	}
+
+	// Applies a localized profile on top of the current shortcut map.
+	// For each entry, every existing binding of the same key combination is
+	// removed first, then the localized action is bound to that key. This makes
+	// the English meaning of the same letters (e.g. Ctrl+B bold) stop firing.
+	function applyLocalizedShortcuts(oShortcuts, sLocale)
+	{
+		const arrProfile = getLocalizedShortcuts(sLocale);
+		if (!arrProfile || !oShortcuts)
+			return;
+		for (let i = 0; i < arrProfile.length; i++)
+		{
+			const oEntry = arrProfile[i];
+			oShortcuts.Remove(oEntry.key, oEntry.ctrl, oEntry.shift, oEntry.alt, false);
+			oShortcuts.Add(oEntry.action, oEntry.key, oEntry.ctrl, oEntry.shift, oEntry.alt, false);
+		}
+		const arrRemoveOnly = getLocalizedRemoveOnly(sLocale);
+		if (arrRemoveOnly)
+		{
+			for (let i = 0; i < arrRemoveOnly.length; i++)
+				oShortcuts.RemoveByType(arrRemoveOnly[i]);
+		}
+	}
+
 	window["Asc"]["c_oAscDefaultShortcuts"] = window["Asc"].c_oAscDefaultShortcuts = c_oAscDefaultShortcuts;
 	window["Asc"]["c_oAscUnlockedShortcutActionTypes"] = window["Asc"].c_oAscUnlockedShortcutActionTypes = c_oAscUnlockedShortcutActionTypes;
+	window["AscCommon"].c_oAscLocalizedShortcuts = c_oAscLocalizedShortcuts;
+	window["AscCommon"].getLocalizedShortcuts = getLocalizedShortcuts;
+	window["AscCommon"].applyLocalizedShortcuts = applyLocalizedShortcuts;
+	window["AscCommon"].getLocalizedRemoveOnly = getLocalizedRemoveOnly;
 	window["AscCommon"].getStringFromShortcutType = getStringFromShortcutType;
 	window["AscCommon"].getShortcutTypeFromString = getShortcutTypeFromString;
 })();

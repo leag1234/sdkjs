@@ -11984,9 +11984,9 @@ ParaRun.prototype.ProcessAutoCorrectOnParaEnd = function(nHistoryActions)
 {
 	var oParaEnd = this.GetParaEnd();
 	if (!oParaEnd)
-		return;
+		return 0;
 
-	this.ProcessAutoCorrect(0, oParaEnd.GetAutoCorrectFlags(), nHistoryActions);
+	return this.ProcessAutoCorrect(0, oParaEnd.GetAutoCorrectFlags(), nHistoryActions);
 };
 ParaRun.prototype.CollectTextToUnicode = function(ListForUnicode, oSettings)
 {

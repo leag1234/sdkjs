@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html>
+<head>
+	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8"/>
+	<title>IME candidate window position tests</title>
+	<link type="text/css" href="https://cdnjs.cloudflare.com/ajax/libs/qunit/2.16.0/qunit.css" rel="stylesheet" media="screen"/>
+	<script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/qunit/2.16.0/qunit.js"></script>
+	<script type="text/javascript" src="https://cdnjs.cloudflare.com/ajax/libs/xregexp/3.2.0/xregexp-all.min.js"></script>
+	<script type="text/javascript" src="../../../develop/sdkjs/word/scripts.js"></script>
+	<script type="text/javascript">
+		window.sdk_scripts.forEach(function(item)
+		{
+			document.write('<script type="text/javascript" src="' + item + '"><\/script>');
+		});
+	</script>
+</head>
+<body>
+<div id="editor_sdk" style="position:relative; width:800px; height:600px;">
+	<div id="ime_parent" style="position:absolute; left:50px; top:50px; width:700px; height:500px;">
+		<div id="ime_target" style="position:absolute; left:120px; top:80px; width:10px; height:20px;"></div>
+	</div>
+</div>
+<h1 id="qunit-header">IME candidate window position</h1>
+<h2 id="qunit-banner"></h2>
+<div id="qunit-testrunner-toolbar"></div>
+<h2 id="qunit-userAgent"></h2>
+<ol id="qunit-tests"></ol>
+<div id="qunit-fixture">test markup, will be hidden</div>
+<script type="text/javascript">
+QUnit.config.autostart = false;
+
+function makeInput()
+{
+	var api = {
+		editorId: AscCommon.c_oEditorId.Word,
+		isMobileVersion: false,
+		isViewMode: false,
+		isUseOldMobileVersion: function() { return false; },
+		getTextInputOffset: function() { return { X: 0, Y: 0 }; },
+		Input_UpdatePos: function() {}
+	};
+	var input = new AscCommon.CTextInput(api);
+	input.init("ime_target", "ime_parent");
+	return input;
+}
+
+function measureWidth(input, text)
+{
+	var ctx = document.createElement("canvas").getContext("2d");
+	var font = window.getComputedStyle(input.HtmlArea).font;
+	if (font)
+		ctx.font = font;
+	return ctx.measureText(text).width;
+}
+
+function textareaCaretX(input)
+{
+	var divRect = input.HtmlDiv.getBoundingClientRect();
+	var areaLeft = parseFloat(input.HtmlArea.style.left) || 0;
+	var text = input.HtmlArea.value || "";
+	var end = (typeof input.HtmlArea.selectionEnd === "number") ? input.HtmlArea.selectionEnd : text.length;
+	return divRect.left + areaLeft + measureWidth(input, text.substring(0, end));
+}
+
+function editorCaretX(input)
+{
+	return document.getElementById("ime_target").getBoundingClientRect().left;
+}
+
+QUnit.module("IME candidate position");
+
+QUnit.test("composition: textarea caret aligns with editor caret (short)", function(assert)
+{
+	var input = makeInput();
+	input.IsComposition = true;
+	input.HtmlArea.value = "こんにちは";
+	input.HtmlArea.selectionEnd = input.HtmlArea.value.length;
+	input.move(0, 0);
+	assert.ok(Math.abs(textareaCaretX(input) - editorCaretX(input)) <= 2,
+		"caret x " + textareaCaretX(input) + " vs editor " + editorCaretX(input));
+});
+
+QUnit.test("composition: textarea caret aligns with editor caret (long, 35 chars)", function(assert)
+{
+	var input = makeInput();
+	var long = "あいうえおかきくけこさしすせそたちつてとなにぬねのはひふへほまみむめも";
+	input.IsComposition = true;
+	input.HtmlArea.value = long;
+	input.HtmlArea.selectionEnd = long.length;
+	input.move(0, 0);
+	assert.ok(Math.abs(textareaCaretX(input) - editorCaretX(input)) <= 2,
+		"caret x " + textareaCaretX(input) + " vs editor " + editorCaretX(input));
+});
+
+QUnit.test("no composition: textarea left edge stays at editor caret", function(assert)
+{
+	var input = makeInput();
+	input.IsComposition = false;
+	input.HtmlArea.value = "";
+	input.move(0, 0);
+	var divRect = input.HtmlDiv.getBoundingClientRect();
+	var areaLeft = parseFloat(input.HtmlArea.style.left) || 0;
+	assert.ok(Math.abs(divRect.left + areaLeft - editorCaretX(input)) <= 2,
+		"left edge " + (divRect.left + areaLeft) + " vs editor " + editorCaretX(input));
+});
+
+QUnit.start();
+</script>
+</body>
+</html>

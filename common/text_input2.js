@@ -142,6 +142,17 @@
 
 	var CTextInputPrototype = CTextInput2.prototype;
 
+	// Shared canvas 2d context used to measure text with the textarea font.
+	CTextInputPrototype._measureContext = null;
+	try
+	{
+		CTextInputPrototype._measureContext = document.createElement("canvas").getContext("2d");
+	}
+	catch (e)
+	{
+		CTextInputPrototype._measureContext = null;
+	}
+
 	const TEXT_INPUT_DEBUG = false;
 	CTextInputPrototype.log = function(value)
 	{
@@ -1263,6 +1274,30 @@
 		this.moveAccurateInfo.y = y;
 		this.moveAccurateInfo.id = setTimeout(this.moveAccurateFunc, 20);
 	};
+	// Width in pixels of the text before the textarea caret (the composition
+	// text during composition), measured with the textarea computed font.
+	CTextInputPrototype.getCompositionTextWidth = function()
+	{
+		if (!this.HtmlArea)
+			return 0;
+		var text = this.HtmlArea.value || "";
+		var end = (typeof this.HtmlArea.selectionEnd === "number") ? this.HtmlArea.selectionEnd : text.length;
+		if (end > text.length)
+			end = text.length;
+		if (end <= 0)
+			return 0;
+		text = text.substring(0, end);
+		var ctx = CTextInputPrototype._measureContext;
+		if (ctx)
+		{
+			var font = window.getComputedStyle(this.HtmlArea).font;
+			if (font)
+				ctx.font = font;
+			return ctx.measureText(text).width;
+		}
+		return text.length * 8;
+	};
+
 	CTextInputPrototype.move = function(x, y)
 	{
 		if (this.Api.isUseOldMobileVersion())
@@ -1330,7 +1365,15 @@
 			// scrollTop = scrollHeight above: with several lines the composition line is the last
 			// visible one, whose bottom is the textarea's client bottom rather than the first line's.
 			var nVisibleHeight = (this.HtmlArea.scrollHeight > this.HtmlArea.clientHeight) ? this.HtmlArea.clientHeight : nLineHeight;
-			this.HtmlArea.style.left = (oTargetRect.left - oDivRect.left) + "px";
+			// During composition the editor caret is already at the end of the
+			// composed text, and the IME places its candidate window at the
+			// textarea caret (left edge + width of the composition text inside
+			// the textarea). Aligning the left edge with the editor caret would
+			// count that offset twice, so align the textarea caret instead.
+			var nLeft = oTargetRect.left - oDivRect.left;
+			if (this.IsComposition)
+				nLeft -= this.getCompositionTextWidth();
+			this.HtmlArea.style.left = nLeft + "px";
 			this.HtmlArea.style.top  = (oTargetRect.bottom - oDivRect.top - nVisibleHeight) + "px";
 		}
 

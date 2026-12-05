@@ -8952,6 +8952,13 @@ function parserFormula( formula, parent, _ws ) {
 			}
 		};
 
+		// #143: with a comma decimal separator (French, German...), ",3" where an operand is expected is the
+		// number 0,3 (Excel reads it so), not an argument separator. Pure test: it must not move ph.pCurrPos.
+		var isLeadingDecimalComma = function (formula, pos) {
+			return FormulaSeparators.digitSeparator === "," && parseResult.operand_expected &&
+				/^ *,\d/.test(formula.substring(pos));
+		};
+
 		while (ph.pCurrPos < this.Formula.length) {
 			ph.operand_str = this.Formula[ph.pCurrPos];
 
@@ -8989,7 +8996,7 @@ function parserFormula( formula, parent, _ws ) {
 					}
 					return false;
 				}
-			}/*Comma & arguments union*/ else if (parserHelp.isComma.call(ph, this.Formula, ph.pCurrPos)) {
+			}/*Comma & arguments union*/ else if (!isLeadingDecimalComma(this.Formula, ph.pCurrPos) && parserHelp.isComma.call(ph, this.Formula, ph.pCurrPos)) {
 				if (!parseCommaAndArgumentsUnion()) {
 					if (ignoreErrors) {
 						setArgInfo();

@@ -40,6 +40,9 @@
 	const AUTOCORRECT_FLAGS_DOUBLE_SPACE_WITH_PERIOD = 0x00000040;
 	const AUTOCORRECT_FLAGS_SYMBOLS                  = 0x00000080;
 	const AUTOCORRECT_FLAGS_TEXT_REPLACE             = 0x00000100; // ElixirOffice: "Replace text as you type"
+	const AUTOCORRECT_FLAGS_TWO_INITIAL_CAPITALS     = 0x00000200;
+	const AUTOCORRECT_FLAGS_BORDER_LINES             = 0x00000400; // ElixirOffice: ---, ___, === ... then Enter
+	const AUTOCORRECT_FLAGS_TABLES                   = 0x00000800; // ElixirOffice: +---+---+ then Enter
 
 	// Word's default AutoCorrect entries for symbols: (c) (r) (tm) (e)
 	const AUTOCORRECT_SYMBOLS = [["(tm", 0x2122], ["(c", 0x00A9], ["(r", 0x00AE], ["(e", 0x20AC]];
@@ -141,6 +144,12 @@
 
 		this.private_CheckAsYouType();
 
+		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_TABLES, this.private_ProcessTableFromLine))
+			return this.private_Return();
+
+		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_BORDER_LINES, this.private_ProcessBorderLine))
+			return this.private_Return();
+
 		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_DOUBLE_SPACE_WITH_PERIOD, this.private_ProcessDoubleSpaceWithPeriod))
 			return this.private_Return();
 
@@ -162,14 +171,30 @@
 		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_TEXT_REPLACE, this.private_ProcessTextReplaceAutoCorrect))
 			return this.private_Return();
 
-		if ((this.Result & AUTOCORRECT_FLAGS_TEXT_REPLACE) && !this.private_CollectTextBefore())
-			return this.private_Return();
+		if (this.Result & AUTOCORRECT_FLAGS_TEXT_REPLACE)
+		{
+			this.private_UpdatePos();
+
+			if (!this.private_CollectTextBefore())
+				return this.private_Return();
+		}
 
 		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_HYPHEN_WITH_DASH, this.private_ProcessSpaceHyphenWithDashAutoCorrect))
 			return this.private_Return();
 
 		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_HYPERLINK, this.private_ProcessHyperlinkAutoCorrect))
 			return this.private_Return();
+
+		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_TWO_INITIAL_CAPITALS, this.private_ProcessTwoInitialCapitalsAutoCorrect))
+			return this.private_Return();
+
+		if (this.Result & AUTOCORRECT_FLAGS_TWO_INITIAL_CAPITALS)
+		{
+			this.private_UpdatePos();
+
+			if (!this.private_CollectTextBefore())
+				return this.private_Return();
+		}
 
 		if (!this.private_ProcessAutoCorrect(AUTOCORRECT_FLAGS_FIRST_LETTER_SENTENCE, this.private_ProcessCapitalizeFirstLetterOfSentencesAutoCorrect))
 			return this.private_Return();
@@ -703,6 +728,16 @@
 		var arrElements = oRunElementsBefore.GetElements();
 		if (arrElements.length > 0 && para_Text === arrElements[0].Type && 45 === arrElements[0].Value)
 		{
+			var oTempRunElementsBefore = new CParagraphRunElements(oRunElementsBefore.GetContentPositions()[0], 1, null, false);
+			oTempRunElementsBefore.SetBreakOnMath(true);
+			oTempRunElementsBefore.SetSaveContentPositions(true);
+			oParagraph.GetPrevRunElements(oTempRunElementsBefore);
+			var arrPreviousElements = oTempRunElementsBefore.GetElements();
+			if (arrPreviousElements.length <= 0
+				|| !(arrPreviousElements[0].IsLetter() || arrPreviousElements[0].IsDigit())
+				|| arrPreviousElements[0].Type === para_End)
+				return false;
+
 			if (this.private_IsDocumentLocked())
 				return false;
 
@@ -751,7 +786,8 @@
 				return false;
 		}
 
-		var oChangePos = null;
+		var oChangePos   = null;
+		var nRemoveCount = 1;
 		if (para_Text === arrElements[nElementsCount - 1].Type && 45 === arrElements[nElementsCount - 1].Value)
 		{
 			if (arrElements.length > 1 && para_Text === arrElements[nElementsCount - 2].Type && 45 !== arrElements[nElementsCount - 2].Value)
@@ -767,16 +803,28 @@
 		}
 		else
 		{
-			var oTempRunElementsBefore = new CParagraphRunElements(oRunElementsBefore.GetContentPositions()[nElementsCount - 1], 3, null, false);
+			var oTempRunElementsBefore = new CParagraphRunElements(oRunElementsBefore.GetContentPositions()[nElementsCount - 1], 4, null, false);
 			oTempRunElementsBefore.SetBreakOnMath(true);
 			oTempRunElementsBefore.SetSaveContentPositions(true);
 			oParagraph.GetPrevRunElements(oTempRunElementsBefore);
 			arrElements = oTempRunElementsBefore.GetElements();
-			if (3 === arrElements.length
+			var isHyphen = function(oEl) {return para_Text === oEl.Type && 45 === oEl.Value;};
+			if (arrElements.length >= 3
 				&& para_Space === arrElements[0].Type
-				&& para_Text === arrElements[1].Type && 45 === arrElements[1].Value
+				&& isHyphen(arrElements[1])
 				&& para_Space === arrElements[2].Type)
+			{
 				oChangePos = oTempRunElementsBefore.GetContentPositions()[1];
+			}
+			else if (4 === arrElements.length
+				&& para_Space === arrElements[0].Type
+				&& isHyphen(arrElements[1])
+				&& isHyphen(arrElements[2])
+				&& para_Space === arrElements[3].Type)
+			{
+				oChangePos   = oTempRunElementsBefore.GetContentPositions()[2];
+				nRemoveCount = 2;
+			}
 		}
 
 		if (oChangePos)
@@ -791,7 +839,7 @@
 					return false;
 
 				oDocument.StartAction(AscDFH.historydescription_Document_AutoCorrectHyphensWithDash);
-				oRun.RemoveFromContent(nInRunPos, 1);
+				oRun.RemoveFromContent(nInRunPos, nRemoveCount);
 				oRun.AddToContent(nInRunPos, new AscWord.CRunText(8211));
 				oDocument.Recalculate();
 				oDocument.FinalizeAction();
@@ -884,6 +932,269 @@
 		}
 
 		return false;
+	};
+	/**
+	 * Returns the text of the paragraph if it consists only of plain text typed up to the paragraph end, together with
+	 * the positions of all its characters (nearest to the caret first)
+	 * @returns {?{text: string, positions: Array}}
+	 */
+	CRunAutoCorrect.prototype.private_GetWholeParagraphText = function()
+	{
+		let oParagraph = this.Paragraph;
+		if (!this.AsYouType
+			|| !oParagraph.bFromDocument
+			|| !(this.RunItem && this.RunItem.IsParaEnd())
+			|| oParagraph.GetNumPr())
+			return null;
+
+		let oRunElementsBefore = new CParagraphRunElements(this.ContentPos, g_nMaxElements, [para_Text], false);
+		oRunElementsBefore.SetBreakOnBadType(true);
+		oRunElementsBefore.SetBreakOnDifferentClass(true);
+		oRunElementsBefore.SetBreakOnMath(true);
+		oRunElementsBefore.SetSaveContentPositions(true);
+		oParagraph.GetPrevRunElements(oRunElementsBefore);
+
+		let arrElements = oRunElementsBefore.GetElements();
+		let nCount      = arrElements.length;
+		if (nCount < 3)
+			return null;
+
+		let sText = "";
+		for (let nIndex = 0; nIndex < nCount; ++nIndex)
+		{
+			if (para_Text !== arrElements[nCount - 1 - nIndex].Type)
+				return null;
+
+			sText += String.fromCodePoint(arrElements[nCount - 1 - nIndex].Value);
+		}
+
+		// There must be nothing else (drawings, fields, ...) in the paragraph
+		if (oParagraph.GetText({ParaSeparator : "", Numbering : false}) !== sText)
+			return null;
+
+		return {text : sText, positions : oRunElementsBefore.GetContentPositions()};
+	};
+	/**
+	 * "---", "___", "===", "***", "~~~", "###" followed by Enter turn into a bottom border of the paragraph
+	 * @returns {boolean}
+	 */
+	CRunAutoCorrect.prototype.private_ProcessBorderLine = function()
+	{
+		let oDocument  = this.Document;
+		let oParagraph = this.Paragraph;
+
+		if (!oDocument.IsAutoCorrectBorderLines())
+			return false;
+
+		let oInfo = this.private_GetWholeParagraphText();
+		if (!oInfo || !/^(-{3,}|_{3,}|={3,}|\*{3,}|~{3,}|#{3,})$/.test(oInfo.text))
+			return false;
+
+		// type, size in points
+		let oType = AscWord.BorderType;
+		let oMap  = {
+			"-" : [oType.single, 0.75],
+			"_" : [oType.single, 1.5],
+			"=" : [oType.double, 0.75],
+			"*" : [oType.dotted, 3],
+			"~" : [oType.wave, 0.75],
+			"#" : [oType.thinThickThinSmallGap, 2.25]
+		};
+		let arrInfo = oMap[oInfo.text.charAt(0)];
+		if (!arrInfo)
+			return false;
+
+		if (this.private_IsDocumentLocked())
+			return false;
+
+		oDocument.StartAction(AscDFH.historydescription_Document_AutoCorrectCommon);
+
+		for (let nPos = 0; nPos < oInfo.positions.length; ++nPos)
+			oParagraph.RemoveRunElement(oInfo.positions[nPos]);
+
+		let oBorder   = new CDocumentBorder();
+		oBorder.Color = new CDocumentColor(0, 0, 0);
+		oBorder.Space = 1 * g_dKoef_pt_to_mm;
+		oBorder.Size  = arrInfo[1] * g_dKoef_pt_to_mm;
+		oBorder.Value = arrInfo[0];
+		oParagraph.Set_Border(oBorder, AscDFH.historyitem_Paragraph_Borders_Bottom);
+
+		oDocument.Recalculate();
+		oDocument.FinalizeAction();
+		return true;
+	};
+	/**
+	 * "+----+------+" followed by Enter is replaced with a one-row table, one column per dash group
+	 * @returns {boolean}
+	 */
+	CRunAutoCorrect.prototype.private_ProcessTableFromLine = function()
+	{
+		let oDocument  = this.Document;
+		let oParagraph = this.Paragraph;
+
+		if (!oDocument.IsAutoCorrectTables())
+			return false;
+
+		let oParent = oParagraph.GetParent();
+		if (!oParent || oParent.IsTableCellContent() || !oParent.Content)
+			return false;
+
+		let oInfo = this.private_GetWholeParagraphText();
+		if (!oInfo || !/^\+(-+\+)+$/.test(oInfo.text))
+			return false;
+
+		let nIndex = oParent.Content.indexOf(oParagraph);
+		if (nIndex < 0 || oParent.Content.length <= nIndex + 1)
+			return false;
+
+		let arrCols = oInfo.text.substring(1, oInfo.text.length - 1).split("+").map(function(s) {return s.length;});
+		let nCols   = arrCols.length;
+		let nTotal  = arrCols.reduce(function(a, b) {return a + b;}, 0);
+
+		let nWidth = 0;
+		if (oParent === oDocument)
+		{
+			let nPage      = Math.max(0, oParagraph.GetAbsolutePage(0));
+			let oPageField = oDocument.Get_PageFields(nPage);
+			let oSectPr    = oDocument.SectionsInfo.GetSectPrByElement(oParagraph);
+			let nAdd       = oDocument.GetCompatibilityMode() <= AscCommon.document_compatibility_mode_Word14 ? 2 * 1.9 : 0;
+
+			nWidth = oPageField.XLimit - oPageField.X + nAdd;
+			if (oSectPr && oSectPr.GetColumnCount() > 1)
+			{
+				for (let nCol = 0, nColsCount = oSectPr.GetColumnCount(); nCol < nColsCount; ++nCol)
+				{
+					let nColWidth = oSectPr.Get_ColumnWidth(nCol);
+					if (nWidth > nColWidth)
+						nWidth = nColWidth;
+				}
+				nWidth += nAdd;
+			}
+		}
+		else
+		{
+			nWidth = oParent.XLimit - oParent.X;
+		}
+		nWidth = Math.max(nWidth, nCols * 2 * 1.9);
+
+		if (this.private_IsDocumentLocked())
+			return false;
+
+		oDocument.StartAction(AscDFH.historydescription_Document_AutoCorrectCommon);
+
+		let arrGrid = [];
+		for (let nCol = 0; nCol < nCols; ++nCol)
+			arrGrid.push(nWidth * arrCols[nCol] / nTotal);
+
+		let oTable = new CTable(oDocument.GetDrawingDocument(), oParent, true, 1, nCols, arrGrid);
+		oTable.SetParagraphPrOnAdd(oParagraph);
+
+		oParent.Add_ToContent(nIndex, oTable);
+		oParent.Remove_FromContent(nIndex + 1, 1, false);
+
+		oTable.MoveCursorToStartPos(false);
+		oParent.CurPos.ContentPos = nIndex;
+
+		oDocument.Recalculate();
+		oDocument.FinalizeAction();
+		return true;
+	};
+	CRunAutoCorrect.prototype.private_ProcessTwoInitialCapitalsAutoCorrect = function()
+	{
+		let oDocument          = this.Document;
+		let oParagraph         = this.Paragraph;
+		let oRunElementsBefore = new CParagraphRunElements(this.ContentPos, g_nMaxElements, [para_Text], false);
+		oRunElementsBefore.SetBreakOnBadType(true);
+		oRunElementsBefore.SetBreakOnDifferentClass(true);
+		oRunElementsBefore.SetBreakOnMath(true);
+		oRunElementsBefore.SetSaveContentPositions(true);
+		oParagraph.GetPrevRunElements(oRunElementsBefore);
+
+		let arrElements = oRunElementsBefore.GetElements();
+
+		if (!this.AsYouType || !oDocument.IsAutoCorrectTwoInitialCapitals())
+			return false;
+
+		if (arrElements.length < 3)
+			return false;
+
+		let arrCodePoints = [];
+		// Elements are ordered from the caret backwards: skip punctuation that ends the word ("WOrd." / "WOrd,")
+		let nWordStart = 0;
+		while (nWordStart < arrElements.length && arrElements[nWordStart].IsPunctuation())
+			++nWordStart;
+
+		if (arrElements.length - nWordStart < 3)
+			return false;
+
+		for (let nIndex = arrElements.length - 1; nIndex >= nWordStart; --nIndex)
+		{
+			let oElement = arrElements[nIndex];
+			if (!oElement.IsLetter())
+				return false;
+
+			let codePoint = oElement.GetCodePoint();
+			if (AscCommon.IsGeorgianScript(codePoint) || AscCommon.isEastAsianScript(codePoint))
+				return false;
+
+			arrCodePoints.push(codePoint);
+		}
+
+		let sWord = String.fromCodePoint.apply(null, arrCodePoints);
+		let isFirstTwoUppercase = sWord.charAt(0) !== sWord.charAt(0).toLowerCase()
+			&& sWord.charAt(0) === sWord.charAt(0).toUpperCase()
+			&& sWord.charAt(1) !== sWord.charAt(1).toLowerCase()
+			&& sWord.charAt(1) === sWord.charAt(1).toUpperCase();
+		let isRestLowercase = true;
+		for (let nIndex = 2, nCount = sWord.length; nIndex < nCount; ++nIndex)
+		{
+			if (sWord.charAt(nIndex) !== sWord.charAt(nIndex).toLowerCase())
+			{
+				isRestLowercase = false;
+				break;
+			}
+		}
+
+		let isPluralAbbreviation = sWord.length >= 3
+			&& "s" === sWord.charAt(sWord.length - 1)
+			&& sWord.slice(0, -1) === sWord.slice(0, -1).toUpperCase();
+
+		if (!isFirstTwoUppercase || !isRestLowercase || isPluralAbbreviation)
+			return false;
+
+		let arrContentPos = oRunElementsBefore.GetContentPositions();
+		if (arrContentPos.length < arrElements.length)
+			return false;
+
+		let oSecondLetterContentPos = arrContentPos[arrContentPos.length - 2];
+		let nDepth = oSecondLetterContentPos.GetDepth();
+		if (nDepth <= 0)
+			return false;
+
+		let nInRunPos = oSecondLetterContentPos.Get(nDepth);
+		oSecondLetterContentPos.DecreaseDepth(1);
+		let oRun = oParagraph.GetElementByPos(oSecondLetterContentPos);
+		if (!oRun || !(oRun instanceof ParaRun))
+			return false;
+
+		let oItem = oRun.GetElement(nInRunPos);
+		if (!oItem || !oItem.IsLetter())
+			return false;
+
+		if (this.private_IsDocumentLocked())
+			return false;
+
+		oDocument.StartAction(AscDFH.historydescription_Document_AutoCorrectCommon);
+
+		let nLowerCode = String.fromCodePoint(oItem.GetCodePoint()).toLowerCase().codePointAt(0);
+		let oNewItem = new AscWord.CRunText(nLowerCode);
+		oRun.RemoveFromContent(nInRunPos, 1, true);
+		oRun.AddToContent(nInRunPos, oNewItem, true);
+
+		oDocument.Recalculate();
+		oDocument.FinalizeAction();
+
+		return true;
 	};
 	/**
 	 * Производим автозамену для первого символа в предложении
@@ -1567,6 +1878,8 @@
 	window['AscWord'].CRunAutoCorrect = CRunAutoCorrect;
 
 	window['AscWord'].AUTOCORRECT_FLAGS_NONE                     = AUTOCORRECT_FLAGS_NONE;
+	window['AscWord'].AUTOCORRECT_FLAGS_BORDER_LINES             = AUTOCORRECT_FLAGS_BORDER_LINES;
+	window['AscWord'].AUTOCORRECT_FLAGS_TABLES                   = AUTOCORRECT_FLAGS_TABLES;
 	window['AscWord'].AUTOCORRECT_FLAGS_ALL                      = AUTOCORRECT_FLAGS_ALL;
 	window['AscWord'].AUTOCORRECT_FLAGS_FRENCH_PUNCTUATION       = AUTOCORRECT_FLAGS_FRENCH_PUNCTUATION;
 	window['AscWord'].AUTOCORRECT_FLAGS_SMART_QUOTES             = AUTOCORRECT_FLAGS_SMART_QUOTES;
@@ -1580,4 +1893,3 @@
 	window['AscWord'].ElixirTextAutoCorrect                      = {enabled : false, lists : null};
 
 })(window);
-

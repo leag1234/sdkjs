@@ -3229,12 +3229,123 @@ CTable.prototype.Reset_RecalculateCache = function()
 		}
 	}
 };
+AscWord.TABLE_ROW_END_MARK_OFFSET = 3.5; // mm, caret distance from the row right border
+
 CTable.prototype.RecalculateCurPos = function(bUpdateX, bUpdateY, isUpdateTarget)
 {
-	if (this.CurCell)
-		return this.CurCell.Content_RecalculateCurPos(bUpdateX, bUpdateY, isUpdateTarget);
+	if (!this.CurCell)
+		return null;
 
-	return null;
+	let curPosInfo = this.CurCell.Content_RecalculateCurPos(bUpdateX, bUpdateY, isUpdateTarget);
+
+	// Caret on the end-of-row mark: draw it just right of the row border instead of inside the last cell
+	let rowEnd = this.private_GetValidRowEndMark();
+	if (rowEnd && curPosInfo && false !== isUpdateTarget)
+	{
+		let drawingDocument = this.LogicDocument.GetDrawingDocument();
+		let absPage         = curPosInfo.PageNum;
+		let pageIndex       = absPage - this.GetAbsoluteStartPage();
+		let page            = this.Pages[pageIndex];
+		let cellInfo        = rowEnd.Row.GetCellInfo(rowEnd.Row.GetCellsCount() - 1);
+		if (page && cellInfo)
+		{
+			let rowTop = this.RowsInfo[rowEnd.Row.GetIndex()].Y[pageIndex];
+			let x      = page.X + cellInfo.X_cell_end + AscWord.TABLE_ROW_END_MARK_OFFSET;
+			let y      = undefined !== rowTop ? rowTop : curPosInfo.Y;
+			drawingDocument.UpdateTarget(x, y, absPage);
+		}
+	}
+
+	return curPosInfo;
+};
+/**
+ * Word's end-of-row mark. A click to the right of a (left-to-right) row puts the caret on this mark; the mark itself
+ * is transient and kept on the logic document: {Table, Row}.
+ */
+CTable.prototype.private_CheckRowEndMarkClick = function(X, CurPage, Pos, MouseEvent)
+{
+	let logicDocument = this.LogicDocument;
+	if (!logicDocument || this.IsRTL() || MouseEvent.ClickCount > 1 || MouseEvent.ShiftKey)
+		return;
+
+	let row = this.GetRow(Pos.Row);
+	let page = this.Pages[CurPage];
+	if (!row || !page || row.GetCellsCount() <= 0)
+		return;
+
+	let cellInfo = row.GetCellInfo(row.GetCellsCount() - 1);
+	if (!cellInfo || X <= page.X + cellInfo.X_cell_end)
+		return;
+
+	// the click must have put the caret into the last cell of the row
+	let lastCell = row.GetCell(row.GetCellsCount() - 1);
+	if (this.CurCell !== lastCell)
+		return;
+
+	logicDocument.TableRowEndMark = {Table : this, Row : row};
+};
+/**
+ * @returns {?{Table: CTable, Row: CTableRow}} the end-of-row mark if it is still valid for this table
+ */
+CTable.prototype.private_GetValidRowEndMark = function()
+{
+	let logicDocument = this.LogicDocument;
+	let mark = logicDocument ? logicDocument.TableRowEndMark : null;
+	if (!mark || mark.Table !== this || this.IsRTL())
+		return null;
+
+	let row = mark.Row;
+	let index = row.GetIndex();
+	if (index < 0 || index >= this.GetRowsCount() || this.GetRow(index) !== row)
+		return null;
+
+	if (!this.CurCell || this.CurCell.Row !== row || this.CurCell.Index !== row.GetCellsCount() - 1)
+		return null;
+
+	if (!this.IsSelectionEmpty() || this.CurCell.Content.IsSelectionUse())
+		return null;
+
+	return mark;
+};
+/**
+ * Enter on the end-of-row mark: add an empty row below the marked row, the mark moves to the new row.
+ * @returns {boolean} true if the key was consumed
+ */
+CTable.prototype.TryAddRowAtEndMark = function()
+{
+	// nested table: the mark may belong to a table inside the current cell
+	if (this.CurCell && this.private_GetValidRowEndMark() === null)
+	{
+		let content = this.CurCell.Content;
+		let item    = content.Content[content.CurPos.ContentPos];
+		if (docpostype_Content === content.CurPos.Type && item && item.IsTable() && item.TryAddRowAtEndMark)
+			return item.TryAddRowAtEndMark();
+		return false;
+	}
+
+	let mark = this.private_GetValidRowEndMark();
+	if (!mark)
+		return false;
+
+	let logicDocument = this.LogicDocument;
+	if (logicDocument.Document_Is_SelectionLocked(AscCommon.changestype_Table_Properties, null, false))
+		return true;
+
+	this.AddTableRow(false, 1, false);
+
+	// AddTableRow selects the new row, put the caret back on its end mark
+	let newRow = this.GetRow(mark.Row.GetIndex() + 1);
+	this.RemoveSelection();
+	this.Selection.Use   = false;
+	this.Selection.Start = false;
+	this.Selection.Type  = table_Selection_Text;
+	this.Selection.Type2 = table_Selection_Common;
+	this.Selection.Data  = [];
+	this.Selection.Data2 = null;
+	this.CurCell = newRow.GetCell(newRow.GetCellsCount() - 1);
+	this.CurCell.Content.MoveCursorToStartPos(false);
+	logicDocument.TableRowEndMark = {Table : this, Row : newRow};
+	return true;
 };
 CTable.prototype.RecalculateMinMaxContentWidth = function(isRotated)
 {
@@ -5064,6 +5175,8 @@ CTable.prototype.Selection_SetStart = function(X, Y, CurPage, MouseEvent)
 				Type       : MouseEvent.Type,
 				CtrlKey    : MouseEvent.CtrlKey
 			};
+
+			this.private_CheckRowEndMarkClick(X, CurPage, Pos, MouseEvent);
 		}
 	}
 	else
@@ -6206,6 +6319,9 @@ CTable.prototype.IsCursorAtEnd = function()
 //----------------------------------------------------------------------------------------------------------------------
 CTable.prototype.AddNewParagraph = function()
 {
+	if (this.TryAddRowAtEndMark())
+		return;
+
 	this.CurCell.Content.AddNewParagraph();
 };
 CTable.prototype.AddInlineImage = function(W, H, Img, GraphicObject, bFlow)
