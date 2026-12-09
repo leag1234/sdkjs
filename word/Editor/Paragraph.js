@@ -13061,7 +13061,7 @@ Paragraph.prototype.CollectSelectedReviewChanges = function(oTrackManager)
 	{
 		nPageAbs = this.GetAbsolutePage(oParaPos.Page);
 		nY       = this.Pages[oParaPos.Page].Y + this.Lines[oParaPos.Line].Top;
-		nX       = oLogicDocument.Get_PageLimits(nPageAbs).XLimit;
+		nX       = this.Lines[oParaPos.Line].Ranges[oParaPos.Range].XVisible;
 	}
 
 	var arrChanges = oTrackManager.GetElementChanges(this.GetId());

@@ -5750,8 +5750,12 @@ CDocumentContent.prototype.SetParagraphBorders = function(Borders)
 				var StartPos = Item.Index;
 				var EndPos   = Item.Index;
 				var CurBrd   = Item.Get_CompiledPr().ParaPr.Brd;
+				// Only paragraphs that have a border form a group (as in Word). Without this, paragraphs without any border
+				// counted as one group too, so a border set in one of them went on all its plain neighbours (e.g. every
+				// empty line up to the next table) and the line was drawn under the last of them.
+				var isInGroup = !!(CurBrd && ['Top', 'Bottom', 'Left', 'Right', 'Between'].some(function(sSide) { return CurBrd[sSide] && !CurBrd[sSide].IsNone(); }));
 
-				while (true != CurBrd.First)
+				while (isInGroup && true != CurBrd.First)
 				{
 					StartPos--;
 					if (StartPos < 0)
@@ -5771,7 +5775,7 @@ CDocumentContent.prototype.SetParagraphBorders = function(Borders)
 				}
 
 				CurBrd = Item.Get_CompiledPr().ParaPr.Brd;
-				while (true != CurBrd.Last)
+				while (isInGroup && true != CurBrd.Last)
 				{
 					EndPos++;
 					if (EndPos >= this.Content.length)
@@ -8216,7 +8220,8 @@ CDocumentContent.prototype.Set_SelectionState2 = function(State)
     if (true !== bFlag)
     {
         var TempElement = g_oTableId.Get_ById(CurId);
-        Pos             = ( null != TempElement ? Math.min(this.Content.length - 1, TempElement.Index) : 0 );
+        Pos             = ( null != TempElement ? TempElement.Index : 0 );
+        Pos             = Math.max(0, Math.min(Pos, this.Content.length - 1));
     }
 
     this.Selection.Start    = false;

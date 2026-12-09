@@ -267,7 +267,7 @@ Asc['asc_docs_api'].prototype["SetThemesPath"] = Asc['asc_docs_api'].prototype.S
 
 Asc['asc_docs_api'].prototype["pluginMethod_AddVideo"] = Asc['asc_docs_api'].prototype["asc_AddVideo"] = function(obj)
 {
-	window["AscDesktopEditor"]["OpenFilenameDialog"]("video", false, function(_file) {
+	window["EODesktopMedia"]["OpenFilenameDialog"]("video", false, function(_file) {
 		var file = _file;
 		if (Array.isArray(file))
 			file = file[0];
@@ -278,7 +278,7 @@ Asc['asc_docs_api'].prototype["pluginMethod_AddVideo"] = Asc['asc_docs_api'].pro
 		_api.sync_StartAction(Asc.c_oAscAsyncActionType.BlockInteraction, Asc.c_oAscAsyncAction.Waiting);
 
 		setTimeout(function(){
-			window["AscDesktopEditor"]["AddVideo"](file, function(local_url, file_url) {
+			window["EODesktopMedia"]["AddVideo"](file, function(local_url, file_url) {
 				_api.asc_AddVideoCallback(local_url, file_url, obj);
 			});
 			_api.sync_EndAction(Asc.c_oAscAsyncActionType.BlockInteraction, Asc.c_oAscAsyncAction.Waiting);
@@ -287,7 +287,7 @@ Asc['asc_docs_api'].prototype["pluginMethod_AddVideo"] = Asc['asc_docs_api'].pro
 };
 Asc['asc_docs_api'].prototype["pluginMethod_AddAudio"] = Asc['asc_docs_api'].prototype["asc_AddAudio"] = function(obj)
 {
-	window["AscDesktopEditor"]["OpenFilenameDialog"]("audio", false, function(_file) {
+	window["EODesktopMedia"]["OpenFilenameDialog"]("audio", false, function(_file) {
 		var file = _file;
 		if (Array.isArray(file))
 			file = file[0];
@@ -298,7 +298,7 @@ Asc['asc_docs_api'].prototype["pluginMethod_AddAudio"] = Asc['asc_docs_api'].pro
 		_api.sync_StartAction(Asc.c_oAscAsyncActionType.BlockInteraction, Asc.c_oAscAsyncAction.Waiting);
 
 		setTimeout(function(){
-			window["AscDesktopEditor"]["AddAudio"](file, function(local_url, file_url) {
+			window["EODesktopMedia"]["AddAudio"](file, function(local_url, file_url) {
 				_api.asc_AddAudioCallback(local_url, file_url, obj);
 			});
 			_api.sync_EndAction(Asc.c_oAscAsyncActionType.BlockInteraction, Asc.c_oAscAsyncAction.Waiting);

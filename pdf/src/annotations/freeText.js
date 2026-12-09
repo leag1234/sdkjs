@@ -441,6 +441,7 @@
         oCopy.SetRotate(this.GetRotate());
         aCallout && oCopy.SetCallout(aCallout.slice());
         aRC && oCopy.SetRichContents(aRC.slice());
+        oCopy.SetIntent(this.GetIntent());
 
         return oCopy;
     };
@@ -617,6 +618,8 @@
 	CAnnotationFreeText.prototype.private_UpdateRichContent = function() {
 		let aRCInfo = this.GetRichContents();
 
+		AscCommon.History.StartNoHistoryMode();
+
         let oContent = this.GetDocContent();
         oContent.ClearContent();
         
@@ -710,6 +713,8 @@
         else {
             _t.SetNeedRecalc(true);
         }
+
+		AscCommon.History.EndNoHistoryMode();
     };
     CAnnotationFreeText.prototype.GetAllFonts = function(fontMap) {
         let aRCInfo = this.GetRichContents(true);
@@ -1447,6 +1452,7 @@
             this.selectedObjects.length = 0;
 		}
 	}
+	CAnnotationFreeText.prototype.normalize = function() {};
     function fillShapeByPoints(arrOfArrPoints, aShapeRect, oParentAnnot) {
         let xMin = aShapeRect[0];
         let yMin = aShapeRect[1];

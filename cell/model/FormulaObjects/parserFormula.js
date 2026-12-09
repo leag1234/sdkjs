@@ -5193,7 +5193,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 							break;
 						case cElementType.array:
 							if (!onlyRanges) {
-								ranges = curRef.getMatrix();
+								ranges = curRef.getMatrixCopy();
 							}
 							break;
 					}
@@ -7330,6 +7330,9 @@ function parserFormula( formula, parent, _ws ) {
 		let nLen = sFunctionName === "SWITCH" ? Math.floor((nCountArgs - 1) / 2) : Math.floor(nCountArgs / 2);
 		for (let i = 0; i < nLen; i++) {
 			let logicalTest = aLogicalTest[i];
+			if (logicalTest == null) {
+				continue;
+			}
 			if (Array.isArray(logicalTest)) {
 				logicalTest = this._calculateLogicalTest(logicalTest);
 				if (logicalTest == null) {
@@ -10522,24 +10525,36 @@ function parserFormula( formula, parent, _ws ) {
 			this.ws.dynamicArrayManager.updateDynamicArrayCollapsedState(cmIndex, true);
 		}
 		
-		if (oldRange && (oldRange.r2 > oldRange.r1 || oldRange.c2 > oldRange.c1)) {
-			for (let r = oldRange.r1; r <= oldRange.r2; r++) {
-				for (let c = oldRange.c1; c <= oldRange.c2; c++) {
-					if (r === oldRange.r1 && c === oldRange.c1) {
-						continue;
-					}
-					this.ws._getCell(r, c, function(cell) {
-						if (cell) {
-							cell.setValue("");
+		// Rewrite the spill range under one recalculation lock: recalculating after each
+		// cell would evaluate dependents (MATCH, VLOOKUP caches...) on a half-cleared range.
+		let depGraphLock = this.ws.workbook && this.ws.workbook.dependencyFormulas;
+		depGraphLock && depGraphLock.lockRecal();
+		try {
+			if (oldRange && (oldRange.r2 > oldRange.r1 || oldRange.c2 > oldRange.c1)) {
+				for (let r = oldRange.r1; r <= oldRange.r2; r++) {
+					for (let c = oldRange.c1; c <= oldRange.c2; c++) {
+						if (r === oldRange.r1 && c === oldRange.c1) {
+							continue;
 						}
-					});
+						this.ws._getCell(r, c, function(cell) {
+							if (cell) {
+								cell.setValue("");
+							}
+						});
+					}
 				}
 			}
+		} finally {
+			depGraphLock && depGraphLock.unlockRecal(true);
 		}
 
 		if (this.ws.workbook && this.ws.workbook.dependencyFormulas) {
 			let firstCellRange = new Asc.Range(this.parent.nCol, this.parent.nRow, this.parent.nCol, this.parent.nRow);
 			this.ws.workbook.dependencyFormulas.addToChangedRange(this.ws.getId(), firstCellRange);
+		}
+		// Recalculate once, now that the whole spill range holds its final content.
+		if (depGraphLock && !depGraphLock.isLockRecal()) {
+			depGraphLock.calcTree();
 		}
 	};
 
@@ -10555,33 +10570,41 @@ function parserFormula( formula, parent, _ws ) {
 			//this.ws.dynamicArrayManager.updateDynamicArrayCollapsedState(cmIndex, false);
 		}
 
-		if (oldRange) {
-			for (let r = oldRange.r1; r <= oldRange.r2; r++) {
-				for (let c = oldRange.c1; c <= oldRange.c2; c++) {
-					this.ws._getCell(r, c, function(cell) {
+		// Rewrite the spill range under one recalculation lock: recalculating after each
+		// cell would evaluate dependents (MATCH, VLOOKUP caches...) on a half-cleared range.
+		let depGraphLock = this.ws.workbook && this.ws.workbook.dependencyFormulas;
+		depGraphLock && depGraphLock.lockRecal();
+		try {
+			if (oldRange) {
+				for (let r = oldRange.r1; r <= oldRange.r2; r++) {
+					for (let c = oldRange.c1; c <= oldRange.c2; c++) {
+						this.ws._getCell(r, c, function(cell) {
+							if (cell) {
+								cell.setValue("");
+								cell.setIsDirty(true);
+							}
+						});
+					}
+				}
+			}
+
+			let ws = this.ws;
+			let formula = this;
+			for (let row = newRange.r1; row <= newRange.r2; row++) {
+				for (let col = newRange.c1; col <= newRange.c2; col++) {
+					if (row === newRange.r1 && col === newRange.c1) {
+						//continue;
+					}
+					ws._getCell(row, col, function(cell) {
 						if (cell) {
-							cell.setValue("");
-							cell.setIsDirty(true);
+							cell.setValue("=" + formula.Formula, null, null, newRange, null, {range: newRange});
+							cell.setIsDirty(true);//ws.workbook.dependencyFormulas.addToChangedCell(cell.formulaParsed.parent);
 						}
 					});
 				}
 			}
-		}
-
-		let ws = this.ws;
-		let formula = this;
-		for (let row = newRange.r1; row <= newRange.r2; row++) {
-			for (let col = newRange.c1; col <= newRange.c2; col++) {
-				if (row === newRange.r1 && col === newRange.c1) {
-					//continue;
-				}
-				ws._getCell(row, col, function(cell) {
-					if (cell) {
-						cell.setValue("=" + formula.Formula, null, null, newRange, null, {range: newRange});
-						cell.setIsDirty(true);//ws.workbook.dependencyFormulas.addToChangedCell(cell.formulaParsed.parent);
-					}
-				});
-			}
+		} finally {
+			depGraphLock && depGraphLock.unlockRecal(true);
 		}
 
 		if (this.ws.workbook && this.ws.workbook.dependencyFormulas) {
@@ -10591,6 +10614,10 @@ function parserFormula( formula, parent, _ws ) {
 			let maxC = Math.max(oldRange.c2, newRange.c2);
 			let unionRange = new Asc.Range(minC, minR, maxC, maxR);
 			this.ws.workbook.dependencyFormulas.addToChangedRange(this.ws.getId(), unionRange);
+		}
+		// Recalculate once, now that the whole spill range holds its final content.
+		if (depGraphLock && !depGraphLock.isLockRecal()) {
+			depGraphLock.calcTree();
 		}
 	};
 

@@ -9230,10 +9230,11 @@ drawBoxWhiskerChart.prototype = {
 				let pen = oSeria.compiledSeriesPen;
 				let brush = oSeria.compiledSeriesBrush;
 
-				if (pen) {
-					pen.Fill.fill.color.RGBA.R = pen.Fill.fill.color.RGBA.R * 0.8;
-					pen.Fill.fill.color.RGBA.B = pen.Fill.fill.color.RGBA.B * 0.8;
-					pen.Fill.fill.color.RGBA.G = pen.Fill.fill.color.RGBA.G * 0.8;
+				const penColor = pen && pen.Fill && pen.Fill.fill && pen.Fill.fill.color;
+				if (penColor && penColor.RGBA) {
+					penColor.RGBA.R = penColor.RGBA.R * 0.8;
+					penColor.RGBA.B = penColor.RGBA.B * 0.8;
+					penColor.RGBA.G = penColor.RGBA.G * 0.8;
 				}
 
 				if (this.paths.hasOwnProperty(key) && this.paths[key]) {
@@ -11242,10 +11243,10 @@ drawAreaChart.prototype = {
 			pen = seria.pen;
 
 			numCache = this.cChartDrawer.getNumCache(seria.val);
-			if (numCache && numCache.pts[0].pen) {
+			if (numCache && numCache.pts[0] && numCache.pts[0].pen) {
 				pen = numCache.pts[0].pen;
 			}
-			if (numCache && numCache.pts[0].brush) {
+			if (numCache && numCache.pts[0] && numCache.pts[0].brush) {
 				brush = numCache.pts[0].brush;
 			}
 
@@ -15751,6 +15752,9 @@ drawStockChart.prototype = {
 
 		let _numCache = this.chart.series[ser].getNumLit();
 		var point = _numCache && _numCache.pts[val];
+		if (!point) {
+			return {x: null, y: null};
+		}
 
 		var x = this.chartProp.chartGutter._left + (val) * koffX + koffX / 2;
 		var y = this.chartProp.trueHeight - (point.val - min) * koffY + this.chartProp.chartGutter._top;

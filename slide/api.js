@@ -5797,6 +5797,13 @@ background-repeat: no-repeat;\
 	{
 		return !this.isReporterMode;
 	};
+	asc_docs_api.prototype._coAuthoringInitEnd = function()
+	{
+		AscCommon.baseEditorsApi.prototype._coAuthoringInitEnd.call(this);
+
+		if (this.isReporterMode && this.DocInfo && this.DocInfo.get_OfflineApp())
+			this.asyncServerIdEndLoaded();
+	};
 	asc_docs_api.prototype.asyncImagesDocumentStartLoaded      = function(aImages)
 	{
 		let oDrawingDocument = this.WordControl.m_oDrawingDocument;
@@ -7669,10 +7676,9 @@ background-repeat: no-repeat;\
 			}
 		};
 
-		if ( this.reporterWindow.attachEvent )
-			this.reporterWindow.attachEvent('onmessage', this.DemonstrationReporterMessages);
-		else
-			this.reporterWindow.addEventListener('message', this.DemonstrationReporterMessages, false);
+		if (!this.reporterMessagesHandler)
+			this.reporterMessagesHandler = this.DemonstrationReporterMessages.bind(this);
+		window.addEventListener('message', this.reporterMessagesHandler, false);
 	};
 
 	asc_docs_api.prototype.DemonstrationReporterEnd = function()
@@ -7690,10 +7696,8 @@ background-repeat: no-repeat;\
 			if (!this.reporterWindow)
 				return;
 
-			if (this.reporterWindow.attachEvent)
-				this.reporterWindow.detachEvent('onmessage', this.DemonstrationReporterMessages);
-			else
-				this.reporterWindow.removeEventListener('message', this.DemonstrationReporterMessages, false);
+			if (this.reporterMessagesHandler)
+				window.removeEventListener('message', this.reporterMessagesHandler, false);
 
 			this.reporterWindow.close();
 			this.reporterWindow = null;
@@ -7708,6 +7712,9 @@ background-repeat: no-repeat;\
 
 	asc_docs_api.prototype.DemonstrationReporterMessages = function(e)
 	{
+		if (e.source !== this.reporterWindow)
+			return;
+
 		var _this = window.editor;
 		if ( e.data == 'i:am:ready' )
 		{
@@ -7930,7 +7937,10 @@ background-repeat: no-repeat;\
 			return;
 		}
 
-		window.postMessage(value, "*");
+		if (window.opener)
+			window.opener.postMessage(value, "*");
+		else
+			window.postMessage(value, "*");
 	};
 
 	asc_docs_api.prototype.DemonstrationToReporterMessages = function(e)

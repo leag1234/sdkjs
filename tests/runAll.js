@@ -60,6 +60,7 @@ const allTests = [
 
 	'word/unit-tests/paragraphContentPos.html',
 	'word/unit-tests/deleted-text-recovery.html',
+	'word/paragraph-borders/paragraph-borders.html',
 	'word/content-control/block-level/cursorAndSelection.html',
 	'word/content-control/inline-level/checkbox.html',
 	'word/content-control/inline-level/cursorAndSelection.html',
@@ -75,6 +76,7 @@ const allTests = [
 	'word/document-calculation/table/table-header.html',
 	'word/document-calculation/textShaper/textShaper.html',
 	'word/document-calculation/text-hyphenator/text-hyphenator.html',
+	'word/drawings/groupShapeTables.html',
 	'word/forms/forms.html',
 	'word/forms/complexForm.html',
 	'word/numbering/numberingApplicator.html',
@@ -90,6 +92,7 @@ const allTests = [
 	'word/plugins/pluginsApi.html',
 	'word/revisions/document-content.html',
 	'word/revisions/paragraph.html',
+	'word/convert-table-to-text/convert-table-to-text.html',
 	'word/merge-documents/mergeDocuments.html',
 	'word/math-autocorrection/math-autocorrection.html',
 	'word/math-ml/math-ml.html',
@@ -97,6 +100,7 @@ const allTests = [
 	'word/js-api/js-api.html',
 	'word/js-api/js-api-forms.html',
 	'word/copypaste/copy-paste-tests.html',
+	'word/split-cell/split-cell.html',
 
 	'cell/shortcuts/shortcuts.html',
 	'slide/shortcuts/shortcuts.html',

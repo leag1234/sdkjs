@@ -1893,7 +1893,17 @@ function (window, undefined) {
 			pMatNewX = undefined;
 		}
 
-		var bConstant = undefined !== argClone[3] ? argClone[3].tocBool().toBool() : true;
+		var bConstant = true;
+		if (undefined !== argClone[3]) {
+			bConstant = argClone[3].tocBool();
+			if (cElementType.error === bConstant.type) {
+				return bConstant;
+			}
+			if (cElementType.bool !== bConstant.type) {
+				return new cError(cErrorType.wrong_value_type);
+			}
+			bConstant = bConstant.toBool();
+		}
 
 		return {pMatY: pMatY, pMatX: pMatX, pMatNewX: pMatNewX, bConstant: bConstant};
 	}
@@ -2699,7 +2709,10 @@ function (window, undefined) {
 
 	function calcPosition(matrix, nIndex) {
 		var rowSize = matrix[0].length;
-		var col = parseInt(rowSize > 1 ? nIndex / rowSize : nIndex);
+		//Math.floor, not parseInt: parseInt stringifies first, so for a large rowSize (e.g. a full-column
+		//1048576-row matrix) nIndex/rowSize becomes < 1e-6, prints in scientific notation ("9.5e-7") and
+		//parseInt misreads it (->9), yielding a negative row and an out-of-bounds matrix access.
+		var col = Math.floor(rowSize > 1 ? nIndex / rowSize : nIndex);
 		var row = nIndex - col * rowSize;
 		return {row: row, col: col};
 	}
@@ -12573,6 +12586,9 @@ function (window, undefined) {
 		}
 		if (cElementType.cell !== arg0.type && cElementType.cell3D !== arg0.type &&
 			cElementType.cellsRange !== arg0.type && cElementType.cellsRange3D !== arg0.type) {
+			return new cError(cErrorType.wrong_value_type);
+		}
+		if (arg0.type === cElementType.cellsRange3D && !arg0.isSingleSheet()) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 		const t = this;

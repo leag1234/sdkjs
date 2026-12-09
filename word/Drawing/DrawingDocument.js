@@ -2334,7 +2334,10 @@ function CDrawingDocument()
 	this.MoveTargetInInputContext = function ()
 	{
 		if (AscCommon.g_inputContext)
-			AscCommon.g_inputContext.move(this.TargetHtmlElementLeft, this.TargetHtmlElementTop);
+		{
+			var targetSizePx = (this.m_dTargetSize * this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100) >> 0;
+			AscCommon.g_inputContext.move(this.TargetHtmlElementLeft, this.TargetHtmlElementTop, targetSizePx);
+		}
 	};
 
 	this.UpdateTargetTransform = function (matrix)

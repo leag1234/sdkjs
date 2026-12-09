@@ -5272,6 +5272,8 @@ ParaRun.prototype.Recalculate_Range_Width = function(PRSC, _CurLine, _CurRange)
     var EndPos   = this.protected_GetRangeEndPos(CurLine, CurRange);
 	
 	let textPr = this.Get_CompiledPr(false);
+	let isBalloonDeletedRun = (reviewtype_Remove === this.GetReviewType()
+		&& Asc.c_oAscReviewBalloonMode.Revisions === this.GetLogicDocument().ReviewBalloonMode);
 
 	// TODO: Сделать возможность показывать инструкцию
 	var isHiddenCFPart = PRSC.ComplexFields.isHiddenComplexFieldPart();
@@ -5279,6 +5281,9 @@ ParaRun.prototype.Recalculate_Range_Width = function(PRSC, _CurLine, _CurRange)
     {
 		var Item = this.private_CheckInstrText(this.Content[Pos]);
         var ItemType = Item.Type;
+
+		if (isBalloonDeletedRun && para_End !== ItemType)
+			continue;
 
 		if (PRSC.ComplexFields.isHiddenFieldContent() && para_End !== ItemType && para_FieldChar !== ItemType)
 			continue;
@@ -5482,12 +5487,21 @@ ParaRun.prototype.Recalculate_Range_Spaces = function(PRSA, _CurLine, _CurRange,
     var StartPos = this.protected_GetRangeStartPos(CurLine, CurRange);
     var EndPos   = this.protected_GetRangeEndPos(CurLine, CurRange);
 
+	let isBalloonDeletedRun = (reviewtype_Remove === this.GetReviewType()
+		&& Asc.c_oAscReviewBalloonMode.Revisions === this.GetLogicDocument().ReviewBalloonMode);
+
 	// TODO: Сделать возможность показывать инструкцию
 	var isHiddenCFPart = PRSA.ComplexFields.isHiddenComplexFieldPart();
     for ( var Pos = StartPos; Pos < EndPos; Pos++ )
     {
 		var Item = this.private_CheckInstrText(this.Content[Pos]);
         var ItemType = Item.Type;
+
+		if (isBalloonDeletedRun)
+		{
+			Item.WidthVisible = 0;
+			continue;
+		}
 
 		if (PRSA.ComplexFields.isHiddenFieldContent() && para_End !== ItemType && para_FieldChar !== ItemType)
 		{
@@ -6568,6 +6582,17 @@ ParaRun.prototype.Draw_HighLights = function(drawState)
 	let endPos   = rangePos[1];
 	if (startPos >= endPos)
 		return;
+
+	if (reviewtype_Remove === this.GetReviewType()
+		&& Asc.c_oAscReviewBalloonMode.Revisions === this.GetLogicDocument().ReviewBalloonMode)
+	{
+		drawState.Graphics.b_color1(176, 43, 45, 255);
+		drawState.Graphics.p_color(176, 43, 45, 255);
+		drawState.Graphics.p_width(1);
+		drawState.Graphics.rect(drawState.X, drawState.Y + drawState.Height * 0.25, 4, 4);
+		drawState.Graphics.p_width(0.5);
+		return;
+	}
 	
 	this.CollaborativeMarks.Init_Drawing();
 	for (let pos = startPos; pos < endPos; ++pos)
@@ -6608,6 +6633,10 @@ ParaRun.prototype.Draw_Elements = function(drawState)
 	let endPos   = rangePos[1];
 	if (startPos >= endPos)
 		return;
+
+	if (reviewtype_Remove === this.GetReviewType()
+		&& Asc.c_oAscReviewBalloonMode.Revisions === this.GetLogicDocument().ReviewBalloonMode)
+		return;
 	
 	for (let pos = startPos; pos < endPos; ++pos)
 	{
@@ -6617,6 +6646,10 @@ ParaRun.prototype.Draw_Elements = function(drawState)
 };
 ParaRun.prototype.Draw_Lines = function(lineDrawState)
 {
+	if (reviewtype_Remove === this.GetReviewType()
+		&& Asc.c_oAscReviewBalloonMode.Revisions === this.GetLogicDocument().ReviewBalloonMode)
+		return;
+
 	let rangePos = this.getRangePos(lineDrawState.Line, lineDrawState.Range);
 	let startPos = rangePos[0];
 	let endPos   = rangePos[1];
@@ -8294,7 +8327,7 @@ ParaRun.prototype.Apply_TextPr = function(TextPr, IncFontSize, ApplyToAll)
 	{
 		let fontName = run.Pr.GetFontFamily();
 		let prefix = AscFonts.getEmbeddedFontPrefix();
-		if (!fontName || !fontName.startsWith(prefix))
+		if (!fontName || !fontName.startsWith(prefix) || run.GetFormPDF())
 			return;
 
 		if (!!run.Pr.Bold !== !!newTextPr.Bold || !!run.Pr.Italic !== !!newTextPr.Italic || (newTextPr.GetFontFamily() && fontName != newTextPr.GetFontFamily()))
@@ -8309,6 +8342,10 @@ ParaRun.prototype.Apply_TextPr = function(TextPr, IncFontSize, ApplyToAll)
 				}
 			}
 			
+			if (!Asc.editor.embeddedFontsMap || !Asc.editor.embeddedFontsMap[fontName]) {
+				return;
+			}
+
 			let subFontName = Asc.editor.embeddedFontsMap[fontName];
 			newTextPr.RFonts.SetAll(subFontName);
 			newTextPr.SetSpacing(0);

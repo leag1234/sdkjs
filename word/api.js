@@ -10268,6 +10268,26 @@ background-repeat: no-repeat;\
 	{
 		return this.RevisionChangesStack;
 	};
+	asc_docs_api.prototype.asc_SetReviewBalloonMode          = function(mode)
+	{
+		let logicDocument = this.private_GetLogicDocument();
+		if (!logicDocument)
+			return;
+
+		if (logicDocument.ReviewBalloonMode === mode)
+			return;
+
+		logicDocument.ReviewBalloonMode = mode;
+		logicDocument.DrawingDocument.ClearCachePages();
+		logicDocument.DrawingDocument.FirePaint();
+		logicDocument.Recalculate();
+		this.sendEvent('asc_onReviewBalloonModeChanged', mode);
+	};
+	asc_docs_api.prototype.asc_GetReviewBalloonMode          = function()
+	{
+		let logicDocument = this.private_GetLogicDocument();
+		return logicDocument ? logicDocument.ReviewBalloonMode : Asc.c_oAscReviewBalloonMode.Revisions;
+	};
 	asc_docs_api.prototype.sync_AddRevisionsChange             = function(Change)
 	{
 		this.RevisionChangesStack.push(Change);
@@ -10413,6 +10433,7 @@ background-repeat: no-repeat;\
 		g_oIdCounter.Clear();
 		g_oTableId.Clear();
 		AscCommon.CollaborativeEditing.Clear();
+		AscWord.TextHyphenator.reset();
 		this.isApplyChangesOnOpenEnabled = true;
 		this.isDocumentLoadComplete = false;
 		this.ServerImagesWaitComplete = false;
@@ -10628,9 +10649,8 @@ background-repeat: no-repeat;\
 					oLogicDocument.UpdateSelection();
 
 					oResult = oContentControl.GetContentControlPr();
+					oLogicDocument.AddMacroData(AscDFH.historydescription_Document_AddBlockLevelContentControl, oResult.GetPlaceholderText());
 				}
-
-				oLogicDocument.AddMacroData(AscDFH.historydescription_Document_AddBlockLevelContentControl, oResult.PlaceholderText);
 				oLogicDocument.FinalizeAction();
 			}
 		}
@@ -10651,9 +10671,8 @@ background-repeat: no-repeat;\
 					oLogicDocument.UpdateSelection();
 
 					oResult = oContentControl.GetContentControlPr();
+					oLogicDocument.AddMacroData(AscDFH.historydescription_Document_AddInlineLevelContentControl, oResult.GetPlaceholderText());
 				}
-
-				oLogicDocument.AddMacroData(AscDFH.historydescription_Document_AddInlineLevelContentControl, oResult.PlaceholderText);
 				oLogicDocument.FinalizeAction();
 			}
 		}
@@ -16516,6 +16535,8 @@ background-repeat: no-repeat;\
 	asc_docs_api.prototype['sync_BeginCatchRevisionsChanges']           = asc_docs_api.prototype.sync_BeginCatchRevisionsChanges;
 	asc_docs_api.prototype['sync_EndCatchRevisionsChanges']             = asc_docs_api.prototype.sync_EndCatchRevisionsChanges;
 	asc_docs_api.prototype['asc_GetRevisionsChangesStack']              = asc_docs_api.prototype.asc_GetRevisionsChangesStack;
+	asc_docs_api.prototype['asc_SetReviewBalloonMode']                  = asc_docs_api.prototype.asc_SetReviewBalloonMode;
+	asc_docs_api.prototype['asc_GetReviewBalloonMode']                  = asc_docs_api.prototype.asc_GetReviewBalloonMode;
 	asc_docs_api.prototype['sync_AddRevisionsChange']                   = asc_docs_api.prototype.sync_AddRevisionsChange;
 	asc_docs_api.prototype['asc_AcceptChanges']                         = asc_docs_api.prototype.asc_AcceptChanges;
 	asc_docs_api.prototype['asc_RejectChanges']                         = asc_docs_api.prototype.asc_RejectChanges;

@@ -458,6 +458,7 @@
         let aInnerColor = this.GetTextColor();
         let oRGB = this.GetRGBColor(aInnerColor);
         let oDocColor = new AscCommonWord.CDocumentColor(oRGB.r, oRGB.g, oRGB.b, false);
+		let _t = this;
 
         if (typeof option === "string" && option !== "") {
             formattedOption = option;
@@ -487,7 +488,7 @@
                     AscCommon.History.StartNoHistoryMode();
 
                     AscFonts.FontPickerByCharacter.getFontsByString(sCaption);
-                    let oPara = new AscWord.Paragraph(this.content, false);
+                    let oPara = new AscWord.Paragraph(_t.content, false);
                     let oRun = new AscWord.ParaRun(oPara, false);
                     field.content.Internal_Content_Add(nPos, oPara);
                     oPara.Add(oRun);

@@ -1298,7 +1298,7 @@
 		return text.length * 8;
 	};
 
-	CTextInputPrototype.move = function(x, y)
+	CTextInputPrototype.move = function(x, y, targetHeight)
 	{
 		if (this.Api.isUseOldMobileVersion())
 			return;
@@ -1357,6 +1357,11 @@
 		if (AscCommon.AscBrowser.isChrome &&
 			this.Api.editorId === AscCommon.c_oEditorId.Word)
 		{
+			if (targetHeight > 0)
+			{
+				this.HtmlArea.style.height = targetHeight + "px";
+				this.HtmlArea.style.lineHeight = targetHeight + "px";
+			}
 			var oTargetRect = AscCommon.UI.getBoundingClientRect(oTarget);
 			var oDivRect    = AscCommon.UI.getBoundingClientRect(this.HtmlDiv);
 			var nLineHeight = parseFloat(window.getComputedStyle(this.HtmlArea).lineHeight);

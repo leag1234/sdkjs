@@ -1333,6 +1333,8 @@ function CDocument(DrawingDocument, isMainLogicDocument)
         DragDrop : { Flag : 0, Data : null }  // 0 - не drag-n-drop, и мы его проверяем, 1 - drag-n-drop, -1 - не проверять drag-n-drop
     };
 
+	this.MarginSelection = { Active : false };
+
 	this.Action = {
 		Start           : false,
 		Depth           : 0,
@@ -1606,6 +1608,8 @@ function CDocument(DrawingDocument, isMainLogicDocument)
 		isFastCollaboration : false,
 	};
 
+	this.ReviewBalloonMode = Asc.c_oAscReviewBalloonMode.Revisions;
+
 	this.OFormDocument           = AscCommon.IsSupportOFormFeature() && false !== isMainLogicDocument ? new AscOForm.OForm(this) : null;
 	this.FormsManager            = new AscWord.CFormsManager(this);
 	this.CurrentForm             = null;
@@ -1877,6 +1881,28 @@ CDocument.prototype.GetPageContentFrame = function(pageAbs, sectPr)
 		sectPr = this.Layout.GetPageStartSection(pageAbs);
 	
 	return this.Layout.GetPageContentFrame(pageAbs, sectPr);
+};
+CDocument.prototype.private_IsLeftMarginHit = function(X, Y, PageIndex)
+{
+	if (PageIndex < 0 || PageIndex >= this.Pages.length)
+		return false;
+
+	var oFrame = this.GetPageContentFrame(PageIndex);
+	if (!oFrame)
+		return false;
+
+	return X < oFrame.X && Y >= oFrame.Y && Y <= oFrame.YLimit;
+};
+CDocument.prototype.private_GetMarginSelectionPoint = function(X, Y, PageIndex)
+{
+	var oFrame = this.GetPageContentFrame(PageIndex);
+	if (!oFrame)
+		return null;
+
+	return {
+		X : oFrame.X,
+		Y : Math.min(Math.max(Y, oFrame.Y), oFrame.YLimit)
+	};
 };
 CDocument.prototype.GetColumnContentFrame = function(pageAbs, columnAbs, sectPr)
 {
@@ -3430,7 +3456,7 @@ CDocument.prototype.private_RecalculateFastParagraph = function(arrChanges, nSta
 			//       сделать тоже проверку. Для автофигур и сносок можно найти параграф, к которому они привязаны, а для
 			//       колонтитулов проверить какую секцию сейчас расчитываем
 			let docPos = para.GetDocumentPositionFromObject();
-			if (!docPos.length || (docPos[0].Class === this && docPos[0].Position >= this.FullRecalc.StartIndex))
+			if (!AscWord.isValidDocPos(docPos) || (docPos[0].Class === this && docPos[0].Position >= this.FullRecalc.StartIndex))
 				return false;
 		}
 		
@@ -10495,6 +10521,62 @@ CDocument.prototype.OnMouseDown = function(e, X, Y, PageIndex)
 	var OldCurPage = this.CurPage;
 	this.CurPage   = PageIndex;
 
+	if (this.private_IsLeftMarginHit(X, Y, PageIndex))
+	{
+		// Word selection bar (#136): click = line, double click = paragraph, triple/Ctrl+click = document,
+		// drag = line by line, Shift+click = extend to the line.
+		var oFrame = this.GetPageContentFrame(PageIndex);
+		var oMarginPoint = this.private_GetMarginSelectionPoint(X, Y, PageIndex);
+		if (oFrame && oMarginPoint)
+		{
+			var nLeftX  = oFrame.X + 0.1;
+			var nRightX = oFrame.XLimit - 0.1;
+			var nY      = oMarginPoint.Y;
+			var nButton = e.Button;
+			var fEvent  = function(nType, nClickCount, isShift)
+			{
+				return {Type : nType, ClickCount : nClickCount, Button : nButton, ShiftKey : !!isShift, CtrlKey : false};
+			};
+
+			if (true === e.ShiftKey && 1 === e.ClickCount && true !== e.CtrlKey)
+			{
+				// Extend the selection to the end of the clicked line through the normal Shift+click path.
+				X = nRightX;
+				Y = nY;
+				this.MarginSelection = {Active : false, SkipMouseUp : false, ReplaceX : nRightX, ReplaceY : nY};
+			}
+			else if (true === e.CtrlKey || 3 <= e.ClickCount)
+			{
+				this.SelectAll();
+				this.MarginSelection = {Active : false, SkipMouseUp : true};
+			}
+			else if (2 === e.ClickCount)
+			{
+				this.RemoveSelection();
+				this.SetDocPosType(docpostype_Content);
+				this.Selection_SetStart(nLeftX, nY, fEvent(AscCommon.g_mouse_event_type_down, 3, false));
+				this.Selection_SetEnd(nLeftX, nY, fEvent(AscCommon.g_mouse_event_type_up, 3, false));
+				this.MarginSelection = {Active : false, SkipMouseUp : true};
+			}
+			else
+			{
+				this.RemoveSelection();
+				this.SetDocPosType(docpostype_Content);
+				this.SetTextSelectionType(AscWord.TEXT_SELECTION_TYPE.Common);
+				this.Selection_SetStart(nLeftX, nY, fEvent(AscCommon.g_mouse_event_type_down, 1, false));
+				this.Selection_SetEnd(nRightX, nY, fEvent(AscCommon.g_mouse_event_type_move, 1, false));
+				this.MarginSelection = {Active : true, SkipMouseUp : false, Page : PageIndex, AnchorY : nY};
+			}
+
+			if (undefined === this.MarginSelection.ReplaceX)
+			{
+				this.Document_UpdateSelectionState();
+				this.UpdateSelection();
+				return;
+			}
+		}
+	}
+
 	if ((this.Api.isStartAddShape || this.Api.isInkDrawerOn()) && (docpostype_HdrFtr !== this.CurPos.Type || null !== this.HdrFtr.CurHdrFtr))
 	{
 		if (docpostype_HdrFtr !== this.CurPos.Type)
@@ -10628,6 +10710,31 @@ CDocument.prototype.OnMouseUp = function(e, X, Y, PageIndex)
 {
 	if (PageIndex < 0)
 		return;
+
+	if (this.MarginSelection && undefined !== this.MarginSelection.ReplaceX)
+	{
+		X = this.MarginSelection.ReplaceX;
+		Y = this.MarginSelection.ReplaceY;
+		this.MarginSelection = {Active : false, SkipMouseUp : false};
+	}
+	if (this.MarginSelection && (this.MarginSelection.Active || this.MarginSelection.SkipMouseUp))
+	{
+		if (this.MarginSelection.Active)
+		{
+			var oFrameUp = this.GetPageContentFrame(PageIndex);
+			var oPointUp = this.private_GetMarginSelectionPoint(X, Y, PageIndex);
+			if (oFrameUp && oPointUp)
+			{
+				var isDownUp = oPointUp.Y >= this.MarginSelection.AnchorY || PageIndex > this.MarginSelection.Page;
+				this.Selection_SetEnd(isDownUp ? oFrameUp.XLimit - 0.1 : oFrameUp.X + 0.1, oPointUp.Y, {
+					Type : AscCommon.g_mouse_event_type_up, ClickCount : 1, Button : e.Button, ShiftKey : false, CtrlKey : false});
+			}
+		}
+		this.MarginSelection = {Active : false, SkipMouseUp : false};
+		this.Document_UpdateSelectionState();
+		this.UpdateSelection();
+		return;
+	}
 	
 	if (true === AscCommon.CollaborativeEditing.Get_GlobalLockSelection())
 		return;
@@ -10832,6 +10939,28 @@ CDocument.prototype.OnMouseMove = function(e, X, Y, PageIndex)
 	{
 	    if (this.DrawTableMode.Start)
             this.DrawingDocument.OnUpdateOverlay();
+
+		return;
+	}
+
+	if (true === this.MarginSelection.Active)
+	{
+		var oMarginPoint = this.private_GetMarginSelectionPoint(X, Y, PageIndex);
+		if (oMarginPoint)
+		{
+			this.CurPage = PageIndex;
+			var oFrameMv = this.GetPageContentFrame(PageIndex);
+			var isDownMv = oMarginPoint.Y >= this.MarginSelection.AnchorY || PageIndex > this.MarginSelection.Page;
+			var nEndX    = oFrameMv ? (isDownMv ? oFrameMv.XLimit - 0.1 : oFrameMv.X + 0.1) : oMarginPoint.X;
+			this.Selection_SetEnd(nEndX, oMarginPoint.Y, {
+				Type       : AscCommon.g_mouse_event_type_move,
+				ClickCount : 1,
+				Button     : e.Button,
+				ShiftKey   : false,
+				CtrlKey    : false
+			});
+			this.UpdateSelection();
+		}
 
 		return;
 	}
@@ -12893,7 +13022,7 @@ CDocument.prototype.SetWatermarkPropsAction = function(oProps)
 		if (watermark.GraphicObj.selected)
 			this.RemoveSelection(true);
 		watermark.Remove_FromDocument(false);
-	});
+	}, this);
 	
 	if (Asc.c_oAscWatermarkType.None === oProps.get_Type())
 		return null;
@@ -14524,7 +14653,7 @@ CDocument.prototype.UpdateCommentPosition = function(oComment)
 	{
 		var oChangedComments = this.Comments.UpdateCommentPosition(oComment);
 		
-		if (this.Api)
+		if (this.Api && this.Api.sync_ChangeCommentLogicalPosition)
 			this.Api.sync_ChangeCommentLogicalPosition(oChangedComments, this.Comments.GetCommentsPositionsCount());
 
 		return;
@@ -21263,8 +21392,12 @@ CDocument.prototype.controller_SetParagraphBorders = function(Borders)
 			var StartPos = Item.Index;
 			var EndPos   = Item.Index;
 			var CurBrd   = Item.Get_CompiledPr().ParaPr.Brd;
+			// Only paragraphs that have a border form a group (as in Word). Without this, paragraphs without any border
+			// counted as one group too, so a border set in one of them went on all its plain neighbours (e.g. every
+			// empty line up to the next table) and the line was drawn under the last of them.
+			var isInGroup = !!(CurBrd && ['Top', 'Bottom', 'Left', 'Right', 'Between'].some(function(sSide) { return CurBrd[sSide] && !CurBrd[sSide].IsNone(); }));
 
-			while (true != CurBrd.First)
+			while (isInGroup && true != CurBrd.First)
 			{
 				StartPos--;
 				if (StartPos < 0)
@@ -21284,7 +21417,7 @@ CDocument.prototype.controller_SetParagraphBorders = function(Borders)
 			}
 
 			CurBrd = Item.Get_CompiledPr().ParaPr.Brd;
-			while (true != CurBrd.Last)
+			while (isInGroup && true != CurBrd.Last)
 			{
 				EndPos++;
 				if (EndPos >= this.Content.length)
@@ -22002,6 +22135,12 @@ CDocument.prototype.controller_GetSelectedContent = function(oSelectedContent)
 };
 CDocument.prototype.controller_UpdateCursorType = function(X, Y, PageAbs, MouseEvent)
 {
+	if (this.private_IsLeftMarginHit(X, Y, PageAbs))
+	{
+		this.DrawingDocument.SetCursorType(AscCommon.Cursors.SelectTableRow, new AscCommon.CMouseMoveData());
+		return;
+	}
+
 	var bInText      = (null === this.IsInText(X, Y, PageAbs) ? false : true);
 	var bTableBorder = (null === this.IsTableBorder(X, Y, PageAbs) ? false : true);
 
@@ -27971,22 +28110,21 @@ CDocument.prototype.private_ConvertTableToText = function(oTable, oProps)
 
 		if (!isConvertAll)
 		{
-			for (var i = oSelectedRows.End; i >= oSelectedRows.Start; i--)
+			// Cut the copy into the rows before and after the selection. RemoveTableRow is not used here: it moves
+			// the cursor and makes the table current in its parent, but the copy is not in the document yet.
+			if (oSelectedRows.End < TableC.GetRowsCount() - 1)
 			{
-				TableC.RemoveTableRow(i);
+				TableC.CurCell = TableC.GetRow(oSelectedRows.End + 1).GetCell(0);
+				NewContent.after = TableC.Split();
+				// A cell merged across the end of the selection starts its merge again in the first row
+				NewContent.after.CorrectVMerge();
 			}
-			if (!oSelectedRows.IsSelectionToEnd && oSelectedRows.Start) {
-				var oNewTable = TableC.Split();
-				NewContent.after = oNewTable;
+
+			if (oSelectedRows.Start > 0)
+			{
+				TableC.CurCell = TableC.GetRow(oSelectedRows.Start).GetCell(0);
+				TableC.Split();
 				NewContent.before = TableC;
-			}
-			if (oSelectedRows.IsSelectionToEnd)
-			{
-				NewContent.before = TableC;
-			}
-			else if (!oSelectedRows.Start)
-			{
-				NewContent.after = TableC;
 			}
 		}
 

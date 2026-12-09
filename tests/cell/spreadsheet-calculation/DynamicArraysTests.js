@@ -9360,6 +9360,51 @@ $(function () {
 		clearData(0, 0, 100, 200);
 	});
 
+	QUnit.test("Test: \"Formulas reading a growing UNIQUE spill recalculate on the final range\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		clearData(0, 0, 100, 200);
+
+		ws.getRange2("C1").setValue("apple");
+		ws.getRange2("C2").setValue("apple");
+		ws.getRange2("C3").setValue("banana");
+		ws.getRange2("C4").setValue("cherry");
+		ws.getRange2("C5").setValue("banana");
+
+		let fillRange = ws.getRange2("E1");
+		wsView.setSelection(fillRange.bbox);
+		let fragment = ws.getRange2("E1").getValueForEdit2();
+		fragment[0].setFragmentText("=UNIQUE(C1:C5)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		// Dependents read spilled cells (not only the anchor) and look up through the spill column.
+		ws.getRange2("F1").setValue("=MATCH(E1,C:C,0)");
+		ws.getRange2("F2").setValue("=MATCH(E2,C:C,0)");
+		ws.getRange2("F3").setValue("=MATCH(E3,C:C,0)");
+		ws.getRange2("G1").setValue("=VLOOKUP(\"banana\",E:F,2,0)");
+
+		assert.strictEqual(Number(ws.getRange2("F2").getValue()), 3, "F2 = MATCH(banana) before the edit");
+		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 3, "G1 = VLOOKUP(banana) before the edit");
+
+		// The spill grows from 3 to 4 rows: apple, date, banana, cherry.
+		ws.getRange2("C2").setValue("date");
+
+		assert.strictEqual(ws.getRange2("E4").getValue(), "cherry", "E4 = cherry after the spill grows");
+		assert.strictEqual(Number(ws.getRange2("F1").getValue()), 1, "F1 = MATCH(apple)");
+		assert.strictEqual(Number(ws.getRange2("F2").getValue()), 2, "F2 = MATCH(date), not #N/A");
+		assert.strictEqual(Number(ws.getRange2("F3").getValue()), 3, "F3 = MATCH(banana), not #N/A");
+		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 3, "G1 VLOOKUP over the moved spill row returns F3, not the stale F2");
+
+		clearData(0, 0, 100, 200);
+	});
+
 	QUnit.test("Test: \"Matrix calculations with SQRT and SEQUENCE\"", function (assert) {
 		if (!AscCommonExcel.bIsSupportDynamicArrays) {
 			assert.ok(true, "Dynamic arrays support is disabled");
@@ -10226,6 +10271,37 @@ $(function () {
 		assert.ok(!vmB1 || vmB1 === 0, "B1 should NOT have richdata vmIndex (expanded successfully)");
 
 		clearData(0, 0, 100, 200);
+	});
+
+	QUnit.test("Test: \"Rich value fallback is read without breaking the workbook\"", function (assert) {
+		// Excel writes <fb> (the cached error) in xl/richData/rdrichvalue.xml. Skipping it left the reader
+		// out of step with the stream, so the next rich values and the sheets were read wrong.
+		let richValueData = new AscCommonExcel.CRichValueData();
+		let withFallback = new AscCommonExcel.CRichValue();
+		withFallback.s = 0;
+		withFallback.arrV = ["1"];
+		withFallback.fb = new AscCommonExcel.CRichValueFallback();
+		withFallback.fb.content = "#NAME?";
+		withFallback.fb.t = 1;
+		let next = new AscCommonExcel.CRichValue();
+		next.s = 0;
+		next.arrV = ["2", "3"];
+		richValueData.pData = [withFallback, next];
+		wb.richValueData = richValueData;
+		let data = new AscCommonExcel.BinaryFileWriter(wb).Write();
+		wb.richValueData = null;
+
+		let read = new AscCommonExcel.Workbook(undefined, undefined, false);
+		read.DrawingDocument = wb.DrawingDocument;
+		AscFormat.ExecuteNoHistory(function () {
+			new AscCommonExcel.BinaryFileReader().Read(data, read);
+		});
+		let values = read.richValueData.pData;
+		assert.strictEqual(values.length, 2, "both rich values");
+		assert.strictEqual(values[0].fb.content, "#NAME?", "fallback value");
+		assert.strictEqual(values[0].fb.t, 1, "fallback type");
+		assert.strictEqual(values[1].arrV.join(","), "2,3", "the next rich value");
+		assert.strictEqual(read.aWorksheets.length, wb.aWorksheets.length, "every sheet");
 	});
 
 	QUnit.module("Dynamic Arrays Tests");

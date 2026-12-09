@@ -334,6 +334,60 @@ $(function () {
 		});
 	});
 
+	function pasteHtml(html, range, callback) {
+		const htmlElement = document.createElement("div");
+		htmlElement.innerHTML = html;
+		ws.selectionRange.ranges = [range];
+		api.asc_PasteData(AscCommon.c_oAscClipboardDataFormat.HtmlElement, htmlElement, undefined, undefined, undefined, callback);
+	}
+
+	function getMergesInRange(range) {
+		return ws.mergeManager.get(range).all.map(function (merge) {
+			return merge.bbox.getName();
+		}).sort();
+	}
+
+	QUnit.test("Test: paste HTML table with consecutive vertical merges", function (assert) {
+		const done = assert.async();
+		const html = "<table>" +
+			"<tr><td rowspan='2'>a</td><td>1</td><td rowspan='5'>c</td></tr>" +
+			"<tr><td>2</td></tr>" +
+			"<tr><td rowspan='3'>b</td><td>3</td></tr>" +
+			"<tr><td>4</td></tr>" +
+			"<tr><td>5</td></tr>" +
+			"</table>";
+		pasteHtml(html, getRange(7, 99, 7, 99), function (success) {
+			assert.ok(success);
+			assert.deepEqual(getMergesInRange(getRange(7, 99, 9, 103)), ["H100:H101", "H102:H104", "J100:J104"]);
+			assert.strictEqual(ws.getRange2("H102").getValue(), "b");
+			assert.strictEqual(ws.getRange2("I104").getValue(), "5");
+			done();
+		});
+	});
+
+	QUnit.test("Test: paste HTML table with a tall vertical merge is linear in its height", function (assert) {
+		const done = assert.async();
+		const rows = 400;
+		let html = "<table><tr><td rowspan='" + rows + "'>a</td><td>0</td></tr>";
+		for (let i = 1; i < rows; i++) {
+			html += "<tr><td>" + i + "</td></tr>";
+		}
+		html += "</table>";
+		const getVMerge = AscWord.CTableCell.prototype.GetVMerge;
+		let calls = 0;
+		AscWord.CTableCell.prototype.GetVMerge = function () {
+			calls++;
+			return getVMerge.apply(this, arguments);
+		};
+		pasteHtml(html, getRange(11, 99, 11, 99), function (success) {
+			AscWord.CTableCell.prototype.GetVMerge = getVMerge;
+			assert.ok(success);
+			assert.deepEqual(getMergesInRange(getRange(11, 99, 12, 99 + rows - 1)), ["L100:L" + (100 + rows - 1)]);
+			assert.ok(calls < 20 * rows, "GetVMerge calls: " + calls);
+			done();
+		});
+	});
+
 	QUnit.test("Test: \"callback tests paste Binary\"", function (assert) {
 		let done = assert.async();
 		let binaryData = AscCommonExcel.g_clipboardExcel.copyProcessor.getBinaryForCopy(ws, wsView.objectRender);
@@ -549,6 +603,72 @@ $(function () {
 		assert.deepEqual(result30, [["start\nmiddle\nend", "foo"]], "Quoted field spanning lines normalizes to LF");
 
 		console.log("All parseText CSV tests completed successfully!");
+	});
+
+	QUnit.test("Test: CSV import preserves multiline cells", function (assert) {
+		var options = new Asc.asc_CTextOptions(AscCommon.c_oAscCodePageUtf8, AscCommon.c_oAscCsvDelimiter.Comma);
+		options.asc_setTextQualifier('"');
+
+		["\n", "\r\n", "\r"].forEach(function (newline) {
+			var text = '"aaa","b' + newline + 'bb","ccc"' + newline + 'zzz,yyy,xxx';
+			var parsed = AscCommon.parseText(text, options, true);
+			var result = AscCommonExcel.g_clipboardExcel.pasteProcessor._getTableFromText(parsed, true);
+			var values = result.content.map(function (row) {
+				return row.map(function (cell) {
+					return cell.content[0].text;
+				});
+			});
+
+			assert.deepEqual(values, [["aaa", "b\nbb", "ccc"], ["zzz", "yyy", "xxx"]],
+				"CSV " + JSON.stringify(newline) + " preserves the multiline cell and surrounding cells");
+			assert.strictEqual(result.props.cellCount, 3, "CSV " + JSON.stringify(newline) + " keeps three columns");
+		});
+	});
+
+	QUnit.test("Test: parsed cells preserve carriage returns", function (assert) {
+		var input = [["aaa", "b\rbb", "ccc"], ["zzz", "yyy", "xxx"]];
+		var result = AscCommonExcel.g_clipboardExcel.pasteProcessor._getTableFromText(input, true);
+		var values = result.content.map(function (row) {
+			return row.map(function (cell) {
+				return cell.content[0].text;
+			});
+		});
+
+		assert.deepEqual(values, input, "An embedded CR preserves cell contents and positions in parsed data");
+	});
+
+	QUnit.test("Test: plain text paste separates rows and columns", function (assert) {
+		["\n", "\r\n", "\r"].forEach(function (newline) {
+			var text = "aaa\tbbb\tccc" + newline + "zzz\tyyy\txxx";
+			var result = AscCommonExcel.g_clipboardExcel.pasteProcessor._getTableFromText(text, false);
+			var values = result.content.map(function (row) {
+				return row.map(function (cell) {
+					return cell.content[0].text;
+				});
+			});
+
+			assert.deepEqual(values, [["aaa", "bbb", "ccc"], ["zzz", "yyy", "xxx"]],
+				"Plain text " + JSON.stringify(newline) + " separates rows and columns");
+			assert.strictEqual(result.props.cellCount, 3, "Plain text keeps three columns");
+		});
+	});
+
+	QUnit.test("Test: text paste keeps the cell length limit", function (assert) {
+		var maxLength = Asc.c_oAscMaxCellOrCommentLength;
+		var textAtLimit = "a".repeat(maxLength);
+		var processor = AscCommonExcel.g_clipboardExcel.pasteProcessor;
+
+		[false, true].forEach(function (bPastedArray) {
+			var mode = bPastedArray ? "Parsed CSV" : "Plain text";
+			var result = processor._getTableFromText(bPastedArray ? [[textAtLimit]] : textAtLimit, bPastedArray);
+			assert.strictEqual(result.content[0][0].content[0].text.length, maxLength,
+				mode + " preserves a cell at the length limit");
+
+			var textOverLimit = textAtLimit + "b";
+			result = processor._getTableFromText(bPastedArray ? [[textOverLimit]] : textOverLimit, bPastedArray);
+			assert.strictEqual(result.content[0][0].content[0].text.length, maxLength,
+				mode + " still enforces the cell length limit");
+		});
 	});
 
 	QUnit.module("CopyPaste");

@@ -3762,6 +3762,12 @@ window.AscCommon.g_cIsBeta = "false";
 		Never   : 3,
 	};
 
+	var c_oAscReviewBalloonMode = {
+		Revisions : 0,
+		Formatting : 1,
+		Inline     : 2
+	};
+
 	var c_oAscDisplayModeInReview = {
 		Edit     : 0,
 		Final    : 1,
@@ -6243,6 +6249,7 @@ window.AscCommon.g_cIsBeta = "false";
 	prot['Smaller'] = prot.Smaller;
 	prot['Never']   = prot.Never;
 
+    window['Asc']['c_oAscReviewBalloonMode'] = window['Asc'].c_oAscReviewBalloonMode = c_oAscReviewBalloonMode;
 	prot = window['Asc']['c_oAscDisplayModeInReview'] = window['Asc'].c_oAscDisplayModeInReview = c_oAscDisplayModeInReview;
 	prot['Edit']     = prot.Edit;
 	prot['Final']    = prot.Final;

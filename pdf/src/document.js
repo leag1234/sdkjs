@@ -1743,10 +1743,6 @@ var CPresentation = CPresentation || function(){};
                     return;
 				}
             }
-            
-            if ((oMouseDownObject.IsDrawing() || (oMouseDownObject.IsAnnot() && oMouseDownObject.IsFreeText())) && false == oMouseDownObject.IsInTextBox()) {
-                oDrDoc.TargetEnd();
-            }
         }
 
         // check redraw if focus is lost
@@ -2810,7 +2806,7 @@ var CPresentation = CPresentation || function(){};
         
         this.UpdateInterface();
         this.UpdateSelectionTrackPos();
-        this.AnnotSelectTrackHandler.Update(true);
+        this.UpdateAnnotTrackPos(true);
         oViewer.onUpdateOverlay();
         oViewer.file.onUpdateSelection();
     };
@@ -3997,9 +3993,9 @@ var CPresentation = CPresentation || function(){};
     CPDFDoc.prototype.UpdateMathTrackPos = function() {
         this.MathTrackHandler.OnChangePosition();
     };
-    CPDFDoc.prototype.UpdateAnnotTrackPos = function() {
-        this.AnnotTextPrTrackHandler.OnChangePosition();
-        this.AnnotSelectTrackHandler.OnChangePosition();
+    CPDFDoc.prototype.UpdateAnnotTrackPos = function(bCheckMouseUpPos) {
+        this.AnnotTextPrTrackHandler.OnChangePosition(bCheckMouseUpPos);
+        this.AnnotSelectTrackHandler.OnChangePosition(bCheckMouseUpPos);
     };
     CPDFDoc.prototype.UpdateSelectionTrackPos = function() {
         this.TextSelectTrackHandler.OnChangePosition();
@@ -7024,7 +7020,8 @@ var CPresentation = CPresentation || function(){};
                 break;
         }
 
-        let nLineW = oStampRender.m_oPen.Size * g_dKoef_mm_to_pt;
+        // an image stamp has no drawn frame, so no line width
+        let nLineW = oStampRender ? oStampRender.m_oPen.Size * g_dKoef_mm_to_pt : 0;
         
         let oProps = {
             rect:           [X1, Y1, X2, Y2],
@@ -7045,8 +7042,9 @@ var CPresentation = CPresentation || function(){};
         
         if (oStampRender) {
             oStamp.SetRenderStructure(oStampRender.m_aStack[0]);
-            oStamp.SetInRect([X1, Y2, X1, Y1, X2, Y1, X2, Y2]);
         }
+        // the image of an image stamp is placed in this rectangle too
+        oStamp.SetInRect([X1, Y2, X1, Y1, X2, Y1, X2, Y2]);
 
         if (sType == AscPDF.STAMP_TYPES.Image) {
             if (oImage) {
@@ -7752,7 +7750,10 @@ var CPresentation = CPresentation || function(){};
 
 		let forUpdateIdxs = [];
 		pagesIdxMap.forEach(function(origIdx, curIdx) {
-			oFile.pages[curIdx].text = oFile.getText(origIdx);
+			if (origIdx !== undefined) {
+				oFile.pages[curIdx].text = oFile.getText(origIdx);
+			}
+			
 			forUpdateIdxs.push(curIdx);
 		});
 
@@ -8479,7 +8480,7 @@ var CPresentation = CPresentation || function(){};
                 if(oPage) {
                     let oLocker = GetLock(oPage);
                     if (oLocker) {
-                        let sId = oLocker.GetId();
+                        let sId = oLocker.Get_Id();
                         let oCheckData = {
                             "type":     AscLockTypeElemPDF.Page,
                             "objId":    sId,
