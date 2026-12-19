@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -68,8 +83,120 @@ function (window, undefined) {
 
 	var arrayFunctionsMap = {"SUMPRODUCT": 1, "FILTER": 1, "SUM": 1, "LOOKUP": 1, "AGGREGATE": 1};
 
+	// Legacy (non dynamic-array) formulas, as measured in desktop Excel: arguments in which an operator on a range is
+	// evaluated as an array (true = all). Elsewhere the range is intersected with the row or column of the formula.
+	var legacyArrayArgs = {
+		"SUMPRODUCT": true, "MODE": true, "MODE.SNGL": true, "MODE.MULT": true, "FILTER": true,
+		"CORREL": [0, 1], "COVAR": [0, 1], "COVARIANCE.P": [0, 1], "COVARIANCE.S": [0, 1],
+		"PEARSON": [0, 1], "RSQ": [0, 1], "SLOPE": [0, 1], "INTERCEPT": [0, 1], "STEYX": [0, 1],
+		"CHITEST": [0, 1], "CHISQ.TEST": [0, 1], "FTEST": [0, 1], "F.TEST": [0, 1],
+		"TTEST": [0, 1], "T.TEST": [0, 1], "SUMX2MY2": [0, 1], "SUMX2PY2": [0, 1], "SUMXMY2": [0, 1],
+		"LINEST": [0, 1], "LOGEST": [0, 1], "FREQUENCY": [0, 1], "PROB": [0, 1], "MMULT": [0, 1],
+		"TREND": [0, 1, 2], "GROWTH": [0, 1, 2],
+		"FORECAST": [1, 2], "FORECAST.LINEAR": [1, 2], "LOOKUP": [1, 2],
+		"MDETERM": [0], "MINVERSE": [0], "INDEX": [0], "ROWS": [0], "COLUMNS": [0], "IRR": [0], "MIRR": [0],
+		"AGGREGATE": [2], "XLOOKUP": [1, 2], "XMATCH": [1], "ARRAYTOTEXT": [0],
+		"FORECAST.ETS": [1, 2], "FORECAST.ETS.CONFINT": [1, 2], "FORECAST.ETS.SEASONALITY": [0, 1], "FORECAST.ETS.STAT": [0, 1]
+	};
+	/**
+	 * How the arguments of a function take a range or an array in a formula without dynamic arrays:
+	 * V: one value, a range is intersected; N: the whole range, but one value of an expression;
+	 * R: the whole range or array; A: the argument is calculated as an array.
+	 * The letters after | are repeated for the next arguments. All arguments of the other functions are V.
+	 */
+	const argumentClassFunctions = {
+		"A": "ARRAYTOTEXT CHOOSECOLS CHOOSEROWS COLUMNS DROP EXPAND INDEX IRR MDETERM MINVERSE MIRR ROWS " +
+			"SHEETS TAKE TOCOL TOROW UNIQUE WRAPCOLS WRAPROWS",
+		"AA": "CHISQ.TEST CHITEST CORREL COVAR COVARIANCE.P COVARIANCE.S F.TEST FILTER FORECAST.ETS.SEASONALITY " +
+			"FORECAST.ETS.STAT FREQUENCY FTEST INTERCEPT MMULT PEARSON PROB RSQ SLOPE SORTBY STEYX SUMX2MY2 " +
+			"SUMX2PY2 SUMXMY2 T.TEST TTEST",
+		"AAA": "SORT",
+		"AAAN": "GROWTH TREND",
+		"AANN": "LINEST LOGEST",
+		"N": "BIN2DEC ERF.PRECISE ERFC ERFC.PRECISE FACTDOUBLE HEX2DEC IMABS IMAGINARY IMARGUMENT IMCONJUGATE " +
+			"IMCOS IMCOSH IMCOT IMCSC IMCSCH IMEXP IMLN IMLOG10 IMLOG2 IMREAL IMSEC IMSECH IMSIN IMSINH " +
+			"IMSQRT IMTAN ISEVEN ISODD N OCT2DEC SQRTPI T",
+		"NN": "BESSELI BESSELJ BESSELK BESSELY BIN2HEX BIN2OCT DEC2BIN DEC2HEX DEC2OCT DELTA DOLLARDE DOLLARFR " +
+			"EDATE EFFECT EOMONTH ERF GESTEP HEX2BIN HEX2OCT IMDIV IMPOWER IMSUB MROUND NOMINAL OCT2BIN " +
+			"OCT2HEX QUOTIENT RANDBETWEEN WEEKNUM",
+		"NNN": "COMPLEX CONVERT TBILLEQ TBILLPRICE TBILLYIELD YEARFRAC",
+		"NNNN": "COUPDAYBS COUPDAYS COUPDAYSNC COUPNCD COUPNUM COUPPCD",
+		"NNNNN": "ACCRINTM DISC INTRATE PRICEDISC RECEIVED YIELDDISC",
+		"NNNNNN": "ACCRINT AMORDEGRC AMORLINC CUMIPMT CUMPRINC DURATION MDURATION PRICE PRICEMAT YIELD YIELDMAT",
+		"NNNNNNN": "ODDLPRICE ODDLYIELD",
+		"NNNNNNNN": "ODDFPRICE ODDFYIELD",
+		"NNNR": "SERIESSUM",
+		"NNR": "NETWORKDAYS WORKDAY",
+		"NNVR": "NETWORKDAYS.INTL WORKDAY.INTL",
+		"NR": "FVSCHEDULE",
+		"NRR": "XNPV",
+		"R": "AREAS COLUMN COUNTBLANK COUNTIF FORMULATEXT ISFORMULA ISREF LARGE OFFSET PERCENTILE " +
+			"PERCENTILE.EXC PERCENTILE.INC PERCENTRANK PERCENTRANK.EXC PERCENTRANK.INC QUARTILE QUARTILE.EXC " +
+			"QUARTILE.INC ROW SHEET SMALL TRIMMEAN Z.TEST ZTEST",
+		"RNN": "DAVERAGE DCOUNT DCOUNTA DGET DMAX DMIN DPRODUCT DSTDEV DSTDEVP DSUM DVAR DVARP",
+		"RRN": "XIRR",
+		"RVR": "AVERAGEIF SUMIF",
+		"RV|R": "TEXTJOIN",
+		"R|RV": "AVERAGEIFS MAXIFS MINIFS SUMIFS",
+		"VA": "XMATCH",
+		"VAA": "FORECAST FORECAST.ETS FORECAST.ETS.CONFINT FORECAST.LINEAR LOOKUP",
+		"VAAR": "XLOOKUP",
+		"VR": "CELL HLOOKUP IFERROR IFNA RANK RANK.AVG RANK.EQ VLOOKUP",
+		"VRN": "MATCH",
+		"VRR": "IF",
+		"VVA|R": "AGGREGATE",
+		"V|R": "CHOOSE NPV SUBTOTAL",
+		"V|VR": "SWITCH",
+		"|A": "HSTACK MODE MODE.MULT MODE.SNGL SUMPRODUCT VSTACK",
+		"|R": "AND AVEDEV AVERAGE AVERAGEA CONCAT COUNT COUNTA DEVSQ GCD GEOMEAN HARMEAN IMPRODUCT IMSUM KURT " +
+			"LCM MAX MAXA MEDIAN MIN MINA MULTINOMIAL OR PRODUCT SKEW SKEW.P STDEV STDEV.P STDEV.S STDEVA " +
+			"STDEVP STDEVPA SUM SUMSQ VAR VAR.P VAR.S VARA VARP VARPA XOR",
+		"|RV": "COUNTIFS",
+		"|VR": "IFS"
+	};
+	const argumentClasses = {};
+	Object.keys(argumentClassFunctions).forEach(function (classes) {
+		const parts = classes.split("|");
+		argumentClassFunctions[classes].split(" ").forEach(function (name) {
+			argumentClasses[name] = {first: parts[0], next: parts[1] || "V"};
+		});
+	});
+	const getArgumentClass = function (functionName, index) {
+		const classes = argumentClasses[functionName];
+		if (!classes) {
+			return "V";
+		}
+		return index < classes.first.length ? classes.first[index] :
+			classes.next[(index - classes.first.length) % classes.next.length];
+	};
+	// functions that may return several values whatever their arguments are
+	const arrayResultFunctions = {};
+	("TRANSPOSE MMULT MINVERSE FREQUENCY GROWTH LINEST LOGEST TREND MODE.MULT INDIRECT MUNIT RANDARRAY SEQUENCE CHOOSECOLS " +
+		"CHOOSEROWS DROP EXPAND FILTER SORT SORTBY TAKE UNIQUE VSTACK HSTACK TOROW TOCOL WRAPROWS WRAPCOLS TEXTSPLIT").split(" ").forEach(function (name) {
+		arrayResultFunctions[name] = true;
+	});
+
+	// Their arguments are never evaluated as arrays, even inside SUMPRODUCT
+	var legacyScalarFunctions = {
+		"IF": 1, "IFERROR": 1, "IFNA": 1, "CHOOSE": 1, "TRANSPOSE": 1, "VLOOKUP": 1, "HLOOKUP": 1
+	};
+
+	// They return an array even in a legacy formula, as in SUM(IF(FREQUENCY(A1:A5,A1:A5)>0,1))
+	var legacyArrayResults = {
+		"FREQUENCY": 1, "MMULT": 1, "MINVERSE": 1, "LINEST": 1, "LOGEST": 1, "TREND": 1, "GROWTH": 1, "MODE.MULT": 1, "TRANSPOSE": 1
+	};
+
+	// They use only the first element of an array constant
+	var legacyFirstElementFunctions = {"IFERROR": 1, "IFNA": 1, "VLOOKUP": 1, "HLOOKUP": 1};
+	// They accept whole ranges in their scalar arguments: the range must be intersected before the call
+	var legacyIntersectFunctions = {
+		"POWER": 1, "LOOKUP": 1, "COUNTIF": 1, "COUNTIFS": 1, "SUMIF": 1, "SUMIFS": 1, "AVERAGEIF": 1, "AVERAGEIFS": 1,
+		"MAXIFS": 1, "MINIFS": 1, "FV": 1, "INDEX": 1, "OFFSET": 1
+	};
+
 	var importRangeLinksState = {importRangeLinks: null, startBuildImportRangeLinks: null};
 	const aExcludeRecursiveFormulas = ['ISFORMULA','SHEET','SHEETS', 'AREAS', 'COLUMN', 'COLUMNS', 'ROW', 'ROWS', 'CELL', 'OFFSET'];
+	const aLookupFormulas = ['VLOOKUP', 'HLOOKUP'];
 
 	const cReplaceFormulaType = {
 		val: 1,
@@ -443,41 +570,7 @@ function (window, undefined) {
 		return tokens;
 	}
 
-	function prepareTypedArrayUniversal(array, lookingElem, isByRangeCall) {
-		const typedArr = [];
 
-		for (let i = 0; i < array.length; i++) {
-			let arrayElemValue = isByRangeCall ? array[i].v : array[i];
-			// let elemType = isByRangeCall ? array[i].v.type : array[i].type;
-			let elemType = arrayElemValue.type;
-			let elemIndex = isByRangeCall ? array[i].i : i;
-
-			if (lookingElem.type === cElementType.bool) {
-				// return only bool
-				if (lookingElem.type !== elemType) {
-					continue
-				}
-				typedArr.push({i: elemIndex, v: arrayElemValue});
-			} else if (lookingElem.type === cElementType.number) {
-				// return only numbers or string.tocNumber
-				if (elemType !== cElementType.string && elemType !== cElementType.number) {
-					continue
-				}
-				let temp = arrayElemValue.tocNumber();
-				if (temp.type !== cElementType.error) {
-					typedArr.push({i: elemIndex, v: temp});
-				}
-			} else if (cElementType.string === lookingElem.type) {
-				// return only strings
-				if (lookingElem.type !== elemType) {
-					continue
-				}
-				typedArr.push({i: elemIndex, v: new cString(arrayElemValue.toString().toLowerCase())});
-			}
-		}
-
-		return typedArr;
-	}
 
 
 /** @enum */
@@ -518,18 +611,18 @@ var cErrorType = {
 		cannot_be_spilled	: 10,
 		busy                : 11
   };
-//добавляю константу cReturnFormulaType для корректной обработки формул массива
-// value - функция умеет возвращать только значение(не массив)
-// в этом случае данная функция вызывается множество раз для каждого элемента внутренних массивов
-// предварительно area и area3d преобразуются в массив
-// value_convert_area - аналогично value, но area и area3d не преобразуются в массив
-// array - умеет возвращать массив
-// используоется в returnValueType у каждой формулы
-// так же этот параметр у формул может быть массивом - массив индексов аргментов, которые являются входными array/area
-// area_to_ref - заменяем area на массив ссылок на ячейку(REF)
-// replace_only_array - в случае с Area - оставляем его в аргументах и рассчитываем только 1 значение(аналогично array)
-// replace_only_array - в слуае с массивом - обрабатываем стандартно по элементам
-// dynamic_array - в отличие от обычного массива такой тип будут использовать формулы которые могут не иметь в аргументах диапазонов/массивов, но при этом будут их возвращать(прим. SEQUENCE)
+// the constant cReturnFormulaType is added for correct processing of array formulas
+// value - the function can return only a value (not an array)
+// in this case this function is called many times, for each element of the inner arrays
+// area and area3d are converted to an array beforehand
+// value_convert_area - similar to value, but area and area3d are not converted to an array
+// array - can return an array
+// used in returnValueType of each formula
+// also this parameter of formulas can be an array - an array of indexes of arguments that are input array/area
+// area_to_ref - we replace area with an array of cell references (REF)
+// replace_only_array - in the case of Area - we leave it in the arguments and calculate only 1 value (similar to array)
+// replace_only_array - in the case of an array - we process by elements in the standard way
+// dynamic_array - unlike a regular array, this type will be used by formulas that may have no ranges/arrays in their arguments but will return them (e.g. SEQUENCE)
 
 /** @enum */
 var cReturnFormulaType = {
@@ -538,7 +631,7 @@ var cReturnFormulaType = {
 	array: 2,
 	area_to_ref: 3,
 	replace_only_array: 4,
-	setArrayRefAsArg: 5, //для row/column если нет аргументов
+	setArrayRefAsArg: 5, // for row/column if there are no arguments
 	dynamic_array: 6
 };
 
@@ -559,11 +652,11 @@ const arrayIndexesType = {
 	range: 2,
 };
 
-var cExcelSignificantDigits = 15; //количество цифр в числе после запятой
+var cExcelSignificantDigits = 15; // number of digits in a number after the decimal point
 var cExcelMaxExponent = 308;
 var cExcelMinExponent = -308;
-var c_Date1904Const = 24107; //разница в днях между 01.01.1970 и 01.01.1904 годами
-var c_Date1900Const = 25568; //разница в днях между 01.01.1970 и 01.01.1900 годами
+var c_Date1904Const = 24107; // difference in days between 01.01.1970 and 01.01.1904
+var c_Date1900Const = 25568; // difference in days between 01.01.1970 and 01.01.1900
 var rx_sFuncPref = /_xlfn\./i;
 var rx_sFuncPrefXlWS = /_xlws\./i;// /_xlfn\.(_xlws\.)?/i;
 var rx_sDefNamePref = /_xlnm\./i;
@@ -574,6 +667,8 @@ var cNumFormatNull = -3;
 var g_nFormulaStringMaxLength = 255;
 var c_nMaxDate1900 = 2958465;
 var c_nMaxDate1904 = c_nMaxDate1900 - (c_Date1900Const - c_Date1904Const) + 1;
+const aLinkTypes =  [cElementType.cell, cElementType.cell3D, cElementType.cellsRange, cElementType.cellsRange3D,
+	cElementType.name, cElementType.name3D, cElementType.table];
 
 function getMaxDate () {
 	return AscCommon.bDate1904 ? c_nMaxDate1904 : c_nMaxDate1900; 	// Maximum date used in calculations in ms (equivalent 31/12/9999)
@@ -2025,8 +2120,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 	cRef3D.prototype.constructor = cRef3D;
 	cRef3D.prototype.type = cElementType.cell3D;
 	cRef3D.prototype.clone = function (opt_ws) {
-		//TODO заливаю дополнительную проверку на вставку листа в другую книгу.
-		//необходимо перепроверить и всегда, если приходит opt_ws, использовать только его.
+		// TODO an additional check is added for inserting a sheet into another workbook.
+		// it needs to be rechecked and, whenever opt_ws comes, only it should be used.
 		var isAddingSheet = Asc["editor"] && Asc["editor"].wb && Asc["editor"].wb.model && Asc["editor"].wb.model.addingWorksheet;
 		var ws = opt_ws ? opt_ws : this.ws;
 		var oRes = new cRef3D(null, null);
@@ -2085,7 +2180,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 		return this.getValue().tocString();
 	};
 	cRef3D.prototype.changeSheet = function (wsLast, wsNew) {
-		//TODO обработать externalLink
+		// TODO handle externalLink
 		if (this.externalLink) {
 			return;
 		}
@@ -2194,12 +2289,12 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 		if (defName) {
 			return defName.sheetId ? AscCommon.translateManager.getValue(defName.name) : defName.name;
 		} else {
-			//сделано для: создаем формулу со ссылкой на Область_печати, далее удаляем область печати с листа
-			//поскольку в стеке лежит cName c именем "Print_Area", формула собиралась уже без учёта локали(мы попадали в текущую ветку и возвращали this.value)
-			// - вместо области печати мы видим Print_Area
-			//но с данной правкой есть проблема. если мы ссылаемся, допустим, в русской локали в формуле на именованный
-			//диапазон Print_Area, то при сборке формулы он автоматически преобразуется в Область_Печати
-			//аналогично тому, что если мы создаём в менеджере имен новое имя "Print_Area" - преоразуется с учетом локали
+			// done for: we create a formula with a reference to Область_печати, then we delete the print area from the sheet
+			// since the stack contains cName with the name "Print_Area", the formula was assembled already without taking the locale into account (we entered the current branch and returned this.value)
+			// - instead of the print area we see Print_Area
+			// but there is a problem with this fix. if we refer, say, in the Russian locale in a formula to the named
+			// range Print_Area, then when the formula is assembled it is automatically converted to Область_Печати
+			// similar to the fact that if we create a new name "Print_Area" in the name manager - it is converted taking the locale into account
 			return AscCommon.translateManager.getValue(this.value);
 		}
 	};
@@ -2227,8 +2322,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 			return new cError(cErrorType.wrong_name);
 		}
 
-		//несмотря на то, что именованный диапазон ссылается на ошибку
-		//при рассчётах с его участием необходимо возвращать пустую строку
+		// even though the named range refers to an error
+		// in calculations involving it an empty string must be returned
 		if (defName.type === Asc.c_oAscDefNameType.slicer) {
 			return new cString("");
 		}
@@ -2614,7 +2709,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 			}
 		}
 		if (tableData.range) {
-			//всегда получаем диапазон в виде A1B1
+			// we always get the range in the form A1B1
 			AscCommonExcel.executeInR1C1Mode(false, function () {
 				refName = tableData.range.getName();
 			});
@@ -2697,6 +2792,14 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 		return false;
 	};
 	cStrucTable.prototype.changeTableRef = function () {
+		// inserted or moved columns shift positions; renameTableColumn maps names by these indexes
+		const t = this;
+		[this.oneColumnIndex, this.colStartIndex, this.colEndIndex, this.hdtcstartIndex, this.hdtcendIndex].forEach(function (oIndex) {
+			const actual = oIndex && t.wb.getTableIndexColumnByName(t.tableName, oIndex.name);
+			if (actual) {
+				oIndex.index = actual.index;
+			}
+		});
 		if (!this.isDynamic) {
 			this._updateArea(null, false);
 		}
@@ -3412,7 +3515,12 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 		if (cell && !cell.isNullText()) {
 			var type = cell.getType();
 			if (CellValueType.Number === type) {
-				return new cNumber(cell.getNumberValue());
+				var number = cell.getNumberValue();
+				// cell is a Cell or a Range
+				if (null === number && cell.isBlankArrayResult()) {
+					return new cEmpty();
+				}
+				return new cNumber(number);
 			} else {
 				var val = cell.getValueWithoutFormat();
 				if (CellValueType.Bool === type) {
@@ -3483,15 +3591,15 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 		return res;
 	};
 	cBaseOperator.prototype.tryDoArraysOperation = function (operand1, operand2, func) {
-		//применяем в случае, если один или оба операнда area/array
-		//возвращаем либо null, либо array
+		// we apply it if one or both operands are area/array
+		// we return either null or an array
 		var res = null;
 
 		var dimension1 = operand1 && operand1.getDimensions();
 		var dimension2 = operand2 && operand2.getDimensions();
 
 		if (dimension1 && dimension2) {
-			//берём наименьший размер, исключение - когда одна строка/столбец
+			// we take the smallest size, the exception is when it is one row/column
 			var colCount = dimension1.col === 1 ? dimension2.col : (dimension2.col === 1 ? dimension1.col : Math.min(dimension1.col, dimension2.col));
 			var rowCount = dimension1.row === 1 ? dimension2.row : (dimension2.row === 1 ? dimension1.row : Math.min(dimension1.row, dimension2.row));
 
@@ -3537,12 +3645,12 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 	cBaseFunction.prototype.excludeErrorsVal = false;
 	cBaseFunction.prototype.excludeNestedStAg = false;
 	cBaseFunction.prototype.bArrayFormula = null;
-	//необходимо для формул массива
-	//arrayIndexes - мап, где ключ - аргумент, который в функцию передаётся в виде array,area,area3d (те неизменном виде)
-	//а значение - либо булево, либо объект
-	//объект пока содержит только информацию в том, что если внутри лежит индекс аргумента массива, то данный аргумент не воспринимается как массив
-	//те подобный вид {1: 1, 2:{0: 1}} - означает, что 1 аргумент передаётся всегда как массив, а второй агумент зависит от того, является ли 0 аргумент массивом
-	//returnValueType - ипользуется константа cReturnFormulaType
+	// needed for array formulas
+	// arrayIndexes - a map where the key is an argument that is passed to the function as array,area,area3d (i.e. in unchanged form)
+	// and the value is either a boolean or an object
+	// for now the object contains only the information that if the index of an array argument is inside, then this argument is not treated as an array
+	// i.e. a form like {1: 1, 2:{0: 1}} - means that argument 1 is always passed as an array, and the second argument depends on whether argument 0 is an array
+	// returnValueType - the constant cReturnFormulaType is used
 	cBaseFunction.prototype.arrayIndexes = null;
 	cBaseFunction.prototype.returnValueType = null;
 	cBaseFunction.prototype.inheritFormat = null;
@@ -3579,7 +3687,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 	};
 	cBaseFunction.prototype.Assemble2Locale = function (arg, start, count, locale, digitDelim) {
 
-		var name = this.toString(), str = "", c = start + count - 1, localeName = locale ? locale[name] : name;
+		var name = this.name.replace(rx_sFuncPref, "").replace(rx_sFuncPrefXlWS, "").replace(rx_sFuncPrefXLUFD, ""), str = "", c = start + count - 1, localeName = locale ? locale[name] : name;
 
 		localeName = localeName || this.toString();
 		for (var i = start; i <= c; i++) {
@@ -3600,7 +3708,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 	};
 	cBaseFunction.prototype.toLocaleString = function (/*locale*/) {
 		var name = this.toString();
-		//для cUnknownFunction делаем проверку
+		// for cUnknownFunction we do a check
 		if(AscCommonExcel.cFormulaFunctionToLocale && undefined !== AscCommonExcel.cFormulaFunctionToLocale[name]) {
 			return AscCommonExcel.cFormulaFunctionToLocale[name];
 		} else {
@@ -3612,6 +3720,40 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 			arg.numFormat = numFormat;
 		}
 		return arg;
+	};
+
+	/**
+	 * @constructor
+	 * @extends {cBaseFunction}
+	 */
+	function cLambdaCall() {
+	}
+
+	cLambdaCall.prototype = Object.create(cBaseFunction.prototype);
+	cLambdaCall.prototype.constructor = cLambdaCall;
+	cLambdaCall.prototype.name = "LAMBDA_CALL";
+	cLambdaCall.prototype.argumentsMin = 1;
+	cLambdaCall.prototype.argumentsMax = 253;
+	cLambdaCall.prototype.Calculate = function () {
+		return new cError(cErrorType.wrong_value_type);
+	};
+	cLambdaCall.prototype.Assemble2 = function (arg, start, count) {
+		var str = arg[start] ? arg[start].toString() : "", args = [];
+		for (var i = start + 1; i < start + count; i++) {
+			if (arg[i]) {
+				args.push(arg[i].toString());
+			}
+		}
+		return new cString(str + "(" + args.join(",") + ")");
+	};
+	cLambdaCall.prototype.Assemble2Locale = function (arg, start, count, locale, digitDelim) {
+		var str = arg[start] ? arg[start].toLocaleString(digitDelim) : "", args = [];
+		for (var i = start + 1; i < start + count; i++) {
+			if (arg[i]) {
+				args.push(arg[i].toLocaleString(digitDelim));
+			}
+		}
+		return new cString(str + "(" + args.join(FormulaSeparators.functionArgumentSeparator) + ")");
 	};
 	cBaseFunction.prototype.checkArguments = function (countArguments) {
 		return this.argumentsMin <= countArguments && countArguments <= this.argumentsMax;
@@ -3676,7 +3818,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 		for (var i = 0; i < args.length; i++) {
 			var arg = args[i];
 
-			//для массивов отдельная ветка
+			// a separate branch for arrays
 			if (typeArray && cElementType.array === typeArray[i]) {
 				if (cElementType.cellsRange === arg.type || cElementType.array === arg.type) {
 					newArgs[i] = arg.getMatrix(excludeHiddenRows, excludeErrorsVal, excludeNestedStAg);
@@ -3873,13 +4015,13 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 
 		var array;
 		if (arg0 instanceof cArray && arg1 instanceof cArray) {
-			//TODO пересмотреть и упростить обработку
+			// TODO review and simplify the processing
 			array = new cArray();
-			//в случае, если первый аргумент состоит из одно строки/столбца - тогда цикл по второму аргменту
+			// in case the first argument consists of one row/column - then a loop over the second argument
 			if(1 === arg0.getRowCount() || 1 === arg0.getCountElementInRow()) {
 				arg1.foreach(function (elem, r, c) {
 					var b = elem, res;
-					//если аргумент - строка/столбец
+					// if the argument is a row/column
 					var rowArg1 = r, colArg1 = c;
 					if(1 === arg0.getRowCount()) {
 						rowArg1 = 0;
@@ -3993,10 +4135,10 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 
 		var replaceAreaByValue = cReturnFormulaType.value_replace_area === returnFormulaType;
 		var replaceAreaByRefs = cReturnFormulaType.area_to_ref === returnFormulaType;
-		//добавлен специальный тип для функции сT, она использует из области всегда первый аргумент
+		// a special type was added for the cT function, it always uses the first argument from the area
 		var replaceOnlyArray = cReturnFormulaType.replace_only_array === returnFormulaType;
 
-		// Проверка должен ли элемент поступать в формулу без изменени?
+		// Check whether the element should go into the formula unchanged?
 		const checkArrayIndex = function(index, _arg_type, args) {
 			let res = false;
 			let arrayIndex = t.getArrayIndex(index, _arg_type, args);
@@ -4004,8 +4146,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 				if(arrayIndex === arrayIndexesType.any) {
 					res = true;
 				} else if(typeof arrayIndex === "object") {
-					//для данной проверки запрашиваем у объекта 0 индекс, там хранится значение индекса аргумента
-					//от которого зависит стоит ли вопринимать данный аргумент как массив или нет
+					// for this check we request index 0 from the object, where the argument index value is stored
+					// on which it depends whether this argument should be treated as an array or not
 					let tempsArgIndex = arrayIndex[0];
 					if(undefined !== tempsArgIndex && arg[tempsArgIndex]) {
 						if(cElementType.cellsRange === arg[tempsArgIndex].type || cElementType.cellsRange3D === arg[tempsArgIndex].type || cElementType.array === arg[tempsArgIndex].type) {
@@ -4044,8 +4186,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 			return res;
 		};
 
-		//bIsSpecialFunction - сделано только для для функции sumproduct
-		//необходимо, чтобы все внутренние функции возвращали массив, те обрабатывались как формулы массива
+		// bIsSpecialFunction - made only for the sumproduct function
+		// needed so that all inner functions return an array, i.e. are processed as array formulas
 
 		if((true === this.bArrayFormula || bIsSpecialFunction) && (!returnFormulaType || replaceAreaByValue || replaceAreaByRefs || this.arrayIndexes || replaceOnlyArray)) {
 
@@ -4056,8 +4198,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 				}
 			}
 
-			//вначале перебираем все аргументы и преобразовываем из cellsRange в массив или значение в зависимости от того, как должна работать функция
-			var tempArgs = [], tempArg, firstArray, _checkArrayIndex;
+			// first we iterate over all arguments and convert from cellsRange to an array or a value depending on how the function should work
+			var tempArgs = [], tempArg, firstArray, _checkArrayIndex, maxArrayRows = 1, maxArrayCols = 1;
 			for (var j = 0; j < argumentsCount; j++) {
 				tempArg = arg[j];
 
@@ -4070,10 +4212,10 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 						} else if (replaceAreaByValue) {
 							tempArg = tempArg.cross(opt_bbox);
 						} else if (replaceAreaByRefs) {
-							//добавляю специальные заглушки для функций row/column
-							//они работают с аргументами иначе, чем все остальные
-							//row - игнорируем в area колонки и проходимся только по строчкам и берём 1 колонку
-							//к примеру, area A1:B2 разбиваем на [a1,a1;a2,a2] вместо нормального [a1,b1;a2,b2]
+							// special stubs are added for the row/column functions
+							// they work with arguments differently than all the others
+							// row - we ignore the columns in the area and go only through the rows and take 1 column
+							// for example, we split area A1:B2 into [a1,a1;a2,a2] instead of the normal [a1,b1;a2,b2]
 							var useOnlyFirstRow = "column" === this.name.toLowerCase() ? parserFormula.ref : null;
 							var useOnlyFirstColumn = "row" === this.name.toLowerCase() ? parserFormula.ref : null;
 							var _bbox = tempArg.getBBox0();
@@ -4093,12 +4235,13 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 						if (checkArayIndexType(j, arrayIndexesType.array)) {
 							// transfer array to argument without changing
 							tempArg = tempArg;
-						} else if (!firstArray) {	//пытаемся найти массив, которые имеет более 1 столбца и более 1 строки
-							firstArray = tempArg;
-						} else if((1 === firstArray.getRowCount() || 1 === firstArray.getCountElementInRow()) && 1 !== tempArg.getRowCount() && 1 !== tempArg.getCountElementInRow()) {
-							firstArray = tempArg;
-						} else if((1 === firstArray.getRowCount() && 1 === firstArray.getCountElementInRow()) && (1 !== tempArg.getRowCount() || 1 !== tempArg.getCountElementInRow())){
-							firstArray = tempArg;
+						} else {
+							// the result covers the largest number of rows and columns of all arrays
+							maxArrayRows = Math.max(maxArrayRows, tempArg.getRowCount());
+							maxArrayCols = Math.max(maxArrayCols, tempArg.getCountElementInRow());
+							if (!firstArray) {
+								firstArray = tempArg;
+							}
 						}
 					}
 				}
@@ -4107,13 +4250,17 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 			}
 
 
-			//для функций row/column с нулевым количеством аргументов необходимо рассчитывать
-			//значение для каждой ячейки массива, изменяя при этом opt_bbox
-			//TODO добавляю ещё одну проверку. в будущем стоит рассмотреть использование всегда parserFormula.ref
-			//TODO персмотреть проверку isOneCell/checkOneRowCol - возможно стоит смотреть по количеству данных и расширять диапазон в случае, если parserFormula.ref превышает диапазон аргументов
+			// for row/column functions with zero arguments we need to calculate
+			// the value for each cell of the array, changing opt_bbox at the same time
+			// TODO one more check is added. in the future we should consider always using parserFormula.ref
+			// TODO review the isOneCell/checkOneRowCol check - perhaps we should look at the amount of data and extend the range if parserFormula.ref exceeds the argument range
 			if ((replaceAreaByRefs && 0 === argumentsCount && parserFormula.ref) || (/*!bIsSpecialFunction &&*/ firstArray && parserFormula.ref && !parserFormula.ref.isOneCell() && checkOneRowCol())) {
 				firstArray = new cArray();
 				firstArray.fillEmptyFromRange(parserFormula.ref);
+			} else if (firstArray && firstArray.foreach && (firstArray.getRowCount() < maxArrayRows || firstArray.getCountElementInRow() < maxArrayCols)) {
+				// a row and a column give a table, as in IF({1,0},A1:A5,B1:B5)
+				firstArray = new cArray();
+				firstArray.fillEmptyFromRange(new Asc.Range(0, 0, maxArrayCols - 1, maxArrayRows - 1));
 			}
 
 			if (firstArray) {
@@ -4126,7 +4273,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 						array.addRow();
 					}
 
-					//формируем новые аргументы(берем r/c элмент массива у каждого аргумента)
+					// form new arguments (take the r/c element of the array from each argument)
 					var newArgs = [], newArg;
 					for (var j = 0; j < argumentsCount; j++) {
 						newArg = tempArgs[j];
@@ -4142,8 +4289,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 								newArg = newArg.array[r] ? newArg.array[r][c] : null;
 							}
 							if (!newArg) {
-								//TODO проверить что ставить, если данный эламент массива недоступен
-								//пока делаю так - если не последний аргумент, то пустой элемент, если последний - undefined
+								// TODO check what to put if this array element is unavailable
+								// for now it is done like this - if it is not the last argument, then an empty element, if it is the last - undefined
 								newArg = /*j === argumentsCount - 1 ? undefined : */new cError(cErrorType.not_available);
 							}
 						} else if ((cElementType.cellsRange === newArg.type || cElementType.cellsRange3D === newArg.type) && !isArrayArg && !checkArrayIndex(j, cElementType.cellsRange)) {
@@ -4158,8 +4305,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 								newArg = newArg.getValueByRowCol(r, c);
 							}
 							if (!newArg) {
-								//TODO проверить что ставить, если данный эламент массива недоступен
-								//пока делаю так - если не последний аргумент, то пустой элемент, если последний - undefined
+								// TODO check what to put if this array element is unavailable
+								// for now it is done like this - if it is not the last argument, then an empty element, if it is the last - undefined
 								newArg = /*j === argumentsCount - 1 ? undefined : */new cNumber(0);
 							}
 						}
@@ -4167,8 +4314,8 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 						newArgs.push(newArg);
 					}
 
-					//для случая с 0 аргументов
-					//возможно стоит убрать проверку на количество аргументови всегда заменять bbox
+					// for the case of 0 arguments
+					// perhaps we should remove the check on the number of arguments and always replace bbox
 					var temp_opt_bbox = opt_bbox;
 					if (0 === argumentsCount && parserFormula.ref) {
 						temp_opt_bbox = new Asc.Range(c + parserFormula.ref.c1, r + parserFormula.ref.r1, c + parserFormula.ref.c1, r + parserFormula.ref.r1);
@@ -4185,10 +4332,10 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 				if (firstArray.foreach) {
 					firstArray.foreach(doCalc);
 				} else {
-					//сделал заглушку для рассчета row()/col() функций. если по общей схему данные функции на вход
-					//принимают только ref. перед тем как рассчитать формулу массива необходимо было сформировать
-					//набор этих ref. поскольку этим функциям необходимы только номер строки/столбца -
-					//передаём в функцию дополнительные параметры с этими данными
+					// made a stub for calculating the row()/col() functions. under the general scheme these functions take as input
+					// only ref. before calculating an array formula it was necessary to form
+					// a set of these refs. since these functions need only the row/column number -
+					// we pass additional parameters with this data to the function
 					for (var i = firstArray.r1; i <= firstArray.r2; i++) {
 						for (var n = firstArray.c1; n <= firstArray.c2; n++) {
 							doCalc(null, i - firstArray.r1, n - firstArray.c1, i, n);
@@ -4653,6 +4800,9 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 	cPercentOperator.prototype.rightAssociative = true;
 	cPercentOperator.prototype.Calculate = function (arg) {
 		var res, arg0 = arg[0];
+		if (arguments[4] && (arg0 instanceof cArea || arg0 instanceof cArea3D)) {
+			arg0 = this._convertAreaToArray([arg0])[0];
+		}
 		if (arg0 instanceof cArea) {
 			arg0 = arg0.cross(arguments[1]);
 		} else if (arg0 instanceof cArea3D) {
@@ -5104,11 +5254,11 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 
 	/* cFormulaFunctionGroup is container for holding all ECMA-376 function, see chapter $18.17.7 in "ECMA-376, Second Edition, Part 1 - Fundamentals And Markup Language Reference" */
 	/*
-	 Каждая формула представляет собой копию функции cBaseFunction.
-	 Для реализации очередной функции необходимо указать количество (минимальное и максимальное) принимаемых аргументов. Берем в спецификации.
-	 Также необходино написать реализацию методов Calculate и getInfo(возвращает название функции и вид/количетво аргументов).
-	 В методе Calculate необходимо отслеживать тип принимаемых аргументов. Для примера, если мы обращаемся к ячейке A1, в которой лежит 123, то этот аргумент будет числом. Если же там лежит "123", то это уже строка. Для более подробной информации смотреть спецификацию.
-	 Метод getInfo является обязательным, ибо через этот метод в интерфейс передается информация о реализованных функциях.
+	 Each formula is a copy of the cBaseFunction function.
+	 To implement another function you need to specify the number (minimum and maximum) of accepted arguments. Take it from the specification.
+	 You also need to write the implementation of the Calculate and getInfo methods (getInfo returns the function name and the kind/number of arguments).
+	 In the Calculate method you must track the type of the accepted arguments. For example, if we refer to cell A1 containing 123, this argument will be a number. If it contains "123", it is already a string. For more details see the specification.
+	 The getInfo method is mandatory, because information about implemented functions is passed to the interface through this method.
 	 */
 	var cFormulaFunctionGroup = {};
 	var cFormulaFunction = {};
@@ -5121,7 +5271,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 			b = new AscCommon.asc_CFormulaGroup(type);
 			for (var i = 0; i < cFormulaFunctionGroup[type].length; ++i) {
 				a = new cFormulaFunctionGroup[type][i]();
-				//cFormulaFunctionGroup['NotRealised'] - массив ещё не реализованных формул
+				// cFormulaFunctionGroup['NotRealised'] - array of formulas not yet implemented
 				if (-1 === cFormulaFunctionGroup['NotRealised'].indexOf(cFormulaFunctionGroup[type][i])) {
 					f = new AscCommon.asc_CFormula(a);
 					b.asc_addFormulaElement(f);
@@ -5214,7 +5364,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 	}
 
 	function forEachElementInRef(callback, ref, ws, checkFormula) {
-		//TODO вызываю проверку на то, что это может быть формула только для печати. необходимо проверить везде - для этого необходимо просмотреть весь смежный функционал
+		// TODO a check is called that this may be a print-only formula. it must be checked everywhere - for this the whole related functionality must be reviewed
 		var isFormula;
 		if(checkFormula && ref) {
 			var parseResult = new AscCommonExcel.ParseResult([]);
@@ -5234,7 +5384,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 				ref = ref.slice(0, -1);
 			}
 
-			var arrRefs = ref.split(',');
+			var arrRefs = parserHelp.splitRefs(ref);
 			arrRefs.forEach(function (refItem) {
 				// ToDo in parser formula
 				var currentWorkbook = '[0]!';
@@ -5299,7 +5449,7 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 /*--------------------------------------------------------------------------*/
 
 
-var _func = [];//для велосипеда а-ля перегрузка функций.
+var _func = [];// for a homemade workaround a la function overloading.
 _func[cElementType.number] = [];
 _func[cElementType.string] = [];
 _func[cElementType.bool] = [];
@@ -5478,13 +5628,13 @@ _func[cElementType.string][cElementType.string] = function ( arg0, arg1, what ) 
 
 	let _arg0, _arg1;
 	if (what === ">") {
-		res = AscCommonExcel.stringCompare(arg0.getValue(true), arg1.getValue(true)) > 0;
+		res = compareText(arg0.getValue(true), arg1.getValue(true)) > 0;
 	} else if (what === ">=") {
-		res = AscCommonExcel.stringCompare(arg0.getValue(true), arg1.getValue(true)) >= 0;
+		res = compareText(arg0.getValue(true), arg1.getValue(true)) >= 0;
 	} else if (what === "<") {
-		res = AscCommonExcel.stringCompare(arg0.getValue(true), arg1.getValue(true)) < 0;
+		res = compareText(arg0.getValue(true), arg1.getValue(true)) < 0;
 	} else if (what === "<=") {
-		res = AscCommonExcel.stringCompare(arg0.getValue(true), arg1.getValue(true)) <= 0;
+		res = compareText(arg0.getValue(true), arg1.getValue(true)) <= 0;
 	} else if (what === "=") {
 		res = isEqualStrings(arg0.getValue(true), arg1.getValue(true));
 	} else if (what === "<>") {
@@ -6007,81 +6157,51 @@ _func[cElementType.number][cElementType.array] = _func[cElementType.string][cEle
             return res;
         };
 
-_func.lookupBinarySearch = function ( sElem, arrayNoEmpty, isByRangeCall, regExp ) {
-	let first = 0, last, mid;
-	let typedArr;
-
-	typedArr = prepareTypedArrayUniversal(arrayNoEmpty, sElem, isByRangeCall);
-	
-	if (typedArr.length === 0) {
-		/* array empty */
-		return -1;
-	}
-	// 2 elements next to each other
-	if (typedArr.length === 2) {
-		// todo check two element behaviour
-	}
-	// With 0-9 < A-Z, if query is numeric and data found is string, or
-	// vice versa, the (yet another undocumented) Excel behavior is to
-	// return #N/A instead.
-
-	if (sElem.type === cElementType.string) {
-		sElem = new cString(sElem.toString().toLowerCase());
-	}
-
-	let cacheIndex, isFound;
-	first = 0, last = typedArr.length - 1;
-	while (first < last) {
-		mid = Math.floor(first + (last - first) / 2);
-
-		let midValue = typedArr[mid].v;
-		// let cmp = compareValues(sElem, midValue)
-		if (sElem.value === midValue.value) {
-			/* cmp === 0 */
-			last = _func.getLastMatch(mid, sElem, typedArr);
-			break;
+/**
+ * Approximate search in an array, the same as in a range: only the values of the searched type count, the array
+ * is supposed to be sorted and the last one of equal neighbours is found.
+ * @param {cBaseType} sElem
+ * @param {cBaseType[]} array
+ * @returns {number} index or -1
+ */
+_func.lookupBinarySearch = function (sElem, array) {
+	const searchedType = sElem.type;
+	const searchedValue = sElem.getValue();
+	const compare = function (index) {
+		const value = array[index].getValue();
+		if (cElementType.string === searchedType) {
+			return compareText(value, searchedValue);
 		}
-
-		if (sElem.value < midValue.value || ( regExp && regExp.test(midValue.value) )) {
-			/* cmp > 0 */
-			last = mid;
-		} else {
-			/* cmp < 0 */	
-			cacheIndex = mid;														
-			first = mid + 1;
+		return value === searchedValue ? 0 : (value < searchedValue ? -1 : 1);
+	};
+	const nextOfType = function (index, end) {
+		while (index <= end && array[index].type !== searchedType) {
+			index++;
 		}
-	}
+		return index;
+	};
 
-	if (typedArr[last].v.value <= sElem.value) {
-		return typedArr[last].i;
-	} else if (cacheIndex !== undefined && typedArr[cacheIndex].v.value <= sElem.value) {
-		return typedArr[cacheIndex].i;
-	} else {
-		return -1;
-	}
-};
-
-_func.getLastMatch = function (startIndex, lookingElem, array) {
-	// todo add compare to all types?
-	let resIndex = startIndex, exactMatchIndex;
-	for (let i = startIndex; i < array.length; i++) {
-		if (array[i].v.type !== lookingElem.type) {
+	let first = 0, last = array.length - 1, res = -1;
+	while (first <= last) {
+		const middle = Math.floor((first + last) / 2);
+		const index = nextOfType(middle, last);
+		const order = index > last ? 1 : compare(index);
+		if (order > 0) {
+			last = middle - 1;
 			continue;
 		}
-		if (lookingElem.type === cElementType.bool && array[i].v.value !== lookingElem.value) {
+		res = index;
+		if (0 === order) {
+			let next = nextOfType(index + 1, array.length - 1);
+			while (next < array.length && 0 === compare(next)) {
+				res = next;
+				next = nextOfType(next + 1, array.length - 1);
+			}
 			break;
 		}
-
-		if (array[i].v.value === lookingElem.value) {
-			exactMatchIndex = i;
-		} else if (array[i].v.value <= lookingElem.value) {
-			resIndex = i;
-		} else if (array[i].v.value > lookingElem.value) {
-			break;
-		}
+		first = index + 1;
 	}
-	return exactMatchIndex ? exactMatchIndex : resIndex;
-
+	return res;
 };
 
 _func[cElementType.number][cElementType.cell] = function ( arg0, arg1, what, bbox ) {
@@ -6272,8 +6392,8 @@ _func[cElementType.cell3D] = _func[cElementType.cell];
 		this.activeFunction = null;
 		this.cursorPos = undefined;
 
-		//в процессе добавления формулы может найтись ссылка на внешний источник, который ещё не добавлен
-		//сюда добавляем индексы и после парсинга формулы, добавляем новую структуру
+		// in the process of adding a formula a reference to an external source may be found that has not been added yet
+		// we add the indexes here and after parsing the formula we add the new structure
 		this.externalReferenesNeedAdd = null;
 
 		this.needAssemble = null;
@@ -6285,6 +6405,13 @@ _func[cElementType.cell3D] = _func[cElementType.cell];
 			this.atOperators = [];
 		}
 		this.atOperators.push({start: start, end: end, type: type});
+	};
+
+	ParseResult.prototype.addHashOperator = function(start, end, type) {
+		if (!this.hashOperators) {
+			this.hashOperators = [];
+		}
+		this.hashOperators.push({start: start, end: end, type: type});
 	};
 
 	ParseResult.prototype.addRefPos = function(start, end, index, oper, isName) {
@@ -6306,7 +6433,7 @@ _func[cElementType.cell3D] = _func[cElementType.cell];
 		for (var i = 0; i < this.elems.length; ++i) {
 			curPos += this.elems[i].toLocaleString(/*AscCommonExcel.cFormulaFunctionToLocale*/).length;
 
-			//учитываем разделители аргументов
+			// we take argument separators into account
 			if("(" === this.elems[i].name) {
 				level++;
 			} else if(")" === this.elems[i].name) {
@@ -6410,7 +6537,7 @@ _func[cElementType.cell3D] = _func[cElementType.cell];
 				if (start === end) {
 					commonFuncs = startFuncs;
 				} else if (endFuncs) {
-					//ищем самую внутреннюю функцию, где находится и начало и конец диапазона
+					// we look for the innermost function where both the start and the end of the range are located
 					for (i = 0; i < startFuncs.length; i++) {
 						for (j = 0; j < endFuncs.length; j++) {
 							if (startFuncs[i] === endFuncs[j]) {
@@ -6424,7 +6551,7 @@ _func[cElementType.cell3D] = _func[cElementType.cell];
 					}
 				}
 
-				//ищем самую внутреннюю функцию
+				// we look for the innermost function
 				if (commonFuncs) {
 					res = commonFuncs[0];
 					for (i = 1; i < commonFuncs.length; i++) {
@@ -6487,8 +6614,8 @@ _func[cElementType.cell3D] = _func[cElementType.cell];
 	};
 
 	ParseResult.prototype.checkNumberOperator = function(elemArr) {
-		//проверка оператора перед числом
-		//TODO ещё необходимо сделать проверку после числа + проверку с другими типами
+		// check of the operator before the number
+		// TODO also need to do a check after the number + a check with other types
 		var res = true;
 		let lastElem;
 		if (this.elems && this.elems.length) {
@@ -6516,26 +6643,31 @@ _func[cElementType.cell3D] = _func[cElementType.cell];
 	var g_defParseResult = new ParseResult(undefined, undefined);
 
 	var lastListenerId = 0;
-/** класс отвечающий за парсинг строки с формулой, подсчета формулы, перестройки формулы при манипуляции с ячейкой*/
+/** class responsible for parsing the formula string, calculating the formula, rebuilding the formula when manipulating a cell*/
 /** @constructor */
 function parserFormula( formula, parent, _ws ) {
     this.is3D = false;
     this.ws = _ws;
     this.wb = this.ws.workbook;
-    this.value = null;
-    this.outStack = [];
+	    this.value = null;
+	    this.outStack = [];
+	    this.calcStack = null;
     this.Formula = formula;
     this.isParsed = false;
     this.shared = null;
 
 	this.listenerId = lastListenerId++;
 	this.ca = false;
+	this.legacyImplicit = false;
+	this._legacyArrayContext = null;
+	this._legacyArrayContextStack = null;
 	this.isTable = false;
 	this.isInDependencies = false;
 	this.parent = parent;
 	this._index = undefined;
 
 	this.ref = null;
+	this.anchorArrayDependencies = null;
 
 	this.promiseResult = null;
 	this.replaceFormulaAfterCalc = null;
@@ -6758,6 +6890,7 @@ function parserFormula( formula, parent, _ws ) {
 		oRes.isParsed = this.isParsed;
 		oRes.ref = this.ref;
 		oRes.ca = this.ca;
+		oRes.legacyImplicit = this.legacyImplicit;
 		// Don't copy cm/vm/aca when copying between workbooks (opt_ws != null)
 		// They will be regenerated for the target workbook
 		if (!opt_ws) {
@@ -6780,6 +6913,329 @@ function parserFormula( formula, parent, _ws ) {
 	parserFormula.prototype.getFormulaRaw = function() {
 		return this.Formula;
 	};
+	function _hasLocalNameFunction(aOutStack) {
+		return aOutStack.some(function (oElement) {
+			return oElement && oElement.type === cElementType.func && (oElement.name === "LET" || oElement.name === "LAMBDA");
+		});
+	}
+	parserFormula.prototype._getNamedLambda = function (sName) {
+		let wb = this.wb;
+		if (!wb) {
+			return null;
+		}
+		let oDefName = wb.getDefinesNames(sName, this.ws && this.ws.getId ? this.ws.getId() : null);
+		if (!oDefName || !oDefName.parsedRef) {
+			return null;
+		}
+		if (!oDefName.parsedRef.isParsed) {
+			AscCommonExcel.executeInR1C1Mode(false, function () {
+				oDefName.parsedRef.parse();
+			});
+		}
+		let aOutStack = oDefName.parsedRef.outStack;
+		let oLastElement = aOutStack && aOutStack[aOutStack.length - 1];
+		return oLastElement && oLastElement.type === cElementType.func && oLastElement.name === "LAMBDA" ?
+			oDefName.parsedRef : null;
+	};
+	parserFormula.prototype._hasNamedLambdaCall = function (aOutStack) {
+		let t = this;
+		return aOutStack.some(function (oElement) {
+			return oElement instanceof cUnknownFunction && null !== t._getNamedLambda(oElement.name);
+		});
+	};
+	parserFormula.prototype._expandLocalNames = function (aOutStack) {
+		let t = this;
+		let aNamedChain = [];
+		function expand(aRpn, aBindings) {
+			let aStack = [];
+			for (let i = 0; i < aRpn.length; i++) {
+				let oElement = aRpn[i];
+				if ("number" === typeof oElement) {
+					aStack.push(oElement);
+					continue;
+				}
+				if (!oElement || oElement.name === "(" ||
+					oElement.type === cElementType.specialFunctionStart ||
+					oElement.type === cElementType.specialFunctionEnd) {
+					continue;
+				}
+				if (oElement.type === cElementType.name || oElement.type === cElementType.name3D) {
+					let sName = _getLocalName(oElement.value);
+					let oBinding = null;
+					for (let j = aBindings.length - 1; j >= 0; j--) {
+						if (aBindings[j].name === sName) {
+							oBinding = aBindings[j];
+							break;
+						}
+					}
+					aStack.push(oBinding ? oBinding.value.slice() : [oElement]);
+					continue;
+				}
+				if (oElement.type !== cElementType.operator && oElement.type !== cElementType.func) {
+					aStack.push([oElement]);
+					continue;
+				}
+
+				let bHadCount = aStack.length > 0 && "number" === typeof aStack[aStack.length - 1];
+				let nCount = bHadCount ? aStack.pop() : oElement.argumentsCurrent;
+				if (nCount < 0) {
+					nCount = -nCount;
+				}
+				if (aStack.length < nCount) {
+					return [new cError(cErrorType.wrong_value_type)];
+				}
+				let aArguments = [];
+				for (let j = 0; j < nCount; j++) {
+					aArguments.unshift(aStack.pop());
+				}
+
+				if (oElement.name === "LET") {
+					if (nCount < 3 || nCount > 253 || 0 === nCount % 2) {
+						return [new cError(cErrorType.wrong_value_type)];
+					}
+					let aLocalBindings = aBindings.slice();
+					for (let j = 0; j + 1 < aArguments.length; j += 2) {
+						let aNameSegment = aArguments[j];
+						if (1 !== aNameSegment.length || !aNameSegment[0] ||
+							(aNameSegment[0].type !== cElementType.name && aNameSegment[0].type !== cElementType.name3D)) {
+							return [new cError(cErrorType.wrong_name)];
+						}
+						let aValue = expand(aArguments[j + 1], aLocalBindings);
+						if (1 === aValue.length && aValue[0] instanceof cError) {
+							return aValue;
+						}
+						aLocalBindings.push({name: _getLocalName(aNameSegment[0].value), value: aValue});
+					}
+					let aBody = expand(aArguments[aArguments.length - 1], aLocalBindings);
+					if (1 === aBody.length && aBody[0] instanceof cError) {
+						return aBody;
+					}
+					aStack.push(aBody);
+					continue;
+				}
+
+				if (oElement.name === "LAMBDA") {
+					if (nCount < 1 || nCount > 254) {
+						return [new cError(cErrorType.wrong_value_type)];
+					}
+					let aParams = [];
+					for (let j = 0; j + 1 < aArguments.length; j++) {
+						let aNameSegment = aArguments[j];
+						if (1 !== aNameSegment.length || !aNameSegment[0] ||
+							(aNameSegment[0].type !== cElementType.name && aNameSegment[0].type !== cElementType.name3D)) {
+							return [new cError(cErrorType.wrong_name)];
+						}
+						aParams.push(_getLocalName(aNameSegment[0].value));
+					}
+					let aLambdaBindings = aBindings.slice();
+					for (let j = 0; j < aParams.length; j++) {
+						aLambdaBindings.push({name: aParams[j], value: [aArguments[j][0]]});
+					}
+					let aLambdaBody = expand(aArguments[aArguments.length - 1], aLambdaBindings);
+					if (1 === aLambdaBody.length && aLambdaBody[0] instanceof cError) {
+						return aLambdaBody;
+					}
+					let aLambda = [];
+					for (let j = 0; j < aArguments.length; j++) {
+						aLambda = aLambda.concat(aArguments[j]);
+					}
+					aLambda = aLambda.concat(bHadCount ? [nCount] : [], [oElement]);
+					aLambda.lambdaDef = {
+						params: aParams,
+						body: aLambdaBody,
+						bindings: aBindings
+					};
+					aStack.push(aLambda);
+					continue;
+				}
+
+				function callLambda(oLambdaDef, aCallArgs) {
+					if (aCallArgs.length !== oLambdaDef.params.length) {
+						return [new cError(cErrorType.wrong_value_type)];
+					}
+					let aCallBindings = oLambdaDef.bindings.slice();
+					for (let j = 0; j < oLambdaDef.params.length; j++) {
+						let aCallValue = expand(aCallArgs[j], oLambdaDef.bindings);
+						if (1 === aCallValue.length && aCallValue[0] instanceof cError) {
+							return aCallValue;
+						}
+						aCallBindings.push({name: oLambdaDef.params[j], value: aCallValue});
+					}
+					return expand(oLambdaDef.body, aCallBindings);
+				}
+
+				if (oElement.name === "LAMBDA_CALL") {
+					if (nCount < 1 || nCount > 253 || !aArguments[0] || !aArguments[0].lambdaDef) {
+						return [new cError(cErrorType.wrong_value_type)];
+					}
+					let oLambdaDef = aArguments[0].lambdaDef;
+					let aCallBody = callLambda(oLambdaDef, aArguments.slice(1));
+					if (1 === aCallBody.length && aCallBody[0] instanceof cError) {
+						return aCallBody;
+					}
+					aStack.push(aCallBody);
+					continue;
+				}
+
+				if (oElement instanceof cUnknownFunction) {
+					let oDef = t._getNamedLambda(oElement.name);
+					if (oDef) {
+						if (aNamedChain.indexOf(oElement.name) >= 0 || aNamedChain.length >= 32) {
+							return [new cError(cErrorType.not_numeric)];
+						}
+						aNamedChain.push(oElement.name);
+						let aSeg = expand(oDef.outStack, []);
+						if ((1 === aSeg.length && aSeg[0] instanceof cError) || !aSeg.lambdaDef) {
+							aNamedChain.pop();
+							if (1 === aSeg.length && aSeg[0] instanceof cError &&
+								aSeg[0].errorType === cErrorType.not_numeric) {
+								return aSeg;
+							}
+							return [new cError(cErrorType.wrong_value_type)];
+						}
+						if (nCount !== aSeg.lambdaDef.params.length) {
+							aNamedChain.pop();
+							return [new cError(cErrorType.wrong_value_type)];
+						}
+						let aBody = callLambda(aSeg.lambdaDef, aArguments);
+						aNamedChain.pop();
+						if (1 === aBody.length && aBody[0] instanceof cError) {
+							return aBody;
+						}
+						aStack.push(aBody);
+						continue;
+					}
+				}
+
+				let aResult = [];
+				for (let j = 0; j < aArguments.length; j++) {
+					aResult = aResult.concat(aArguments[j]);
+				}
+				aResult = aResult.concat(bHadCount ? [nCount] : [], [oElement]);
+				aStack.push(aResult);
+			}
+			if (1 !== aStack.length || "number" === typeof aStack[0]) {
+				return [new cError(cErrorType.wrong_value_type)];
+			}
+			return aStack[0];
+		}
+		return expand(aOutStack, []);
+	};
+	parserFormula.prototype._markLocalNames = function (aOutStack) {
+		function mark(aRpn, aBindings) {
+			let aStack = [];
+			for (let i = 0; i < aRpn.length; i++) {
+				let oElement = aRpn[i];
+				if ("number" === typeof oElement) {
+					aStack.push(oElement);
+					continue;
+				}
+				if (!oElement || oElement.name === "(" ||
+					oElement.type === cElementType.specialFunctionStart ||
+					oElement.type === cElementType.specialFunctionEnd) {
+					continue;
+				}
+				if (oElement.type === cElementType.name || oElement.type === cElementType.name3D) {
+					let sName = _getLocalName(oElement.value);
+					let oBinding = null;
+					for (let j = aBindings.length - 1; j >= 0; j--) {
+						if (aBindings[j] === sName) {
+							oBinding = aBindings[j];
+							break;
+						}
+					}
+					if (null !== oBinding) {
+						oElement.isLocalName = true;
+					}
+					aStack.push([oElement]);
+					continue;
+				}
+				if (oElement.type !== cElementType.operator && oElement.type !== cElementType.func) {
+					aStack.push([oElement]);
+					continue;
+				}
+
+				let bHadCount = aStack.length > 0 && "number" === typeof aStack[aStack.length - 1];
+				let nCount = bHadCount ? aStack.pop() : oElement.argumentsCurrent;
+				if (nCount < 0) {
+					nCount = -nCount;
+				}
+				if (aStack.length < nCount) {
+					return;
+				}
+				let aArguments = [];
+				for (let j = 0; j < nCount; j++) {
+					aArguments.unshift(aStack.pop());
+				}
+
+				if (oElement.name === "LET") {
+					if (nCount < 3 || nCount > 253 || 0 === nCount % 2) {
+						return;
+					}
+					let aLocalBindings = aBindings.slice();
+					for (let j = 0; j + 1 < aArguments.length; j += 2) {
+						let aNameSegment = aArguments[j];
+						if (1 !== aNameSegment.length || !aNameSegment[0] ||
+							(aNameSegment[0].type !== cElementType.name && aNameSegment[0].type !== cElementType.name3D)) {
+							return;
+						}
+						aNameSegment[0].isLocalName = true;
+						aLocalBindings.push(_getLocalName(aNameSegment[0].value));
+					}
+					mark(aArguments[aArguments.length - 1], aLocalBindings);
+				}
+
+				if (oElement.name === "LAMBDA") {
+					if (nCount < 1 || nCount > 254) {
+						return;
+					}
+					let aLocalBindings = aBindings.slice();
+					for (let j = 0; j + 1 < aArguments.length; j++) {
+						let aNameSegment = aArguments[j];
+						if (1 !== aNameSegment.length || !aNameSegment[0] ||
+							(aNameSegment[0].type !== cElementType.name && aNameSegment[0].type !== cElementType.name3D)) {
+							return;
+						}
+						aNameSegment[0].isLocalName = true;
+						aLocalBindings.push(_getLocalName(aNameSegment[0].value));
+					}
+					mark(aArguments[aArguments.length - 1], aLocalBindings);
+				}
+
+				let aResult = [];
+				for (let j = 0; j < aArguments.length; j++) {
+					aResult = aResult.concat(aArguments[j]);
+				}
+				aResult = aResult.concat(bHadCount ? [nCount] : [], [oElement]);
+				aStack.push(aResult);
+			}
+		}
+		mark(aOutStack, []);
+	};
+	function _getLocalName(sName) {
+		sName = String(sName || "").toLowerCase();
+		return sName.startsWith("_xlpm.") ? sName.substring(6) : sName;
+	}
+	function cLocalNameFile(val) {
+		this.value = "_xlpm." + _getLocalName(val);
+	}
+	cLocalNameFile.prototype.type = cElementType.name;
+	cLocalNameFile.prototype.toString = function () {
+		return this.value;
+	};
+	cLocalNameFile.prototype.toLocaleString = function () {
+		return this.value;
+	};
+	function cLocalNameDisplay(val) {
+		this.value = _getLocalName(val);
+	}
+	cLocalNameDisplay.prototype.type = cElementType.name;
+	cLocalNameDisplay.prototype.toString = function () {
+		return this.value;
+	};
+	cLocalNameDisplay.prototype.toLocaleString = function () {
+		return this.value;
+	};
 	parserFormula.prototype.setFormulaString = function(formula) {
 		this.Formula = formula;
 	};
@@ -6788,6 +7244,7 @@ function parserFormula( formula, parent, _ws ) {
 		this.is3D = false;
 		this.value = null;
 		this.outStack = [];
+		this.calcStack = null;
 		this.isParsed = false;
 		this.ca = false;
 		//this.isTable = false;
@@ -7474,9 +7931,9 @@ function parserFormula( formula, parent, _ws ) {
 			parseResult = g_defParseResult;
 		}
 		/*
-		 Парсер формулы реализует алгоритм перевода инфиксной формы записи выражения в постфиксную или Обратную Польскую Нотацию.
-		 Что упрощает вычисление результата формулы.
-		 При разборе формулы важен порядок проверки очередной части выражения на принадлежность тому или иному типу.
+		 The formula parser implements the algorithm for converting the infix notation of an expression into postfix, or Reverse Polish Notation.
+		 Which simplifies calculating the formula result.
+		 When parsing a formula, the order of checking the next part of the expression for belonging to one type or another is important.
 		 */
 
 		if (this.Formula.length >= AscCommon.c_oAscMaxFormulaLength) {
@@ -7552,7 +8009,7 @@ function parserFormula( formula, parent, _ws ) {
 									} else {
 										tmp = AscCommonExcel.g_oRangeCache.getAscRange(valUp);
 										if (tmp) {
-											//если использовать isOneCell - тогда A1:A1 -> A1
+											// if isOneCell is used - then A1:A1 -> A1
 											var isOneCell = /*tmp.isOneCell()*/!valUp.split(":")[1];
 											elem = isOneCell ? new cRef(valUp, this.ws) : new cArea(valUp, this.ws);
 											parseResult.addRefPos(aTokens[i].pos - aTokens[i].length, aTokens[i].pos, this.outStack.length, elem);
@@ -7671,7 +8128,8 @@ function parserFormula( formula, parent, _ws ) {
 								elem.isXLFN = (val.indexOf(xlfnFrefix) === 0);
 								elem.isXLWS = elem.isXLFN && xlfnFrefix.length === val.indexOf(xlwsFrefix);
 							}
-							if(arrayFunctionsMap[val]){
+							var arrayFunctionName = val.replace(/^_xlfn\./i, "");
+							if(arrayFunctionsMap[val] && !(this.legacyImplicit && "SUM" === arrayFunctionName.toUpperCase())){
 								startArrayFunc = true;
 
 								counterArrayFunc++;
@@ -7689,7 +8147,7 @@ function parserFormula( formula, parent, _ws ) {
 								if ('ARRAY' === val) {
 									if (!arr.isValidArray()) {
 										this.outStack = [];
-										// размер массива не согласован
+										// array size is inconsistent
 										parseResult.setError(c_oAscError.ID.FrmlAnotherParsingError);
 										return false;
 									}
@@ -7715,7 +8173,7 @@ function parserFormula( formula, parent, _ws ) {
 									//this.outStack.push(arg_count);
 									this.outStack.splice(this.outStack.length - 1, 0, arg_count);
 
-									if(startArrayFunc && arrayFunctionsMap[tmp.name]){
+									if(startArrayFunc && arrayFunctionsMap[tmp.name] && counterArrayFunc > 0){
 										counterArrayFunc--;
 										if(counterArrayFunc < 1){
 											startArrayFunc = false;
@@ -7824,8 +8282,8 @@ function parserFormula( formula, parent, _ws ) {
 		var leftParentArgumentsCurrentArr = [];
 		var referenceCount = 0;
 
-		//позиция курсора при открытой ячейке на редактирование
-		//если activePos - undefined - ищем первую функцию
+		// cursor position when the cell is open for editing
+		// if activePos is undefined - we look for the first function
 		var needCalcArgPos = ignoreErrors;
 		var activePos = parseResult.cursorPos;
 		var needAddCursorPos = activePos === undefined;
@@ -7842,12 +8300,12 @@ function parserFormula( formula, parent, _ws ) {
 
 		var t = this;
 		var _checkReferenceCount = function (weight) {
-			//ввожу ограничение на максимальное количество операндов в формуле
-			//для этого добавляю вес каждого операнда
+			// a limit on the maximum number of operands in a formula is introduced
+			// for this, the weight of each operand is added
 			//func - 0.75, array - 2, bool - 0.5, number - _number >= 65536 || Number.isInteger(_number)) ? 1.25 : 0.5
 			//string - 0.5+length*0/25
 			//error - 1
-			//area - 2 или 3(в зависимости от количества листов)
+			// area - 2 or 3 (depending on the number of sheets)
 			//ref - 1, table - 2, defName - 0.75
 			//array - 2
 
@@ -7925,7 +8383,14 @@ function parserFormula( formula, parent, _ws ) {
 		};
 
 		var parseLeftParentheses = function () {
-			if (wasRigthParentheses || found_operand) {
+			var oLastOutStack = t.outStack[t.outStack.length - 1];
+			var sLastOutStackName = oLastOutStack && oLastOutStack.name ? oLastOutStack.name.replace(/^_xlfn\./i, "") : "";
+			if (wasRigthParentheses && "LAMBDA" === sLastOutStackName) {
+				elemArr.push(cLambdaCall.prototype);
+				parseResult.addElem(cLambdaCall.prototype);
+				currentFuncLevel++;
+				levelFuncMap[currentFuncLevel] = {func: cLambdaCall.prototype, startPos: ph.pCurrPos};
+			} else if (wasRigthParentheses || found_operand) {
 				elemArr.push(new cMultOperator());
 			}
 			parseResult.operand_expected = true;
@@ -7986,6 +8451,9 @@ function parserFormula( formula, parent, _ws ) {
 			elemArr.pop();
 			if (0 !== elemArr.length && (func = elemArr[elemArr.length - 1]).type === cElementType.func) {
 				p = elemArr.pop();
+				if (func === cLambdaCall.prototype) {
+					top_elem_arg_count++;
+				}
 				if (top_elem_arg_count > func.argumentsMax) {
 					parseResult.setError(c_oAscError.ID.FrmlWrongMaxArgument);
 					if (!ignoreErrors) {
@@ -8039,7 +8507,7 @@ function parserFormula( formula, parent, _ws ) {
 				}
 				// for (int i = 0; i < left_p.ParametersNum - 1; ++i)
 				// {
-				// ptgs_list.AddFirst(new PtgUnion()); // чета нужно добавить для Union.....
+				// ptgs_list.AddFirst(new PtgUnion()); // something needs to be added for Union.....
 				// }
 			}
 			t.outStack.push(p);
@@ -8126,7 +8594,7 @@ function parserFormula( formula, parent, _ws ) {
 				}
 			}
 
-			//TODO заглушка для парсинга множественного диапазона в _xlnm.Print_Area. необходимо сделать общий парсинг подобного содержимого
+			// TODO stub for parsing a multiple range in _xlnm.Print_Area. a common parsing of such content needs to be made
 			if (!wasLeftParentheses && !(t.parent && t.parent instanceof window['AscCommonExcel'].DefName /*&& t.parent.name === "_xlnm.Print_Area"*/)) {
 				parseResult.setError(c_oAscError.ID.FrmlWrongCountParentheses);
 				if (!ignoreErrors) {
@@ -8147,7 +8615,7 @@ function parserFormula( formula, parent, _ws ) {
 				}
 			}
 			if (argPosArrMap[currentFuncLevel] && levelFuncMap[currentFuncLevel]) {
-				//проверяем, вдруг данная функция может принимать в качестве данного аргумента массив
+				// we check, maybe this function can accept an array as this argument
 				var _curFunc = levelFuncMap[currentFuncLevel].func;
 				var _curArg = argPosArrMap[currentFuncLevel].length;
 				if (_curFunc.argumentsType && Asc.c_oAscFormulaArgumentType.reference === _curFunc.argumentsType[_curArg]) {
@@ -8203,8 +8671,8 @@ function parserFormula( formula, parent, _ws ) {
 					operator.isOperator = true;
 					operator.operatorName = ph.operand_str;
 				} /*else if(ignoreErrors && parserHelp.isFunc.call(ph, t.Formula, ph.pCurrPos)) {
-					//TODO при нахождении функции внутри массива ms выдаёт подсказки к аргументам данной функции(lookup(,{,3,sum()
-					//если расскоментировать данный код, то проверка на функцию должна осуществляться, необходимо проверить!
+					// TODO when a function is found inside an array ms gives hints for the arguments of this function(lookup(,{,3,sum()
+					// if this code is uncommented, the function check should be performed, needs to be checked!
 
 					if (wasRigthParentheses && parseResult.operand_expected) {
 						elemArr.push(new cMultOperator());
@@ -8238,15 +8706,15 @@ function parserFormula( formula, parent, _ws ) {
 					wasRigthParentheses = false;
 					return true;
 				}*/ else {
-					//убираю проверку на ignoreErrors из-за зацикливания в формулах типа lookup(,{,3,sum(
+					// the ignoreErrors check is removed because of looping in formulas like lookup(,{,3,sum(
 					t.outStack = [];
-					/*в массиве используется недопустимый параметр*/
+					/*an invalid parameter is used in the array*/
 					parseResult.setError(c_oAscError.ID.FrmlAnotherParsingError);
 					return false;
 				}
 			}
 			if (!arr.isValidArray()) {
-				/*размер массива не согласован*/
+				/*array size is inconsistent*/
 				parseResult.setError(c_oAscError.ID.FrmlAnotherParsingError);
 				if (!ignoreErrors) {
 					t.outStack = [];
@@ -8407,7 +8875,7 @@ function parserFormula( formula, parent, _ws ) {
 
 				//todo undo delete column
 				if (found_operand.type === cElementType.error) {
-					/*используется неверный именованный диапазон или таблица*/
+					/*an invalid named range or table is used*/
 					parseResult.setError(c_oAscError.ID.FrmlAnotherParsingError);
 					if (!ignoreErrors) {
 						t.outStack = [];
@@ -8663,7 +9131,7 @@ function parserFormula( formula, parent, _ws ) {
 
 				//todo undo delete column
 				if (found_operand.type === cElementType.error) {
-					/*используется неверный именованный диапазон или таблица*/
+					/*an invalid named range or table is used*/
 					parseResult.setError(c_oAscError.ID.FrmlAnotherParsingError);
 					if (!ignoreErrors) {
 						t.outStack = [];
@@ -8686,7 +9154,7 @@ function parserFormula( formula, parent, _ws ) {
 			/* Referens to DefinedNames */ else if (parserHelp.isName.call(ph, t.Formula, ph.pCurrPos)) {
 
 				if (ph.operand_str.length > g_nFormulaStringMaxLength || !AscCommon.rx_r1c1DefError.test(ph.operand_str)) {
-					//TODO стоит добавить новую ошибку
+					// TODO a new error should be added
 					parseResult.setError(c_oAscError.ID.FrmlWrongOperator);
 					if (!ignoreErrors) {
 						t.outStack = [];
@@ -8698,7 +9166,7 @@ function parserFormula( formula, parent, _ws ) {
 					return false;
 				}
 
-				//проверяем вдруг это область печати
+				// we check, maybe it is the print area
 				var defName;
 				var sDefNameOperand = ph.operand_str.replace(rx_sDefNamePref, "");
 				var tryTranslate = AscCommonExcel.tryTranslateToPrintArea(sDefNameOperand);
@@ -8706,7 +9174,7 @@ function parserFormula( formula, parent, _ws ) {
 					found_operand = new cName(tryTranslate, t.ws);
 					defName = found_operand.getDefName();
 				}
-				//TODO возможно здесь нужно else ставить
+				// TODO perhaps else should be put here
 				if (!defName) {
 					found_operand = new cName(sDefNameOperand, t.ws);
 					defName = found_operand.getDefName();
@@ -8729,7 +9197,7 @@ function parserFormula( formula, parent, _ws ) {
 			/* Numbers*/ else if (parserHelp.isNumber.call(ph, t.Formula, ph.pCurrPos, digitDelim)) {
 				if (ph.operand_str !== "." && parseResult.checkNumberOperator(elemArr)) {
 					var _number = parseFloat(ph.operand_str);
-					//TODO для отрицательныз числе необходимо сделать проверку
+					// TODO a check needs to be made for negative numbers
 					if (!_checkReferenceCount((_number >= 65536 || !Number.isInteger(_number)) ? 1.25 : 0.5)) {
 						return false;
 					}
@@ -8789,7 +9257,9 @@ function parserFormula( formula, parent, _ws ) {
 					}
 					elemArr.push(found_operator);
 					parseResult.addElem(found_operator);
-					if (arrayFunctionsMap[found_operator.name]) {
+					var foundArrayFunctionName = found_operator.name ? found_operator.name.replace(/^_xlfn\./i, "") : "";
+					if (arrayFunctionsMap[found_operator.name] &&
+						!(t.legacyImplicit && "SUM" === foundArrayFunctionName.toUpperCase())) {
 						startArrayFunc = true;
 					}
 
@@ -8844,6 +9314,31 @@ function parserFormula( formula, parent, _ws ) {
 					let isCanSkip = t.checkSkipAtOperator(_curFunc, _curArgPos, found_operand);*/
 					parseResult.addAtOperator(currentAtOperatorPos, ph.pCurrPos, found_operand.type);
 					currentAtOperatorPos = null;
+				}
+
+				// Postfix spilled-range operator `#` (ANCHORARRAY).
+				// Only after a ref/area/name/table operand; at this point `operand_expected` has been false,
+				// so `#REF!` / `#N/A` / other error literals (consumed by parserHelp.isError while
+				// `operand_expected` is true) cannot be confused with this operator.
+				// Requires parseResult.refPos to locate the operand start precisely (handles Sheet!A1 etc.);
+				// without it we silently skip — that path (e.g. reading `_xlfn.ANCHORARRAY(A1)` from XLSX)
+				// does not contain a literal `#` anyway.
+				if (AscCommonExcel.bIsSupportDynamicArrays && local && t.Formula[ph.pCurrPos] === '#') {
+					var _hashOperandType = found_operand.type;
+					if (_hashOperandType === cElementType.cell ||
+						_hashOperandType === cElementType.cell3D ||
+						_hashOperandType === cElementType.name || _hashOperandType === cElementType.name3D ||
+						_hashOperandType === cElementType.table) {
+						var _lastRefPos = parseResult.refPos && parseResult.refPos[parseResult.refPos.length - 1];
+						if (_lastRefPos && _lastRefPos.end === ph.pCurrPos) {
+							parseResult.addHashOperator(_lastRefPos.start, ph.pCurrPos + 1, _hashOperandType);
+							ph.pCurrPos++;
+							// Extend refPos span to include '#' and mark it so CellEditorView
+							// can resolve the full spill-range for live formula highlighting.
+							_lastRefPos.end = ph.pCurrPos;
+							_lastRefPos.isHashRef = true;
+						}
+					}
 				}
 
 				t.outStack.push(found_operand);
@@ -8965,7 +9460,7 @@ function parserFormula( formula, parent, _ws ) {
 		while (ph.pCurrPos < this.Formula.length) {
 			ph.operand_str = this.Formula[ph.pCurrPos];
 
-			//TODO сделать так, чтобы добавлялся особый элемент - перенос строки и учитывался при сборке!!!!
+			// TODO make it so that a special element - line break - is added and taken into account when assembling!!!!
 			if (ph.operand_str == "\n") {
 				ph.pCurrPos++;
 				continue;
@@ -8984,8 +9479,8 @@ function parserFormula( formula, parent, _ws ) {
 			} /* Left Parentheses*/ else if (parserHelp.isLeftParentheses.call(ph, this.Formula, ph.pCurrPos)) {
 				parseLeftParentheses();
 
-				//TODO протестировать
-				//если осталось только закрыть скобки за функции с нулевым количеством аргументов
+				// TODO test
+				// if only closing the parentheses for functions with zero arguments remains
 				if (ph.pCurrPos === this.Formula.length) {
 					if (elemArr[elemArr.length - 2] && 0 === elemArr[elemArr.length - 2].argumentsMax) {
 						parseResult.operand_expected = false;
@@ -9046,6 +9541,11 @@ function parserFormula( formula, parent, _ws ) {
 				this.outStack.push(operand);
 			}
 		}
+		if (parenthesesNotEnough) {
+			parseResult.setError(c_oAscError.ID.FrmlParenthesesCorrectCount);
+			return this.isParsed = false;
+		}
+
 		if (bConditionalFormula && t.getParent() && t.getParent() instanceof AscCommonExcel.CCellWithFormula && !t.ca && !ignoreErrors) {
 			t.ca = t.isRecursiveCondFormula(levelFuncMap[0].func.name);
 			t.outStack.forEach(function (oOperand) {
@@ -9068,19 +9568,19 @@ function parserFormula( formula, parent, _ws ) {
 					const oRange = oRefElement && oRefElement.getRange && oRefElement.getRange();
 					oRange && oRange._foreachNoEmpty(function (oCell) {
 						if (!bRecursiveCell) {
-							bRecursiveCell = oCell.checkRecursiveFormula(t.getParent(), [], bRecheckFormula);
+							bRecursiveCell = oCell.checkRecursiveFormula(t.getParent(), {}, bRecheckFormula);
 						}
 					});
 				});
 			}
 			t.ca = bRecursiveCell;
 		}
-		if (parenthesesNotEnough) {
-			parseResult.setError(c_oAscError.ID.FrmlParenthesesCorrectCount);
-			return this.isParsed = false;
-		}
 
 		if (0 !== this.outStack.length) {
+			// Only LET/LAMBDA formulas get an expanded stack: the expansion drops parser markers
+			// (specialFunctionStart/End) that array-evaluating functions need.
+			this.calcStack = _hasLocalNameFunction(this.outStack) ? this._expandLocalNames(this.outStack) : null;
+			this._markLocalNames(this.outStack);
 			if (needAssemble) {
 				this.Formula = this.assemble();
 			}
@@ -9129,675 +9629,52 @@ function parserFormula( formula, parent, _ws ) {
 	};
 
 
-	let enabledToSingle =
-	{
-		"AGGREGATE": {
-			"2": true
-		},
-		"AND": {
-			"0": true
-		},
-		"AREAS": {
-			"0": true
-		},
-		"AVEDEV": {
-			"0": true
-		},
-		"AVERAGE": {
-			"0": true
-		},
-		"AVERAGEA": {
-			"0": true
-		},
-		"AVERAGEIF": {
-			"0": true
-		},
-		"AVERAGEIFS": {
-			"0": true,
-			"1": true
-		},
-		"BESSELI": {
-			"0": true,
-			"1": true
-		},
-		"BESSELJ": {
-			"0": true,
-			"1": true
-		},
-		"BESSELK": {
-			"0": true,
-			"1": true
-		},
-		"BESSELY": {
-			"0": true,
-			"1": true
-		},
-		"BIN2DEC": {
-			"0": true
-		},
-		"BIN2HEX": {
-			"0": true
-		},
-		"BIN2OCT": {
-			"0": true
-		},
-		"CELL": {
-			"0": true,
-			"1": true
-		},
-		"CHISQ.TEST": {
-			"0": true,
-			"1": true
-		},
-		"CHOOSE": {
-			"1": true
-		},
-		"COLUMN": {
-			"0": true
-		},
-		"COLUMNS": {
-			"0": true
-		},
-		"COMPLEX": {
-			"0": true,
-			"1": true
-		},
-		"CONCAT": {
-			"0": true
-		},
-		"CONVERT": {
-			"0": true,
-			"1": true,
-			"2": true
-		},
-		"CORREL": {
-			"0": true,
-			"1": true
-		},
-		"COUNT": {
-			"0": true
-		},
-		"COUNTA": {
-			"0": true
-		},
-		"COUNTBLANK": {
-			"0": true
-		},
-		"COUNTIF": {
-			"0": true
-		},
-		"COUNTIFS": {
-			"0": true
-		},
-		"COVAR": {
-			"0": true,
-			"1": true
-		},
-		"DEC2BIN": {
-			"0": true
-		},
-		"DEC2HEX": {
-			"0": true
-		},
-		"DEC2OCT": {
-			"0": true
-		},
-		"DELTA": {
-			"0": true,
-			"1": true
-		},
-		"DEVSQ": {
-			"0": true
-		},
-		"DOLLARDE": {
-			"0": true,
-			"1": true
-		},
-		"DOLLARFR": {
-			"0": true,
-			"1": true
-		},
-		/*"DGET": {
-			"0": true,
-			"2": true
-		},*/
-		"EDATE": {
-			"0": true,
-			"1": true
-		},
-		"EFFECT": {
-			"0": true,
-			"1": true
-		},
-		"EOMONTH": {
-			"0": true,
-			"1": true
-		},
-		"ERF": {
-			"0": true,
-			"1": true
-		},
-		"ERF.PRECISE": {
-			"0": true
-		},
-		"ERFC": {
-			"0": true
-		},
-		"ERFC.PRECISE": {
-			"0": true
-		},
-		"F.TEST": {
-			"0": true,
-			"1": true
-		},
-		"FACTDOUBLE": {
-			"0": true
-		},
-		"FORMULATEXT": {
-			"0": true
-		},
-		"GCD": {
-			"0": true
-		},
-		"GEOMEAN": {
-			"0": true
-		},
-		"GESTEP": {
-			"0": true,
-			"1": true
-		},
-		"HARMEAN": {
-			"0": true
-		},
-		"HEX2BIN": {
-			"0": true
-		},
-		"HEX2DEC": {
-			"0": true
-		},
-		"HEX2OCT": {
-			"0": true
-		},
-		"HLOOKUP": {
-			"1": true
-		},
-		"IF": {
-			"1": true,
-			"2": true
-		},
-		"IFERROR": {
-			"1": true
-		},
-		"IFNA": {
-			"1": true
-		},
-		"IFS": {
-			"0": true,
-			"1": true
-		},
-		/*"IF": {
-			"1": true,
-			"2": true
-		},*/
-		"IMABS": {
-			"0": true
-		},
-		"IMAGINARY": {
-			"0": true
-		},
-		"IMARGUMENT": {
-			"0": true
-		},
-		"IMCONJUGATE": {
-			"0": true
-		},
-		"IMCOS": {
-			"0": true
-		},
-		"IMCOSH": {
-			"0": true
-		},
-		"IMCOT": {
-			"0": true
-		},
-		"IMCSC": {
-			"0": true
-		},
-		"IMCSCH": {
-			"0": true
-		},
-		"IMDIV": {
-			"0": true,
-			"1": true
-		},
-		"IMEXP": {
-			"0": true
-		},
-		"IMLN": {
-			"0": true
-		},
-		"IMLOG10": {
-			"0": true
-		},
-		"IMLOG2": {
-			"0": true
-		},
-		"IMPOWER": {
-			"0": true,
-			"1": true
-		},
-		"IMPRODUCT": {
-			"0": true
-		},
-		"IMREAL": {
-			"0": true
-		},
-		"IMSEC": {
-			"0": true
-		},
-		"IMSECH": {
-			"0": true
-		},
-		"IMSIN": {
-			"0": true
-		},
-		"IMSINH": {
-			"0": true
-		},
-		"IMSQRT": {
-			"0": true
-		},
-		"IMSUB": {
-			"0": true,
-			"1": true
-		},
-		"IMSUM": {
-			"0": true
-		},
-		"IMTAN": {
-			"0": true
-		},
-		"INDEX": {
-			"0": true,
-			"1": true
-		},
-		"INDIRECT": {
-			"0": true
-		},
-		"INTERCEPT": {
-			"0": true,
-			"1": true
-		},
-		"IRR": {
-			"0": true
-		},
-		"ISEVEN": {
-			"0": true
-		},
-		"ISFORMULA": {
-			"0": true
-		},
-		"ISODD": {
-			"0": true
-		},
-		"ISREF": {
-			"0": true
-		},
-		"KURT": {
-			"0": true
-		},
-		"LARGE": {
-			"0": true
-		},
-		"LCM": {
-			"0": true
-		},
-		"LOOKUP": {
-			"1": true,
-			"2": true
-		},
-		"MATCH": {
-			"1": true,
-			"2": true
-		},
-		"MAX": {
-			"0": true
-		},
-		"MAXA": {
-			"0": true
-		},
-		"MAXIFS": {
-			"0": true,
-			"1": true
-		},
-		"MDETERM": {
-			"0": true
-		},
-		"MEDIAN": {
-			"0": true
-		},
-		"MIN": {
-			"0": true
-		},
-		"MINA": {
-			"0": true
-		},
-		"MINIFS": {
-			"0": true,
-			"1": true
-		},
-		"MIRR": {
-			"0": true
-		},
-		"MODE": {
-			"0": true
-		},
-		"MODE.MULT": {
-			"0": true
-		},
-		"MODE.SNGL": {
-			"0": true
-		},
-		"MROUND": {
-			"0": true,
-			"1": true
-		},
-		"MULTINOMIAL": {
-			"0": true
-		},
-		"MUNIT": {
-			"0": true
-		},
-		"N": {
-			"0": true
-		},
-		"NETWORKDAYS": {
-			"0": true,
-			"1": true
-		},
-		"NETWORKDAYS.INTL": {
-			"0": true,
-			"1": true
-		},
-		"NOMINAL": {
-			"0": true,
-			"1": true
-		},
-		"NPV": {
-			"1": true
-		},
-		"OCT2BIN": {
-			"0": true
-		},
-		"OCT2DEC": {
-			"0": true
-		},
-		"OCT2HEX": {
-			"0": true
-		},
-		"OFFSET": {
-			"0": true
-		},
-		"OR": {
-			"0": true
-		},
-		"PEARSON": {
-			"0": true,
-			"1": true
-		},
-		"PERCENTILE": {
-			"0": true
-		},
-		"PERCENTRANK": {
-			"0": true
-		},
-		"PRODUCT": {
-			"0": true
-		},
-		"QUARTILE": {
-			"0": true
-		},
-		"QUOTIENT": {
-			"0": true,
-			"1": true
-		},
-		"RANDBETWEEN": {
-			"0": true,
-			"1": true
-		},
-		"RANK": {
-			"1": true
-		},
-		"RANK.AVG": {
-			"1": true
-		},
-		"RANK.EQ": {
-			"1": true
-		},
-		"ROW": {
-			"0": true
-		},
-		"ROWS": {
-			"0": true
-		},
-		"RSQ": {
-			"0": true,
-			"1": true
-		},
-		"SEQUENCE": {
-			"0": true,
-			"1": true
-		},
-		"SKEW": {
-			"0": true
-		},
-		"SKEW.P": {
-			"0": true
-		},
-		"SLOPE": {
-			"0": true,
-			"1": true
-		},
-		"SMALL": {
-			"0": true
-		},
-		"SQRTPI": {
-			"0": true
-		},
-		"STDEV": {
-			"0": true
-		},
-		"STDEV.P": {
-			"0": true
-		},
-		"STDEV.S": {
-			"0": true
-		},
-		"STDEVA": {
-			"0": true
-		},
-		"STDEVP": {
-			"0": true
-		},
-		"STDEVPA": {
-			"0": true
-		},
-		"STEYX": {
-			"0": true,
-			"1": true
-		},
-		"SUBTOTAL": {
-			"1": true
-		},
-		"SUM": {
-			"0": true
-		},
-		"SUMIF": {
-			"0": true
-		},
-		"SUMIFS": {
-			"0": true,
-			"1": true
-		},
-		"SUMPRODUCT": {
-			"0": true
-		},
-		"SUMSQ": {
-			"0": true
-		},
-		"SUMX2MY2": {
-			"0": true,
-			"1": true
-		},
-		"SUMX2PY2": {
-			"0": true,
-			"1": true
-		},
-		"SUMXMY2": {
-			"0": true,
-			"1": true
-		},
-		"SWITCH": {
-			"0": true,
-			"1": true
-		},
-		"SEARCH": {
-			"0": true
-		},
-		"T": {
-			"0": true
-		},
-		"T.TEST": {
-			"0": true,
-			"1": true
-		},
-		"TBILLEQ": {
-			"0": true,
-			"1": true,
-			"2": true
-		},
-		"TBILLPRICE": {
-			"0": true,
-			"1": true,
-			"2": true
-		},
-		"TBILLYIELD": {
-			"0": true,
-			"1": true,
-			"2": true
-		},
-		"TEXTJOIN": {
-			"0": true,
-			"3": true
-		},
-		"TRANSPOSE": {
-			"0": true
-		},
-		"TREND": {
-			"0": true,
-			"1": true
-		},
-		"TRIMMEAN": {
-			"0": true
-		},
-		"TTEST": {
-			"0": true,
-			"1": true
-		},
-		"UNIQUE": {
-			"0": true
-		},
-		"VAR": {
-			"0": true
-		},
-		"VAR.P": {
-			"0": true
-		},
-		"VAR.S": {
-			"0": true
-		},
-		"VARA": {
-			"0": true
-		},
-		"VARP": {
-			"0": true
-		},
-		"VARPA": {
-			"0": true
-		},
-		"VLOOKUP": {
-			"1": true
-		},
-		"WEEKNUM": {
-			"0": true,
-			"1": true
-		},
-		"WORKDAY": {
-			"0": true,
-			"1": true
-		},
-		"WORKDAY.INTL": {
-			"0": true,
-			"1": true
-		},
-		"XIRR": {
-			"0": true,
-			"1": true,
-			"2": true
-		},
-		"XLOOKUP": {
-			"1": true,
-			"2": true
-		},
-		"XMATCH": {
-			"1": true
-		},
-		"XNPV": {
-			"0": true,
-			"1": true,
-			"2": true
-		},
-		"XOR": {
-			"0": true
-		},
-		"YEARFRAC": {
-			"0": true,
-			"1": true,
-			"2": true
-		},
-		"YIELD": {
-			"0": true,
-			"1": true,
-			"2": true,
-			"3": true,
-			"4": true,
-			"5": true
-		},
-		"YIELDDISC": {
-			"0": true,
-			"1": true,
-			"2": true,
-			"3": true
-		},
-		"YIELDMAT": {
-			"0": true,
-			"1": true,
-			"2": true,
-			"3": true,
-			"4": true
-		},
-		"Z.TEST": {
-			"0": true
-		},
-		"ZTEST": {
-			"0": true
-		},
-		"SHEET": {
-			"0": true
-		},
-		"TAKE": {
-			"0": true
+	// Helper: checks a prototype.enabledToSingle entry against argPos.
+	// Supported keys:
+	//   "*": true        – all argument positions accept ranges
+	//   "allFrom": N     – positions N and above accept ranges
+	//   "even": true     – even positions (0, 2, 4, ...) accept ranges
+	//   "odd": true      – odd positions (1, 3, 5, ...) accept ranges (IFS pattern)
+	//   "evenFrom2": true – even positions starting at 2 (2, 4, 6, ...) accept ranges (SWITCH pattern)
+	//   "arg0orOdd": true – position 0 and all odd positions (1, 3, 5, ...) accept ranges (SUMIFS pattern)
+	//   N: true          – specific position N accepts ranges
+	function _checkEntry(entry, argPos) {
+		if (!entry) {
+			return false;
 		}
+		if (entry["*"]) {
+			return true;
+		}
+		if (entry[argPos]) {
+			return true;
+		}
+		var allFrom = entry["allFrom"];
+		if (allFrom !== undefined && argPos >= allFrom) {
+			return true;
+		}
+		if (entry["even"] && argPos % 2 === 0) {
+			return true;
+		}
+		if (entry["odd"] && argPos % 2 === 1) {
+			return true;
+		}
+		if (entry["evenFrom2"] && argPos >= 2 && argPos % 2 === 0) {
+			return true;
+		}
+		if (entry["arg0orOdd"] && (argPos === 0 || argPos % 2 === 1)) {
+			return true;
+		}
+		return false;
+	}
+
+	// INPUT path: returns true if the position is listed → explicit @ is meaningful, keep it (convert to SINGLE).
+	function isArgPosInEnabledToSingle(func, argPos) {
+		return _checkEntry(func && func.enabledToSingle, argPos);
+	}
+
+	// DISPLAY path: returns true if ranges are natively accepted here → do NOT auto-add @.
+	function isArgPosEnabledToSingle(func, argPos) {
+		return _checkEntry(func && func.enabledToSingle, argPos);
 	}
 
 	parserFormula.prototype.checkSkipAtOperator = function(_curFunc, _curArgPos, found_operand_type) {
@@ -9810,7 +9687,9 @@ function parserFormula( formula, parent, _ws ) {
 		}
 
 		if (found_operand_type === cElementType.cellsRange || found_operand_type === cElementType.cellsRange3D) {
-			return !enabledToSingle[_curFunc] || !enabledToSingle[_curFunc][_curArgPos];
+			// Use INPUT path check only (enabledToSingle, not displayOnlyNativeRange).
+			// skip @ (return true) when the function is NOT listed or position is NOT covered.
+			return !isArgPosInEnabledToSingle(_curFunc, _curArgPos);
 		}
 
 		/*if (_curFunc && _curFunc.func && _curFunc.func.arrayIndexes) {
@@ -9832,7 +9711,7 @@ function parserFormula( formula, parent, _ws ) {
 			for (let i = 0; i < atOperators.length; i++) {
 				let atOp = atOperators[i];
 				let funcInfo = parseResult.getActiveFunction(atOp.start + 1, atOp.end + 1, true);
-				atOp.isSkip = this.checkSkipAtOperator(funcInfo && funcInfo.func && funcInfo.func.name, funcInfo && funcInfo.argPos, atOp.type);
+				atOp.isSkip = this.checkSkipAtOperator(funcInfo && funcInfo.func, funcInfo && funcInfo.argPos, atOp.type);
 				if (!atOp.isSkip) {
 					isAllSkip = false;
 				}
@@ -9858,7 +9737,7 @@ function parserFormula( formula, parent, _ws ) {
 							}
 
 							if (!isAtOperator) {
-								let shouldSkip = this.checkSkipAtOperator(funcInfo.func && funcInfo.func.name, funcInfo.argPos, ref.type);
+								let shouldSkip = this.checkSkipAtOperator(funcInfo.func, funcInfo.argPos, ref.type);
 								if (!shouldSkip) {
 									isAllSkip = false;
 									break;
@@ -9938,6 +9817,28 @@ function parserFormula( formula, parent, _ws ) {
 		}
 
 		return {formula: formula, notReplaceDefaultSingle: formula};
+	};
+
+	parserFormula.prototype._assembleWithHashOperators = function (hashOperators) {
+		if (!hashOperators || hashOperators.length === 0) {
+			return this.Formula;
+		}
+
+		// Sort by start descending so earlier replacements don't shift later positions.
+		var ops = hashOperators.slice().sort(function (a, b) { return b.start - a.start; });
+
+		var formula = this.Formula;
+		for (var i = 0; i < ops.length; i++) {
+			var op = ops[i];
+			// Safety: hash op must end with '#'.
+			if (formula.charAt(op.end - 1) !== '#') {
+				continue;
+			}
+			var operandStr = formula.substring(op.start, op.end - 1);
+			var replacement = "_xlfn.ANCHORARRAY(" + operandStr + ")";
+			formula = formula.substring(0, op.start) + replacement + formula.substring(op.end);
+		}
+		return formula;
 	};
 
 	parserFormula.prototype.findRefByOutStack = function (forceCheck) {
@@ -10053,6 +9954,12 @@ function parserFormula( formula, parent, _ws ) {
 							if (isRef || (_tmp && (_tmp.type === cElementType.array /*|| _tmp.type === cElementType.cellsRange || _tmp.type === cElementType.cellsRange3D*/))) {
 								return true;
 							}
+							// ANCHORARRAY (`A1#`) returns the whole spilled range as cArea/cArea3D —
+							// treat it as a dynamic-array producer so the caller spills into it.
+							if (_tmp && currentElement.type === cElementType.func && currentElement.name === "ANCHORARRAY" &&
+								(_tmp.type === cElementType.cellsRange || _tmp.type === cElementType.cellsRange3D)) {
+								return true;
+							}
 
 							defNameArgCount = 0;
 							elemArr.push(_tmp);
@@ -10083,7 +9990,105 @@ function parserFormula( formula, parent, _ws ) {
 			return false;
 		}
 	};
+
+	/**
+	 * For each element of an RPN stack: true when Excel evaluates it as an array in a legacy formula.
+	 * An array constant in a scalar argument makes the function return an array (SUM(LARGE(A1:A5,{1,2}))), while the
+	 * ranges of the same call are still intersected: these calls are listed in the arrayConstantCalls property.
+	 * @param {Array} aStack
+	 * @returns {?Array.<boolean>}
+	 */
+	parserFormula.prototype._getLegacyArrayContext = function(aStack) {
+		if (this._legacyArrayContextStack === aStack && this._legacyArrayContext &&
+			this._legacyArrayContext.length === aStack.length) {
+			return this._legacyArrayContext;
+		}
+
+		var starts = [], nodes = [], hasArray = [], arrayConstantCalls = [];
+		for (var i = 0; i < aStack.length; i++) {
+			var element = aStack[i];
+			if ("number" === typeof element || element.name === "(" ||
+				element.type === cElementType.specialFunctionStart || element.type === cElementType.specialFunctionEnd) {
+				continue;
+			}
+
+			if (element.type === cElementType.operator || element.type === cElementType.func) {
+				var argumentsCount = "number" === typeof aStack[i - 1] ? aStack[i - 1] : element.argumentsCurrent;
+				argumentsCount = Math.abs(argumentsCount);
+				if (starts.length < argumentsCount) {
+					return null;
+				}
+
+				var args = starts.splice(starts.length - argumentsCount, argumentsCount);
+				nodes.push({i: i, name: element.name, args: args});
+				starts.push(argumentsCount > 0 ? args[0] : i);
+
+				var argsWithArray = hasArray.splice(hasArray.length - argumentsCount, argumentsCount);
+				if (element.type === cElementType.func) {
+					var functionName = element.name.replace("_xlfn.", "");
+					argsWithArray = argsWithArray.map(function (value, index) {
+						if (!value || legacyFirstElementFunctions[functionName]) {
+							return false;
+						}
+						if ("IF" === functionName || "CHOOSE" === functionName) {
+							return true;
+						}
+						// INDEX uses one position of a constant, but all positions of INDEX(A1:A5,N(IF(1,{1,2})))
+						if ("INDEX" === functionName || "N" === functionName || "T" === functionName) {
+							return (index > 0 || "INDEX" !== functionName) && "constant" !== value;
+						}
+						// functions that work on whole ranges but return one value for each criterion, date...
+						var isOneValue = !element.returnValueType || cReturnFormulaType.value_replace_area === element.returnValueType ||
+							cReturnFormulaType.area_to_ref === element.returnValueType;
+						return isOneValue && !element.getArrayIndex(index, cElementType.array);
+					});
+				}
+				arrayConstantCalls[i] = argsWithArray.some(Boolean);
+				hasArray.push(arrayConstantCalls[i] || (element.type === cElementType.func && !!legacyArrayResults[element.name.replace("_xlfn.", "")]));
+			} else {
+				starts.push(i);
+				hasArray.push(element.type === cElementType.array && "constant");
+			}
+		}
+
+		var ctx = new Array(aStack.length);
+		for (var n = nodes.length - 1; n >= 0; n--) {
+			var node = nodes[n];
+			var name = node.name;
+			if (name && 0 === name.indexOf("_xlfn.")) {
+				name = name.substring(6);
+			}
+			name = name ? name.toUpperCase() : name;
+
+			for (var k = 0; k < node.args.length; k++) {
+				var value;
+				if (legacyScalarFunctions[name]) {
+					value = false;
+				} else {
+					var arrayArgs = legacyArrayArgs[name];
+					value = true === arrayArgs || (arrayArgs && 0 <= arrayArgs.indexOf(k));
+					if (!value) {
+						value = !!ctx[node.i];
+					}
+				}
+
+				var start = node.args[k];
+				var end = k + 1 < node.args.length ? node.args[k + 1] - 1 : node.i - 1;
+				for (var j = start; j <= end; j++) {
+					ctx[j] = value;
+				}
+			}
+		}
+
+		ctx.arrayConstantCalls = arrayConstantCalls;
+		this._legacyArrayContextStack = aStack;
+		this._legacyArrayContext = ctx;
+		return ctx;
+	};
 	parserFormula.prototype.calculate = function (opt_defName, opt_bbox, opt_offset, checkMultiSelect, opt_oCalculateResult, opt_pivotCallback, opt_check_dynamic) {
+		if (this.legacyImplicit) {
+			opt_check_dynamic = false;
+		}
 		if (AscCommonExcel.g_LockCustomFunctionRecalculate && this.unknownOrCustomFunction) {
 			return;
 		}
@@ -10092,6 +10097,13 @@ function parserFormula( formula, parent, _ws ) {
 			this._endCalculate();
 			return this.value;
 		}
+		if (this._hasNamedLambdaCall(this.outStack)) {
+			this.calcStack = this._expandLocalNames(this.outStack);
+		} else if ((!this.calcStack || 0 === this.calcStack.length) && _hasLocalNameFunction(this.outStack)) {
+			this.calcStack = this._expandLocalNames(this.outStack);
+		} else if (!_hasLocalNameFunction(this.outStack)) {
+			this.calcStack = null;
+		}
 		if (!opt_bbox && this.parent && this.parent.onFormulaEvent) {
 			opt_bbox = this.parent.onFormulaEvent(AscCommon.c_oNotifyParentType.GetRangeCell);
 		}
@@ -10099,10 +10111,16 @@ function parserFormula( formula, parent, _ws ) {
 			opt_bbox = new Asc.Range(0, 0, 0, 0);
 		}
 
+		const t = this;
 		let promiseCounter = 0;
 		var elemArr = [], _tmp, numFormat = cNumFormatFirstCell, currentElement = null, bIsSpecialFunction, argumentsCount, defNameCalcArr, defNameArgCount = 0;
-		for (var i = 0; i < this.outStack.length; i++) {
-			currentElement = this.outStack[i];
+		let aCalcStack = this.calcStack && this.calcStack.length ? this.calcStack : this.outStack;
+		// an entered formula without implicit intersections gives the same result with and without dynamic arrays
+		const isPlainFormula = !this.legacyImplicit && !opt_check_dynamic && !this.ref && AscCommonExcel.bIsSupportDynamicArrays &&
+			this.parent instanceof AscCommonExcel.CCellWithFormula && aCalcStack === this.outStack && !this.hasImplicitIntersections();
+		var legacyArrayContext = this.legacyImplicit || isPlainFormula ? this._getLegacyArrayContext(aCalcStack) : null;
+		for (var i = 0; i < aCalcStack.length; i++) {
+			currentElement = aCalcStack[i];
 			if (currentElement.name === "(") {
 				continue;
 			}
@@ -10122,8 +10140,11 @@ function parserFormula( formula, parent, _ws ) {
 			if("number" === typeof(currentElement)){
 				continue;
 			}
+			if (legacyArrayContext) {
+				bIsSpecialFunction = !!legacyArrayContext[i];
+			}
 
-			//TODO пока проставляю у каждого элемента флаг для рассчетов. пересмотреть
+			// TODO for now a calculation flag is set on each element. review
 			//***array-formula***
 			currentElement.bArrayFormula = null;
 			if(this.ref) {
@@ -10131,12 +10152,12 @@ function parserFormula( formula, parent, _ws ) {
 			}
 
 			/* concatenation should be done as an array formula - via ref */
-			if (currentElement.name && currentElement.name === "&") {
+			if (currentElement.name && currentElement.name === "&" && (!legacyArrayContext || this.ref)) {
 				currentElement.bArrayFormula = true;
 			}
 
 			if (currentElement.type === cElementType.operator || currentElement.type === cElementType.func) {
-				argumentsCount = "number" === typeof(this.outStack[i - 1]) ? this.outStack[i - 1] : currentElement.argumentsCurrent;
+				argumentsCount = "number" === typeof(aCalcStack[i - 1]) ? aCalcStack[i - 1] : currentElement.argumentsCurrent;
 				if (argumentsCount < 0) {
 					argumentsCount = -argumentsCount;
 					currentElement.bArrayFormula = true;
@@ -10147,8 +10168,8 @@ function parserFormula( formula, parent, _ws ) {
 					this._endCalculate();
 					return this.value;
 				} else if(argumentsCount + defNameArgCount > currentElement.argumentsMax) {
-					//возвращаю ошибку в случае если количество аргументов(с учетом тех аргументов, которые получили из именованного диапазона)
-					//превышает максимальное допустимое количество аргументов данной функции
+					// an error is returned if the number of arguments (including those obtained from a named range)
+					// exceeds the maximum allowed number of arguments of this function
 					elemArr = [];
 					this.value = new cError(cErrorType.wrong_value_type);
 					this._endCalculate();
@@ -10172,8 +10193,33 @@ function parserFormula( formula, parent, _ws ) {
 						break;
 					}
 
+					// Legacy formula: intersect the ranges given to scalar arguments, as Excel does
+					if (legacyArrayContext && !legacyArrayContext[i]) {
+						let functionName = currentElement.type === cElementType.func ? currentElement.name.replace("_xlfn.", "") : null;
+						let isArrayConstantCall = legacyArrayContext.arrayConstantCalls[i];
+						if (isArrayConstantCall) {
+							bIsSpecialFunction = true;
+						}
+						if (isArrayConstantCall || currentElement.name === "^" || legacyIntersectFunctions[functionName] ||
+							legacyFirstElementFunctions[functionName]) {
+							arg = arg.map(function (element, index) {
+								if (functionName && ((index > 0 && ("IF" === functionName || "CHOOSE" === functionName)) ||
+									currentElement.getArrayIndex(index, element.type))) {
+									return element;
+								}
+								if (element instanceof cArray && legacyFirstElementFunctions[functionName]) {
+									return element.getElementRowCol(0, 0);
+								}
+								if (element instanceof cArea) {
+									return element.cross(opt_bbox);
+								}
+								return element instanceof cArea3D ? element.cross(opt_bbox, t.ws) : element;
+							});
+						}
+					}
+
 					//***array-formula***
-					//если данная функция не может возвращать массив, проходимся по всем элементам аргументов и формируем массив
+					// if this function cannot return an array, we go through all the elements of the arguments and form an array
 					var formulaArray = null;
 					if (currentElement.type === cElementType.func) {
 						// checkArgumentsTypes before calculate
@@ -10309,7 +10355,7 @@ function parserFormula( formula, parent, _ws ) {
 		if (AscCommonExcel.bIsSupportDynamicArrays && this.getDynamicRef() && this.ref) {
 			oldDynamicRef = this.ref.clone();
 		}
-		//TODO заглушка для парсинга множественного диапазона в _xlnm.Print_Area. Сюда попадаем только в одном случае - из функции findCell для отображения диапазона области печати
+		// TODO stub for parsing a multiple range in _xlnm.Print_Area. We get here in only one case - from the findCell function to display the print area range
 		if(checkMultiSelect && elemArr.length > 1 && this.parent && this.parent instanceof window['AscCommonExcel'].DefName /*&& this.parent.name === "_xlnm.Print_Area"*/) {
 			this.value = elemArr;
 
@@ -10370,8 +10416,17 @@ function parserFormula( formula, parent, _ws ) {
 
 					this.value = new cError(cErrorType.cannot_be_spilled);
 				} else {
-					this.setAca(false);
-					this.setCa(false);
+					if (this.value.type === cElementType.error && this.value.errorType === cErrorType.cannot_be_spilled) {
+						// Inherited #SPILL! from upstream (e.g. =A1# when A1 itself is blocked).
+						// Mirror the head formula's collapsed state so recalculateVolatileArrays
+						// puts this formula through the collapsed branch (not the spurious expand-to-1x1 branch).
+						this.setAca(true);
+						this.setCa(true);
+						this.ws.dynamicArrayManager.checkVm(this, this.getDynamicRef());
+					} else {
+						this.setAca(false);
+						this.setCa(false);
+					}
 				}
 			}
 
@@ -10382,8 +10437,8 @@ function parserFormula( formula, parent, _ws ) {
 			}
 			
 			//***array-formula***
-			//для обработки формулы массива
-			//передаётся последним параметром cell и временно подменяется parent у parserFormula для того, чтобы поменялось значение в элементе массива
+			// for processing an array formula
+			// cell is passed as the last parameter and the parent of parserFormula is temporarily replaced so that the value in the array element changes
 			var cell = arguments[3];
 			if(this.ref && cell && undefined !== cell.nRow && !(this.ref.r1 === cell.nRow && this.ref.c1 === cell.nCol)) {
 				var oldParent = this.parent;
@@ -10391,7 +10446,7 @@ function parserFormula( formula, parent, _ws ) {
 				this._endCalculate();
 				this.parent = oldParent;
 			} else {
-				//TODO пересмотреть для формул массива, таких как: "=Sheet1'!$S$2:$S$1217"
+				// TODO review for array formulas such as: "=Sheet1'!$S$2:$S$1217"
 				/*if(true) {
 					var array = this.value.getMatrix()[0];
 					var nArray = new cArray();
@@ -10425,6 +10480,13 @@ function parserFormula( formula, parent, _ws ) {
 				this.ws._getCell(oldDynamicRef.r1, oldDynamicRef.c1, function(cell) {
 					//t.ws.dynamicArrayManager.changeCell(cell);
 				});
+			}
+			// Fallback for anchor formulas where checkVm could not assign a vm index
+			// (e.g. formula created while the upstream was already blocked and never expanded).
+			// aca/ca are already true (set in calculate before reaching here).
+			// Enqueue directly in case _foreachChanged misses the cell in this cycle.
+			if (this.ws.workbook && this.ws.workbook.dependencyFormulas) {
+				this.ws.workbook.dependencyFormulas.addToVolatileArrays(this);
 			}
 			return;
 		} else {
@@ -10461,8 +10523,9 @@ function parserFormula( formula, parent, _ws ) {
 			let wasExpanded = oldDynamicRef && (oldDynamicRef.r2 > oldDynamicRef.r1 || oldDynamicRef.c2 > oldDynamicRef.c1);
 			if (wasExpanded) {
 				this._resizeDynamicArray(requiredRange, oldDynamicRef);
-			} else {
-				//this._expandDynamicArray(requiredRange, oldDynamicRef || currentRef);
+			} else if (oldDynamicRef && this.getCm() && this.ws.dynamicArrayManager &&
+					this.ws.dynamicArrayManager.isAutoExpandBBox(requiredRange)) {
+				//this._expandDynamicArray(requiredRange, oldDynamicRef);
 			}
 		}
 	};
@@ -10509,7 +10572,7 @@ function parserFormula( formula, parent, _ws ) {
 		}
 
 		if (this.ws.workbook && this.ws.workbook.dependencyFormulas) {
-			this.ws.workbook.dependencyFormulas.addToChangedRange(this.ws.getId(), newRange);
+			this.ws.workbook.dependencyFormulas.addToChangedRange2(this.ws.getId(), newRange);
 		}
 	};
 
@@ -10548,19 +10611,30 @@ function parserFormula( formula, parent, _ws ) {
 			depGraphLock && depGraphLock.unlockRecal(true);
 		}
 
+
 		if (this.ws.workbook && this.ws.workbook.dependencyFormulas) {
 			let firstCellRange = new Asc.Range(this.parent.nCol, this.parent.nRow, this.parent.nCol, this.parent.nRow);
-			this.ws.workbook.dependencyFormulas.addToChangedRange(this.ws.getId(), firstCellRange);
-		}
-		// Recalculate once, now that the whole spill range holds its final content.
-		if (depGraphLock && !depGraphLock.isLockRecal()) {
-			depGraphLock.calcTree();
+			this.ws.workbook.dependencyFormulas.addToChangedRange2(this.ws.getId(), firstCellRange);
 		}
 	};
 
 	parserFormula.prototype._resizeDynamicArray = function(newRange, oldRange) {
 		if (!this.ws || !this.parent) {
 			return;
+		}
+
+		if (this.ws.workbook && this.ws.workbook.dependencyFormulas) {
+			let anchor = new Asc.Range(oldRange.c1, oldRange.r1, oldRange.c1, oldRange.r1);
+			// Collect first: rebuilding changes the listener maps that are being walked.
+			let anchorListeners = [];
+			this.ws.workbook.dependencyFormulas.forEachSheetListeners(this.ws.getId(), function(listener) {
+				if (listener && listener.anchorArrayDependencies && anchorListeners.indexOf(listener) === -1) {
+					anchorListeners.push(listener);
+				}
+			});
+			for (let k = 0; k < anchorListeners.length; ++k) {
+				anchorListeners[k]._rebuildAnchorArrayDependencies(anchor);
+			}
 		}
 
 		this.ref = newRange;
@@ -10613,11 +10687,7 @@ function parserFormula( formula, parent, _ws ) {
 			let maxR = Math.max(oldRange.r2, newRange.r2);
 			let maxC = Math.max(oldRange.c2, newRange.c2);
 			let unionRange = new Asc.Range(minC, minR, maxC, maxR);
-			this.ws.workbook.dependencyFormulas.addToChangedRange(this.ws.getId(), unionRange);
-		}
-		// Recalculate once, now that the whole spill range holds its final content.
-		if (depGraphLock && !depGraphLock.isLockRecal()) {
-			depGraphLock.calcTree();
+			this.ws.workbook.dependencyFormulas.addToChangedRange2(this.ws.getId(), unionRange);
 		}
 	};
 
@@ -10627,12 +10697,12 @@ function parserFormula( formula, parent, _ws ) {
 		}
 	};
 
-	/* Для обратной сборки функции иногда необходимо поменять ссылки на ячейки */
+	/* For reverse assembly of the function it is sometimes necessary to change the cell references */
 	parserFormula.prototype.changeOffset = function (offset, canResize, nChangeTable, notOffset3d) {//offset = AscCommon.CellBase
 		var t = this;
-		//временно комментирую из-за проблемы: при сборке формулы после обработки данной функцией в режиме R1c1
-		///мы получаем вид A1. необходимо пересмотреть все функции toString/toLocaleString где возвращается value
-		//+ парсинг на endTransaction запускается в режиме r1c1
+		// temporarily commenting out because of a problem: when assembling the formula after processing by this function in R1c1 mode
+		/// we get the A1 form. all toString/toLocaleString functions that return value need to be reviewed
+		// + parsing on endTransaction is launched in r1c1 mode
 		//AscCommonExcel.executeInR1C1Mode(false, function () {
 			for (var i = 0; i < t.outStack.length; i++) {
 				var doOffset = true;
@@ -10661,7 +10731,7 @@ function parserFormula( formula, parent, _ws ) {
 			isErr = true;
 			bbox = elem.getBBox0NoCheck();
 		} else if(cElementType.table === elem.type && !nChangeTable) {
-			//когда клонируем диапазон, диапазон таблиц не изменяется
+			// when we clone the range, the table range does not change
 			elem.setOffset(offset);
 			elem._updateArea(null, false);
 		}
@@ -10899,7 +10969,7 @@ function parserFormula( formula, parent, _ws ) {
 							if (this.parent && this.parent.onFormulaEvent) {
 								isDefName = this.parent.onFormulaEvent(AscCommon.c_oNotifyParentType.IsDefName);
 							}
-							//только если это defName
+							// only if it is a defName
 							if(null === isDefName) {
 								elem.changeSheet(ws, wsTo);
 							}
@@ -11130,30 +11200,30 @@ function parserFormula( formula, parent, _ws ) {
 		}
 		return bRes;
 	};
-	/* Сборка функции в инфиксную форму */
+	/* Assembling the function into infix form */
 	parserFormula.prototype.assemble = function (rFormula) {
 		if (!rFormula && this.outStack.length === 1 && this.outStack[this.outStack.length - 1] instanceof cError) {
 			return this.Formula;
 		}
 
-		return this._assembleExec();
+		return this._assembleExec(null, null, false, !!rFormula);
 	};
 
-	/* Сборка функции в инфиксную форму */
+	/* Assembling the function into infix form */
 	parserFormula.prototype.assembleLocale = function (locale, digitDelim, rFormula) {
 		if (!rFormula && this.outStack.length === 1 && this.outStack[this.outStack.length - 1] instanceof cError) {
 			return this.Formula;
 		}
 
-		return this._assembleExec(locale, digitDelim, true);
+		return this._assembleExec(locale, digitDelim, true, !!rFormula);
 	};
 
-	parserFormula.prototype._assembleExec = function (locale, digitDelim, bLocale) {
-		//_numberPrevArg - количество аргументов функции в стеке
+	parserFormula.prototype._assembleExec = function (locale, digitDelim, bLocale, bFileForm) {
+		// _numberPrevArg - number of function arguments in the stack
 		var currentElement = null, _count = this.outStack.length, elemArr = new Array(_count), res = undefined,
 			_count_arg, _numberPrevArg, _argDiff, onlyRangesElements = true, rangesStr;
 
-		//для получаения грамотного дипапазона, устанавливаем для формул массива g_activeCell главную ячейку
+		// to get a proper range, for array formulas we set g_activeCell to the main cell
 		var formulaArray = this.getArrayFormulaRef();
 		var oldActiveCell;
 		if(AscCommonExcel.g_R1C1Mode && bLocale && formulaArray){
@@ -11165,6 +11235,7 @@ function parserFormula( formula, parent, _ws ) {
 		var parentFuncStack = [];
 		var argIndexInParentStack = [];
 		let needUseSingle = AscCommonExcel.bIsSupportDynamicArrays && this.parent instanceof AscCommonExcel.CCellWithFormula;
+		const implicitIntersections = needUseSingle && bLocale && !isArrayFormula ? this._getImplicitIntersections() : null;
 
 		for (var i = 0, j = 0; i < _count; i++) {
 			currentElement = this.outStack[i];
@@ -11219,10 +11290,35 @@ function parserFormula( formula, parent, _ws ) {
 					continue;
 				}
 
+				if (bLocale && currentElement.type === cElementType.func && currentElement.name === "ANCHORARRAY" && needUseSingle) {
+					var hashArgIndex = j - _count_arg - _argDiff;
+					var hashArg = elemArr[hashArgIndex];
+					if (hashArg) {
+						var hashArgStr = bLocale ?
+							(hashArg.toLocaleString ? hashArg.toLocaleString(digitDelim) : hashArg.toString()) :
+							hashArg.toString();
+						res = new cString(hashArgStr + "#");
+					} else {
+						res = new cString("#");
+					}
+					j -= _count_arg + _argDiff;
+					elemArr[j] = res;
+					for (var k = 0; k < _count_arg; k++) {
+						parentFuncStack.pop();
+						argIndexInParentStack.pop();
+					}
+					parentFuncStack.push({func: currentElement, isSingle: false});
+					argIndexInParentStack.push(-1);
+					continue;
+				}
+
 				if (bLocale) {
 					res = currentElement.Assemble2Locale(elemArr, j - _count_arg - _argDiff, _count_arg, locale, digitDelim);
 				} else {
 					res = currentElement.Assemble2(elemArr, j - _count_arg - _argDiff, _count_arg);
+				}
+				if (implicitIntersections && implicitIntersections[i]) {
+					res = new cString("@" + res.toLocaleString(digitDelim));
 				}
 				j -= _count_arg + _argDiff;
 				elemArr[j] = res;
@@ -11236,6 +11332,13 @@ function parserFormula( formula, parent, _ws ) {
 					argIndexInParentStack.push(-1);
 				}
 			} else {
+				if (bFileForm && (currentElement.type === cElementType.name ||
+					currentElement.type === cElementType.name3D) && currentElement.isLocalName) {
+					currentElement = new cLocalNameFile(currentElement.value);
+				} else if (!bFileForm && (currentElement.type === cElementType.name ||
+					currentElement.type === cElementType.name3D) && currentElement.isLocalName) {
+					currentElement = new cLocalNameDisplay(currentElement.value);
+				}
 				if (cElementType.string === currentElement.type) {
 					if (bLocale) {
 						currentElement = new cString("\"" + currentElement.toLocaleString(digitDelim) + "\"");
@@ -11246,21 +11349,7 @@ function parserFormula( formula, parent, _ws ) {
 				}
 				
 				if (needUseSingle) {
-					var needAddAt = false;
-					if (!isArrayFormula && bLocale &&
-						(currentElement.type === cElementType.cellsRange ||
-							currentElement.type === cElementType.cellsRange3D ||
-							currentElement.type === cElementType.array)) {
-						needAddAt = true;
-						var parentInfo = this._findParentFuncInOutStack(i);
-						if (parentInfo) {
-							if (parentInfo.funcName === "SINGLE") {
-								needAddAt = false;
-							} else if (enabledToSingle[parentInfo.funcName] && enabledToSingle[parentInfo.funcName][parentInfo.argIndex]) {
-								needAddAt = false;
-							}
-						}
-					}
+					var needAddAt = !!(implicitIntersections && implicitIntersections[i]);
 
 					if (needAddAt) {
 						var elemStr = bLocale ? currentElement.toLocaleString(digitDelim) : currentElement.toString();
@@ -11283,11 +11372,11 @@ function parserFormula( formula, parent, _ws ) {
 
 		if (res != undefined && res != null) {
 			if(rangesStr) {
-				//сделана заглушка для того, чтобы диапазоны разделенные "," собирались грамотно
-				//необходимо для того, чтобы мультиселект в именованных диапазонах правильно сохранялся
-				//используется в областях печати
-				//формулы вида "Sheet1!$B$3:$C$4,Sheet1!$D$3:$E$5,Sheet1!$G$3:$G$6,Sheet1!$J$2"
-				//TODO рассмотреть вписание в общую схему
+				// a stub was made so that ranges separated by "," are assembled properly
+				// needed so that multiselect in named ranges is saved correctly
+				// used in print areas
+				// formulas of the form "Sheet1!$B$3:$C$4,Sheet1!$D$3:$E$5,Sheet1!$G$3:$G$6,Sheet1!$J$2"
+				// TODO consider fitting into the general scheme
 				res = rangesStr;
 			} else {
 				res = bLocale ? res.toLocaleString(digitDelim) : res.toString();
@@ -11300,6 +11389,154 @@ function parserFormula( formula, parent, _ws ) {
 			AscCommonExcel.g_ActiveCell = oldActiveCell;
 		}
 		return res;
+	};
+
+	/**
+	 * Where a formula without dynamic arrays uses only one value of a range or an array. Excel shows @ there, so that
+	 * the formula keeps its result when it is entered again: SUM(@A1:A5*2), but SUMPRODUCT(A1:A5*2).
+	 * @returns {Object.<number, boolean>} indexes in the RPN stack
+	 */
+	parserFormula.prototype._getImplicitIntersections = function () {
+		const stack = this.outStack;
+		const marks = {};
+		const context = this._getLegacyArrayContext(stack);
+		if (!context) {
+			return marks;
+		}
+
+		const parent = this.parent;
+		const bbox = parent && undefined !== parent.nRow ? new Asc.Range(parent.nCol, parent.nRow, parent.nCol, parent.nRow) : null;
+		const parents = {}, args = {}, operands = [];
+		for (let i = 0; i < stack.length; i++) {
+			const element = stack[i];
+			if ("number" === typeof element || "(" === element.name || element.type === cElementType.specialFunctionStart ||
+				element.type === cElementType.specialFunctionEnd) {
+				continue;
+			}
+			args[i] = [];
+			if (element.type === cElementType.operator || element.type === cElementType.func) {
+				const count = Math.abs("number" === typeof stack[i - 1] ? stack[i - 1] : element.argumentsCurrent);
+				args[i] = operands.splice(operands.length - count, count);
+				args[i].forEach(function (index, position) {
+					parents[index] = {index: i, position: position};
+				});
+			}
+			operands.push(i);
+		}
+
+		const getName = function (index) {
+			return stack[index].type === cElementType.func ? stack[index].name.replace("_xlfn.", "").toUpperCase() : null;
+		};
+		const getClass = function (index) {
+			const parent = parents[index];
+			if (!parent) {
+				return "V";
+			}
+			const element = stack[parent.index];
+			if (element.type === cElementType.operator) {
+				return ":" === element.name || "," === element.name || " " === element.name ? "R" : "V";
+			}
+			const name = getName(parent.index);
+			if ("SINGLE" === name || (!cFormulaFunction[name] && !/^(ENCODEURL|WEBSERVICE|FILTERXML)$/.test(name))) {
+				// functions of macros get the whole range
+				return "R";
+			}
+			return getArgumentClass(name, parent.position);
+		};
+		const isRange = function (index) {
+			let element = stack[index];
+			if ((element.type === cElementType.name || element.type === cElementType.name3D) && !element.isLocalName) {
+				element = element.getValue();
+			} else if (element.type === cElementType.table) {
+				element = element.toRef(bbox);
+			}
+			if (!element || (element.type !== cElementType.cellsRange && element.type !== cElementType.cellsRange3D)) {
+				return false;
+			}
+			const elementBBox = element.getBBox0();
+			return !!elementBBox && !elementBBox.isOneCell();
+		};
+		const isArray = function (index) {
+			return stack[index].type === cElementType.array || stack[index].type === cElementType.operator ||
+				(!!arrayResultFunctions[getName(index)] && "INDIRECT" !== getName(index));
+		};
+		const isArrayUsed = function (index) {
+			for (let parent = parents[index]; ; index = parent.index, parent = parents[index]) {
+				const argumentClass = getClass(index);
+				if (context[index] || "R" === argumentClass || "A" === argumentClass) {
+					return true;
+				}
+				const name = parent && getName(parent.index);
+				if (!parent || legacyFirstElementFunctions[name] || arrayResultFunctions[name] ||
+					"INDEX" === name || "OFFSET" === name || "XLOOKUP" === name) {
+					return false;
+				}
+			}
+		};
+		const hasManyValues = function (index) {
+			const name = getName(index);
+			switch (name) {
+				case "IF":
+				case "CHOOSE":
+				case "IFERROR":
+				case "IFNA":
+					return args[index].some(function (argument, position) {
+						return position > 0 && (isRange(argument) || stack[argument].type === cElementType.array || hasManyValues(argument));
+					});
+				case "INDEX":
+					// a whole row or column, unless the positions are known
+					if (!isRange(args[index][0]) && !isArray(args[index][0])) {
+						return false;
+					}
+					return isArray(args[index][0]) || args[index].some(function (argument, position) {
+						const element = stack[argument];
+						const argumentName = getName(argument);
+						return position > 0 && "MATCH" !== argumentName && "XMATCH" !== argumentName &&
+							!(element.type === cElementType.number && 0 !== element.getValue());
+					});
+				case "OFFSET":
+					return args[index].length > 3 || isRange(args[index][0]);
+				case "ROW":
+				case "COLUMN":
+					return args[index].length > 0 && isRange(args[index][0]);
+				default:
+					return !!arrayResultFunctions[name];
+			}
+		};
+
+		Object.keys(args).forEach(function (key) {
+			const index = +key;
+			const element = stack[index];
+			if (context[index]) {
+				return;
+			}
+			const argumentClass = getClass(index);
+			if (element.type === cElementType.array) {
+				marks[index] = !isArrayUsed(index);
+			} else if (element.type === cElementType.func) {
+				const name = getName(index);
+				marks[index] = ("V" === argumentClass || ("R" === argumentClass && parents[index] && "SINGLE" !== getName(parents[index].index) &&
+					("ROW" === name || "COLUMN" === name))) && hasManyValues(index) && !(legacyArrayResults[name] && isArrayUsed(index));
+			} else if (element.type !== cElementType.operator) {
+				marks[index] = "V" === argumentClass && isRange(index);
+			}
+		});
+		return marks;
+	};
+
+	/**
+	 * @returns {boolean} true when the formula gives another result without dynamic arrays
+	 */
+	parserFormula.prototype.hasImplicitIntersections = function () {
+		if (this._implicitIntersectionsStack !== this.outStack || this._implicitIntersectionsLength !== this.outStack.length) {
+			const marks = this._getImplicitIntersections();
+			this._implicitIntersectionsStack = this.outStack;
+			this._implicitIntersectionsLength = this.outStack.length;
+			this._hasImplicitIntersections = Object.keys(marks).some(function (index) {
+				return marks[index];
+			});
+		}
+		return this._hasImplicitIntersections;
 	};
 
 	parserFormula.prototype._findParentFuncInOutStack = function (operandIndex) {
@@ -11320,12 +11557,15 @@ function parserFormula( formula, parent, _ws ) {
 						args.unshift(stack.pop());
 					}
 				}
-				for (var k = 0; k < args.length; k++) {
-					if (args[k].index === operandIndex) {
-						return {funcName: elem.name, argIndex: k};
-					}
-					if (args[k].containsIndices && args[k].containsIndices.indexOf(operandIndex) !== -1) {
-						return {funcName: elem.name, argIndex: k};
+				if (elem.type === cElementType.func) {
+					for (var k = 0; k < args.length; k++) {
+						if (args[k].index === operandIndex ||
+							(args[k].containsIndices && args[k].containsIndices.indexOf(operandIndex) !== -1)) {
+							if (elem.name === "SINGLE" || isArgPosEnabledToSingle(elem, k)) {
+								return {func: elem, funcName: elem.name, argIndex: k};
+							}
+							return null;
+						}
 					}
 				}
 				var containsIndices = [];
@@ -11375,9 +11615,28 @@ function parserFormula( formula, parent, _ws ) {
 				this.wb.dependencyFormulas.startListeningDefName(ref.value, this);
 			} else if (ref.type === cElementType.name3D) {
 				this.wb.dependencyFormulas.startListeningDefName(ref.value, this, ref.ws.getId());
+			} else if (ref.type === cElementType.func && ref instanceof cUnknownFunction) {
+				this.wb.dependencyFormulas.startListeningDefName(ref.name, this);
 			} else if ((cElementType.cell === ref.type || cElementType.cell3D === ref.type ||
 				cElementType.cellsRange === ref.type) && ref.isValid()) {
-				this._buildDependenciesRef(ref.getWsId(), ref.getRange() && ref.getRange().getBBox0(), isDefName, true);
+				let _range = ref.getRange() && ref.getRange().getBBox0();
+				if (this.outStack[i + 2] && this.outStack[i + 2].type === cElementType.func && this.getCm() != null && this.outStack[i + 2].name === "ANCHORARRAY") {
+					let ahchorRef;
+					let anchorCell = new Asc.Range(ref.range.bbox.c1, ref.range.bbox.r1, ref.range.bbox.c1, ref.range.bbox.r1);
+					ref.getWS().getCell3(ref.range.bbox.r1, ref.range.bbox.c1)._foreachNoEmpty(function (c) {
+						if (c && c.formulaParsed && c.formulaParsed.getCm() != null) {
+							ahchorRef = c.formulaParsed.getArrayFormulaRef();
+						}
+					});
+					if (ahchorRef) {
+						_range = ahchorRef;
+						if (!this.anchorArrayDependencies) {
+							this.anchorArrayDependencies = {};
+						}
+						this.anchorArrayDependencies[i] = {anchor: anchorCell, range: _range.clone()};
+					}
+				}
+				this._buildDependenciesRef(ref.getWsId(), _range, isDefName, true);
 			} else if (cElementType.cellsRange3D === ref.type && ref.isValid()) {
 				wsR = ref.range(ref.wsRange());
 				for (var j = 0; j < wsR.length; j++) {
@@ -11458,9 +11717,16 @@ function parserFormula( formula, parent, _ws ) {
 				this.wb.dependencyFormulas.endListeningDefName(ref.value, this);
 			} else if (ref.type === cElementType.name3D) {
 				this.wb.dependencyFormulas.endListeningDefName(ref.value, this, ref.ws.getId());
+			} else if (ref.type === cElementType.func && ref instanceof cUnknownFunction) {
+				this.wb.dependencyFormulas.endListeningDefName(ref.name, this);
 			} else if ((cElementType.cell === ref.type || cElementType.cell3D === ref.type ||
 				cElementType.cellsRange === ref.type) && ref.isValid()) {
-				this._buildDependenciesRef(ref.getWsId(), ref.getRange().getBBox0(), isDefName, false);
+				let _range = ref.getRange().getBBox0();
+				let anchorDependency = this.anchorArrayDependencies && this.anchorArrayDependencies[i];
+				if (anchorDependency) {
+					_range = anchorDependency.range;
+				}
+				this._buildDependenciesRef(ref.getWsId(), _range, isDefName, false);
 			} else if (cElementType.cellsRange3D === ref.type && ref.isValid()) {
 				wsR = ref.range(ref.wsRange());
 				for (var j = 0; j < wsR.length; j++) {
@@ -11506,6 +11772,25 @@ function parserFormula( formula, parent, _ws ) {
 					}
 				}
 			}
+		}
+
+		this.anchorArrayDependencies = null;
+	};
+
+	parserFormula.prototype._rebuildAnchorArrayDependencies = function(anchor) {
+		if (!this.anchorArrayDependencies || !this.ws || !this.ws.workbook) {
+			return;
+		}
+
+		for (var i in this.anchorArrayDependencies) {
+			var dependency = this.anchorArrayDependencies[i];
+			if (!dependency.anchor.isEqual(anchor)) {
+				continue;
+			}
+
+			this.removeDependencies();
+			this.buildDependencies();
+			return;
 		}
 	};
 	parserFormula.prototype._buildDependenciesRef = function(wsId, bbox, isDefName, isStart) {
@@ -11633,7 +11918,7 @@ function parserFormula( formula, parent, _ws ) {
 		this.ref = ref;
 	};
 	parserFormula.prototype.checkFirstCellArray = function(cell) {
-		//возвращаем ТОЛЬКО главную ячейку
+		// we return ONLY the main cell
 		var res = null;
 		if(this.ref) {
 			if (!cell) {
@@ -11647,7 +11932,7 @@ function parserFormula( formula, parent, _ws ) {
 	};
 	parserFormula.prototype.transpose = function(bounds) {
 		for (var i = 0; i < this.outStack.length; i++) {
-			//TODO пересмотреть случаи, когда возвращается ошибка
+			// TODO review the cases where an error is returned
 			var elem = this.outStack[i];
 			var range;
 			if (cElementType.cellsRange === elem.type || cElementType.cell === elem.type || cElementType.cell3D === elem.type) {
@@ -11703,8 +11988,8 @@ function parserFormula( formula, parent, _ws ) {
 				val = val.getElement(0);
 			}
 
-			//сделано для формул массива
-			//внутри массива может лежать ссылка на диапазон(например, функция index возвращает area/ref)
+			// done for array formulas
+			// inside an array there may be a reference to a range (for example, the index function returns area/ref)
 			if (val && (cElementType.cellsRange === val.type || cElementType.cellsRange3D === val.type || cElementType.array === val.type || cElementType.cell === val.type ||
 				cElementType.cell3D === val.type)) {
 				val = this.simplifyRefType(val, opt_ws, opt_row, opt_col);
@@ -11875,11 +12160,9 @@ function parserFormula( formula, parent, _ws ) {
 	 */
 	parserFormula.prototype.getRefElements = function () {
 		const aRefElements = [];
-		const aExcludeFormulas = aExcludeRecursiveFormulas;
-		const aLookupFormulas = ['VLOOKUP', 'HLOOKUP'];
 
-		for (let i = 0, length = this.getOutStackSize(); i < length; i++) {
-			const oOutStackElem = this.getOutStackElem(i);
+		for (let i = 0, length = this.outStack.length; i < length; i++) {
+			const oOutStackElem = this.outStack[i];
 			const nElemType = oOutStackElem.type;
 			const b3D = nElemType === cElementType.cell3D || nElemType === cElementType.cellsRange3D || nElemType === cElementType.name3D;
 			const bArea = nElemType === cElementType.cellsRange || nElemType === cElementType.name;
@@ -11887,18 +12170,16 @@ function parserFormula( formula, parent, _ws ) {
 			const bTable = nElemType === cElementType.table;
 			const nPrevIndex = i - 1;
 
-			if (nElemType === cElementType.func && aExcludeFormulas.includes(oOutStackElem.name)) {
-				const nArgsCount = this.getOutStackElem(nPrevIndex);
+			if (nElemType === cElementType.func && aExcludeRecursiveFormulas.includes(oOutStackElem.name)) {
+				const nArgsCount = this.outStack[nPrevIndex];
 				if (nArgsCount > 0) {
 					const nStartIndex = nPrevIndex - 1;
 					const nEndIndex = nPrevIndex - nArgsCount;
-					const aLinkTypes =  [cElementType.cell, cElementType.cell3D, cElementType.cellsRange,
-						cElementType.cellsRange3D, cElementType.name, cElementType.name3D, cElementType.table];
 					for (let j = nStartIndex; j >= nEndIndex; j--) {
 						if (j < 0) {
 							break;
 						}
-						const oElem = this.getOutStackElem(j);
+						const oElem = this.outStack[j];
 						if (aLinkTypes.includes(oElem.type)) {
 							aRefElements.pop();
 						}
@@ -11906,7 +12187,7 @@ function parserFormula( formula, parent, _ws ) {
 				}
 			}
 			if (nElemType === cElementType.func && aLookupFormulas.includes(oOutStackElem.name)) {
-				const nArgsCount = this.getOutStackElem(nPrevIndex);
+				const nArgsCount = this.outStack[nPrevIndex];
 				const nIndexNumId = nArgsCount === 4 ? nPrevIndex - 2 : nPrevIndex - 1;
 				let oIndexNumValue = null;
 				let oTableArrayArg = null;
@@ -11915,7 +12196,13 @@ function parserFormula( formula, parent, _ws ) {
 					oTableArrayArg = g_cCalcRecursion.getCalculatedArgument('table_array');
 				}
 				if (!oIndexNumValue) {
-					oIndexNumValue = this.getOutStackElem(nIndexNumId);
+					oIndexNumValue = this.outStack[nIndexNumId];
+				}
+				if (!oIndexNumValue) {
+					continue;
+				}
+				if (!oIndexNumValue) {
+					continue;
 				}
 				if (oIndexNumValue.type === cElementType.func || oIndexNumValue.type === cElementType.operator) {
 					g_cCalcRecursion.setRecheckFormula(true);
@@ -11923,12 +12210,18 @@ function parserFormula( formula, parent, _ws ) {
 					g_cCalcRecursion.addRecheckingFormulaData('formulaName', oOutStackElem.name);
 					continue;
 				}
-				if (oIndexNumValue.type === cElementType.error) {
+				if (oIndexNumValue.type === cElementType.error || oIndexNumValue.type === cElementType.empty) {
 					continue;
 				}
 				if (!oTableArrayArg) {
 					const nTableArrayId = nIndexNumId - 1;
-					oTableArrayArg = this.getOutStackElem(nTableArrayId);
+					oTableArrayArg = this.outStack[nTableArrayId];
+				}
+				if (!oTableArrayArg) {
+					continue;
+				}
+				if (!oTableArrayArg) {
+					continue;
 				}
 				if (oTableArrayArg.type === cElementType.func) {
 					g_cCalcRecursion.setRecheckFormula(true);
@@ -11936,13 +12229,22 @@ function parserFormula( formula, parent, _ws ) {
 					g_cCalcRecursion.addRecheckingFormulaData('formulaName', oOutStackElem.name);
 					continue;
 				}
-				if (oTableArrayArg.type === cElementType.error) {
+				if (oTableArrayArg.type === cElementType.error || oTableArrayArg.type === cElementType.empty) {
+					continue;
+				}
+				// a name that is unknown, an array constant or a calculated array, as IF({1,0},A1:A5,B1:B5): not a range
+				if (oIndexNumValue.type === cElementType.array || !oTableArrayArg.getRange || !oTableArrayArg.getRange()) {
 					continue;
 				}
 				oTableArrayArg = oTableArrayArg.clone();
-				const nIndexNumValue = oIndexNumValue.tocNumber().toNumber() - 1;
+				const oNumber = oIndexNumValue.tocNumber();
+				if (oNumber.type === cElementType.error) {
+					continue;
+				}
+				const nIndexNumValue = oNumber.toNumber() - 1;
 				const nIndexTableArray = aRefElements.findIndex(function (oElem) {
-					return oElem.getRange().getBBox0().isEqualAll(oTableArrayArg.getRange().getBBox0());
+					const oElemRange = oElem.getRange && oElem.getRange();
+					return !!oElemRange && oElemRange.getBBox0().isEqualAll(oTableArrayArg.getRange().getBBox0());
 				});
 				const oTableArrayRange = oTableArrayArg.getRange().clone();
 				const oTableArrayBbox = oTableArrayRange.getBBox0();
@@ -11966,7 +12268,6 @@ function parserFormula( formula, parent, _ws ) {
 				aRefElements.push(oOutStackElem);
 			}
 		}
-
 		return aRefElements;
 	};
 	/**
@@ -12943,7 +13244,7 @@ function parserFormula( formula, parent, _ws ) {
 	const g_cCalcRecursion = new CalcRecursion();
 
 	function parseNum(str) {
-		if (str.indexOf("x") > -1 || str == "" || str.match(/^\s+$/))//исключаем запись числа в 16-ричной форме из числа.
+		if (str.indexOf("x") > -1 || str == "" || str.match(/^\s+$/))// we exclude writing a number in hexadecimal form from the number.
 		{
 			return false;
 		}
@@ -12952,6 +13253,21 @@ function parserFormula( formula, parent, _ws ) {
 
 	var matchingOperators = new RegExp("^(=|<>|<=|>=|<|>).*");
 
+	/**
+	 * Criterion of COUNTIF, SUMIFS and similar functions. An empty cell is 0, "=" is an empty cell only,
+	 * "<>" is every other cell (also a formula that returns ""), and "" is an empty cell or an empty text.
+	 */
+	function getCriterion(arg, opt_callback) {
+		const info = matchingValue(criterionToString(arg), opt_callback);
+		info.isCriterion = true;
+		return info;
+	}
+	function criterionToString(arg) {
+		if (cElementType.cell === arg.type || cElementType.cell3D === arg.type) {
+			arg = arg.getValue();
+		}
+		return cElementType.empty === arg.type ? new cString("0") : arg;
+	}
 	function matchingValue(oVal, opt_callback) {
 		var res;
 		if (cElementType.string === oVal.type) {
@@ -12987,19 +13303,19 @@ function parserFormula( formula, parent, _ws ) {
 			switch (op) {
 				case ">":
 					return function (a, b) {
-						return AscCommonExcel.stringCompare(a, b) > 0;
+						return compareText(a, b) > 0;
 					};
 				case "<":
 					return function (a, b) {
-						return AscCommonExcel.stringCompare(a, b) < 0;
+						return compareText(a, b) < 0;
 					};
 				case ">=":
 					return function (a, b) {
-						return AscCommonExcel.stringCompare(a, b) >= 0;
+						return compareText(a, b) >= 0;
 					};
 				case "<=":
 					return function (a, b) {
-						return AscCommonExcel.stringCompare(a, b) <= 0;
+						return compareText(a, b) <= 0;
 					};
 				case "<>":
 					if (isWildcard) {
@@ -13056,6 +13372,18 @@ function parserFormula( formula, parent, _ws ) {
 		var operator = matchingInfo.op;
 		var res = false, rS;
 		if (cElementType.string === y.type) {
+			if (matchingInfo.isCriterion && '' === y.toString()) {
+				switch (operator) {
+					case "<>":
+						return cElementType.empty !== x.type;
+					case "=":
+						return cElementType.empty === x.type;
+					case null:
+						return cElementType.empty === x.type || (cElementType.string === x.type && '' === x.value);
+					default:
+						return false;
+				}
+			}
 			if ('<' === operator || '>' === operator || '<=' === operator || '>=' === operator) {
 				var _funcVal = _func[x.type][y.type](x, y, operator);
 				if (cElementType.error === _funcVal.type) {
@@ -13174,8 +13502,117 @@ function parserFormula( formula, parent, _ws ) {
 		return nDayDiff;
 	}
 
+	// The doctrenderer V8 (server conversions) is built without ICU and has no Intl: fall back to a plain
+	// comparison there instead of failing to load the whole formula engine.
+	const makeTextCollator = function (options) {
+		if (typeof Intl !== "undefined" && Intl.Collator) {
+			return new Intl.Collator("en", options);
+		}
+		const base = options && options.sensitivity === "base";
+		return {compare: function (a, b) {
+			if (base) {
+				a = a.toLowerCase();
+				b = b.toLowerCase();
+			}
+			return a < b ? -1 : (a > b ? 1 : 0);
+		}};
+	};
+	const textCollator = makeTextCollator();
+	const baseLetterCollator = makeTextCollator({sensitivity: "base"});
+	// symbols come before digits and letters, in this order
+	const textSymbols = new Map(Array.from(" \u00a0!\"#$%&()*,./:;?@[\\]^_`{|}~\u2019\u00a3\u20ac+<=>\u00ab\u00bb\u00a7\u00b0").map(function (symbol, index) {
+		return [symbol, index];
+	}));
+	const textIgnoredSymbols = "'\u2013-";
+	const textLigatures = {"\u00e6": "ae", "\u0153": "oe", "\u00df": "ss"};
+	const textSpecialLetters = /['\u2013\u00e6\u0153\u00df-]/;
+	const isIgnoredSymbol = function (code) {
+		return 45 === code || 39 === code || 0x2013 === code;
+	};
+	const isLatinLetter = function (code) {
+		return (code >= 97 && code <= 122) || (code >= 48 && code <= 57);
+	};
+	/**
+	 * Order of two texts in formulas, like Excel: case does not count, hyphens and apostrophes only count when
+	 * the rest of the two texts is equal ("coop" < "co-op" < "copy").
+	 * @param {string} text1
+	 * @param {string} text2
+	 * @returns {number} negative, zero or positive
+	 */
+	function compareText(text1, text2) {
+		if (text1 === text2) {
+			return 0;
+		}
+		text1 = String(text1).toLowerCase();
+		text2 = String(text2).toLowerCase();
+		if (text1 === text2) {
+			return 0;
+		}
+
+		// the most frequent case: the first different characters are digits or unaccented letters
+		let index1 = 0, index2 = 0;
+		while (true) {
+			let code1 = text1.charCodeAt(index1), code2 = text2.charCodeAt(index2);
+			while (isIgnoredSymbol(code1)) {
+				code1 = text1.charCodeAt(++index1);
+			}
+			while (isIgnoredSymbol(code2)) {
+				code2 = text2.charCodeAt(++index2);
+			}
+			if (code1 === code2) {
+				index1++;
+				index2++;
+			} else if (isLatinLetter(code1) && isLatinLetter(code2)) {
+				return code1 - code2;
+			} else {
+				// also at the end of a text: NaN is different from all codes
+				break;
+			}
+		}
+
+		let short1 = text1, short2 = text2;
+		if (textSpecialLetters.test(text1) || textSpecialLetters.test(text2)) {
+			const replaceLigature = function (letter) {
+				return textLigatures[letter];
+			};
+			text1 = text1.replace(/[\u00e6\u0153\u00df]/g, replaceLigature);
+			text2 = text2.replace(/[\u00e6\u0153\u00df]/g, replaceLigature);
+			if (text1 === text2) {
+				return 0;
+			}
+			short1 = text1.replace(/['\u2013-]/g, "");
+			short2 = text2.replace(/['\u2013-]/g, "");
+		}
+		for (let i = 0; i < short1.length && i < short2.length; i++) {
+			if (short1[i] === short2[i]) {
+				continue;
+			}
+			const symbol1 = textSymbols.get(short1[i]), symbol2 = textSymbols.get(short2[i]);
+			if (undefined !== symbol1 || undefined !== symbol2) {
+				return undefined === symbol1 ? 1 : (undefined === symbol2 ? -1 : symbol1 - symbol2);
+			}
+			const res = baseLetterCollator.compare(short1[i], short2[i]);
+			if (res) {
+				return textCollator.compare(short1.substring(i), short2.substring(i)) || res;
+			}
+		}
+		if (short1.length !== short2.length) {
+			return short1.length - short2.length;
+		}
+		// only accents are different
+		const res = textCollator.compare(short1, short2);
+		if (res) {
+			return res;
+		}
+		for (let i = 0; i < text1.length && i < text2.length; i++) {
+			if (text1[i] !== text2[i]) {
+				return textIgnoredSymbols.indexOf(text1[i]) - textIgnoredSymbols.indexOf(text2[i]);
+			}
+		}
+		return text1.length - text2.length;
+	}
 	function searchRegExp2(s, mask) {
-		//todo протестировать
+		// todo test
 		var bRes = true;
 		s = s.toString().toLowerCase();
 		mask = mask.toString().toLowerCase();
@@ -13775,6 +14212,7 @@ function parserFormula( formula, parent, _ws ) {
 	window['AscCommonExcel'].cArray = cArray;
 	window['AscCommonExcel'].cUndefined = cUndefined;
 	window['AscCommonExcel'].cBaseFunction = cBaseFunction;
+	window['AscCommonExcel'].cLambdaCall = cLambdaCall;
 	window['AscCommonExcel'].cUnknownFunction = cUnknownFunction;
 	window['AscCommonExcel'].cStrucTable = cStrucTable;
 	window['AscCommonExcel'].cBaseOperator = cBaseOperator;
@@ -13805,8 +14243,11 @@ function parserFormula( formula, parent, _ws ) {
 	window['AscCommonExcel'].matching = matching;
 	window['AscCommonExcel'].getMatchingFunction = getMatchingFunction;
 	window['AscCommonExcel'].matchingValue = matchingValue;
+	window['AscCommonExcel'].getCriterion = getCriterion;
+	window['AscCommonExcel'].criterionToString = criterionToString;
 	window['AscCommonExcel'].GetDiffDate360 = GetDiffDate360;
 	window['AscCommonExcel'].searchRegExp2 = searchRegExp2;
+	window['AscCommonExcel'].compareText = compareText;
 	window['AscCommonExcel'].rtl_math_erf = rtl_math_erf;
 	window['AscCommonExcel'].rtl_math_erfc = rtl_math_erfc;
 	window['AscCommonExcel'].getArrayMax = getArrayMax;

@@ -13,7 +13,6 @@
 			"common/apiCommon.js",
 			"common/SerializeCommonWordExcel.js",
 			"vendor/string.js",
-			"vendor/array.js",
 			"common/editorscommon.js",
 			"common/EoSvgHairline.js",
 			"common/externalChartCollector.js",
@@ -221,6 +220,7 @@
 
 			"slide/Editor/SlideShowAnnotations.js",
 			"slide/Drawing/Transitions.js",
+			"slide/Drawing/TransitionsGL.js",
 			"slide/Drawing/MorphTransition.js",
 			"word/Drawing/cachemanager.js",
 			"slide/Drawing/DrawingDocument.js",

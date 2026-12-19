@@ -80,6 +80,108 @@ function (window, undefined) {
 
 	const MAX_SIGNED_INTEGER = 2147483647;	// 32 bit
 
+	/**
+	 * Elements of an argument in reading order. Cells that do not exist are holes: the length is the full size of the range.
+	 * An omitted argument or one single empty cell gives #VALUE!, like Excel.
+	 * @param {cBaseType} arg
+	 * @returns {Array|cError}
+	 */
+	function flattenArgumentValues(arg) {
+		arg = resolveName(arg);
+
+		let values = [];
+		if (cElementType.cellsRange === arg.type || cElementType.cellsRange3D === arg.type) {
+			let bbox = arg.getBBox0();
+			let matrix = cElementType.cellsRange3D === arg.type ? arg.getMatrix()[0] : arg.getMatrix();
+			let columnsCount = bbox.c2 - bbox.c1 + 1;
+			matrix.forEach(function (row, rowIndex) {
+				row.forEach(function (value, columnIndex) {
+					values[rowIndex * columnsCount + columnIndex] = value;
+				});
+			});
+			values.length = (bbox.r2 - bbox.r1 + 1) * columnsCount;
+		} else if (cElementType.array === arg.type) {
+			arg.foreach(function (value) {
+				values.push(value);
+			});
+			return values;
+		} else {
+			values.push(cElementType.cell === arg.type || cElementType.cell3D === arg.type ? arg.getValue() : arg);
+		}
+
+		if (1 === values.length && (!values[0] || cElementType.empty === values[0].type)) {
+			return new cError(cErrorType.wrong_value_type);
+		}
+		return values;
+	}
+
+	function getFirstError(values) {
+		return values.find(function (value) {
+			return value && cElementType.error === value.type;
+		});
+	}
+
+	/**
+	 * Both arguments as lists, or the error Excel gives for them
+	 */
+	function flattenTwoArguments(arg0, arg1) {
+		let values0 = flattenArgumentValues(arg0);
+		let values1 = flattenArgumentValues(arg1);
+		if (values0 instanceof cError) {
+			return values0;
+		}
+		if (values1 instanceof cError) {
+			return values1;
+		}
+		return getFirstError(values0) || getFirstError(values1) || [values0, values1];
+	}
+
+	/**
+	 * Numbers of the positions where both arguments hold a number
+	 */
+	function collectPairedNumbers(arg0, arg1) {
+		let lists = flattenTwoArguments(arg0, arg1);
+		if (lists instanceof cError) {
+			return lists;
+		}
+		if (lists[0].length !== lists[1].length) {
+			return new cError(cErrorType.not_available);
+		}
+
+		let x = [], y = [];
+		lists[0].forEach(function (value, index) {
+			let other = lists[1][index];
+			if (cElementType.number === value.type && other && cElementType.number === other.type) {
+				x.push(value.getValue());
+				y.push(other.getValue());
+			}
+		});
+
+		return x.length ? {x: x, y: y} : new cError(cErrorType.division_by_zero);
+	}
+
+	/**
+	 * Numbers of each argument on its own
+	 */
+	function collectIndependentNumbers(arg0, arg1) {
+		let lists = flattenTwoArguments(arg0, arg1);
+		if (lists instanceof cError) {
+			return lists;
+		}
+
+		let numbers = lists.map(function (values) {
+			return values.filter(function (value) {
+				return cElementType.number === value.type;
+			}).map(function (value) {
+				return value.getValue();
+			});
+		});
+		if (numbers[0].length < 2 || numbers[1].length < 2) {
+			return new cError(cErrorType.division_by_zero);
+		}
+		return {x: numbers[0], y: numbers[1]};
+	}
+
 	function hypgeomDistExcel(k, n, M, N, cumulative) {
 		function logC(a, b) {
 			if (b < 0 || b > a) return -Infinity;
@@ -461,6 +563,165 @@ function (window, undefined) {
 		}
 	}
 
+	function resolveName(arg) {
+		return cElementType.name === arg.type || cElementType.name3D === arg.type || cElementType.table === arg.type ? arg.toRef() : arg;
+	}
+
+	/**
+	 * Numbers of all arguments in order, or the first error, with the rules measured in desktop Excel.
+	 * Scalars are converted (text that is not a number is #VALUE!, an omitted argument is 0); in ranges and arrays
+	 * only numbers count, and an error in any cell is returned.
+	 * @param {cBaseFunction} context - the function, with the exclusion flags set by SUBTOTAL and AGGREGATE
+	 * @param {Array} args
+	 * @param {Object=} options
+	 * @returns {{error: ?cError, values: Array.<number>}}
+	 */
+	function getStatisticalValues(context, args, options) {
+		options = options || {};
+		var result = {error: null, values: []};
+		var countValues = options.countValues;
+
+		function addScalar(value) {
+			if (cElementType.error === value.type) {
+				result.error = value;
+			} else if (cElementType.empty === value.type) {
+				result.values.push(0);
+			} else if (cElementType.number === value.type) {
+				result.values.push(value.getValue());
+			} else if (cElementType.bool === value.type) {
+				result.values.push(value.value ? 1 : 0);
+			} else if (cElementType.string === value.type) {
+				var number = value.tocNumber();
+				if (cElementType.number === number.type) {
+					result.values.push(number.getValue());
+				} else {
+					result.error = new cError(cErrorType.wrong_value_type);
+				}
+			} else {
+				result.error = new cError(cErrorType.wrong_value_type);
+			}
+		}
+
+		function addCell(value, directCell) {
+			if (cElementType.error === value.type) {
+				result.error = value;
+			} else if (options.rejectEmptyCell && directCell && cElementType.empty === value.type) {
+				result.error = new cError(cErrorType.wrong_value_type);
+			} else if (cElementType.number === value.type) {
+				result.values.push(value.getValue());
+			} else if (options.countText && cElementType.string === value.type) {
+				result.values.push(0);
+			} else if (options.countText && cElementType.bool === value.type) {
+				result.values.push(value.value ? 1 : 0);
+			}
+		}
+
+		for (var i = 0; i < args.length && !result.error; i++) {
+			var arg = resolveName(args[i]);
+			if (cElementType.cell === arg.type || cElementType.cell3D === arg.type) {
+				if (!context.checkExclude || !arg.isHidden(context.excludeHiddenRows)) {
+					addCell(arg.getValue(), true);
+				}
+			} else if (cElementType.cellsRange === arg.type || cElementType.cellsRange3D === arg.type) {
+				var areaValues = arg.getValue(context.checkExclude, context.excludeHiddenRows,
+					context.excludeErrorsVal, context.excludeNestedStAg);
+				for (var j = 0; j < areaValues.length && !result.error; j++) {
+					addCell(areaValues[j], false);
+				}
+			} else if (cElementType.array === arg.type) {
+				arg.foreach(function (elem) {
+					if (!result.error) {
+						if (cElementType.error === elem.type) {
+							if (!context.excludeErrorsVal) {
+								result.error = elem;
+							}
+						} else if (cElementType.number === elem.type) {
+							result.values.push(elem.getValue());
+						} else if (options.countArrayText && cElementType.string === elem.type) {
+							result.values.push(0);
+						}
+					}
+				});
+			} else if (options.ignoreScalars) {
+				if (cElementType.error === arg.type) {
+					result.error = arg;
+				} else if (options.rejectScalars && cElementType.string === arg.type) {
+					result.error = new cError(cErrorType.wrong_value_type);
+				} else if (options.rejectEmpty && cElementType.empty === arg.type) {
+					result.error = new cError(cErrorType.wrong_value_type);
+				} else if (cElementType.number === arg.type) {
+					result.values.push(arg.getValue());
+				}
+			} else {
+				addScalar(arg);
+			}
+		}
+
+		if (countValues) {
+			result.count = result.values.length;
+		}
+		return result;
+	}
+
+	function getStatisticalError(values, errorType) {
+		if (!values.length) {
+			return new cError(errorType);
+		}
+		return null;
+	}
+
+	function getSum(values) {
+		var sum = 0;
+		for (var i = 0; i < values.length; i++) {
+			sum += values[i];
+		}
+		return sum;
+	}
+
+	function getSampleVariance(values) {
+		if (values.length <= 1) {
+			return new cError(cErrorType.division_by_zero);
+		}
+		var mean = getSum(values) / values.length;
+		var sumSquares = 0;
+		for (var i = 0; i < values.length; i++) {
+			sumSquares += (values[i] - mean) * (values[i] - mean);
+		}
+		return new cNumber(sumSquares / (values.length - 1));
+	}
+
+	function getPopulationVariance(values) {
+		if (!values.length) {
+			return new cError(cErrorType.division_by_zero);
+		}
+		var mean = getSum(values) / values.length;
+		var sumSquares = 0;
+		for (var i = 0; i < values.length; i++) {
+			sumSquares += (values[i] - mean) * (values[i] - mean);
+		}
+		return new cNumber(sumSquares / values.length);
+	}
+
+	function getStatisticalScalar(context, value) {
+		value = resolveName(value);
+		if (cElementType.cellsRange === value.type || cElementType.cellsRange3D === value.type) {
+			return {error: new cError(cErrorType.wrong_value_type), values: []};
+		}
+		if (cElementType.array === value.type) {
+			value = value.getElementRowCol(0, 0);
+		}
+		if (cElementType.cell === value.type || cElementType.cell3D === value.type) {
+			if (context.checkExclude && value.isHidden(context.excludeHiddenRows)) {
+				return {error: new cError(cErrorType.wrong_value_type), values: []};
+			}
+			value = value.getValue();
+			if (cElementType.empty === value.type) {
+				return {error: null, values: [0]};
+			}
+		}
+		return getStatisticalValues(context, [value]);
+	}
+
 	function getGamma(fZ) {
 		var fLogPi = Math.log(Math.PI);
 		var fLogDblMax = Math.log(2.22507e+308);
@@ -746,7 +1007,7 @@ function (window, undefined) {
 		return null !== res && !isNaN(res) ? new cNumber(res) : new cError(cErrorType.wrong_value_type);
 	}
 
-	function tTest(pMat1, pMat2, fTails, fTyp) {
+	function tTest(pMat1, pMat2, fTails, fTyp, pPairs) {
 		var fT, fF;
 		var nC1 = pMat1.length;
 		var nC2 = pMat2.length;
@@ -755,28 +1016,20 @@ function (window, undefined) {
 
 		var calcTest = null;
 		if (fTyp === 1.0) {
-			if (nC1 !== nC2 || nR1 !== nR2) {
-				return new cError(cErrorType.not_available);
-			}
+			var x = pPairs.x, y = pPairs.y;
 
 			var fCount = 0.0;
 			var fSum1 = 0.0;
 			var fSum2 = 0.0;
 			var fSumSqrD = 0.0;
 			var fVal1, fVal2;
-			for (var i = 0; i < nC1; i++) {
-				for (var j = 0; j < nR1; j++) {
-					if (cElementType.number !== pMat1[i][j].type || cElementType.number !== pMat2[i][j].type) {
-						continue;
-					}
-
-					fVal1 = pMat1[i][j].getValue();
-					fVal2 = pMat2[i][j].getValue();
-					fSum1 += fVal1;
-					fSum2 += fVal2;
-					fSumSqrD += (fVal1 - fVal2) * (fVal1 - fVal2);
-					fCount++;
-				}
+			for (var i = 0; i < x.length; i++) {
+				fVal1 = x[i];
+				fVal2 = y[i];
+				fSum1 += fVal1;
+				fSum2 += fVal2;
+				fSumSqrD += (fVal1 - fVal2) * (fVal1 - fVal2);
+				fCount++;
 			}
 
 			if (fCount < 1.0) {
@@ -823,19 +1076,16 @@ function (window, undefined) {
 
 			for (let i = 0; i < matrix.length; i++) {
 				for (let j = 0; j < matrix[i].length; j++) {
-					if (cElementType.number !== matrix[i][j].type) {
-						continue;
-					}
 					mnCount++;
 					if (!bFirst) {
 						bFirst = true;
-						mfFirst = matrix[i][j].getValue();
-						mfFirstSqr = matrix[i][j].getValue() * matrix[i][j].getValue();
+						mfFirst = matrix[i][j];
+						mfFirstSqr = matrix[i][j] * matrix[i][j];
 						continue;
 					}
 
-					mfRest += matrix[i][j].getValue();
-					mfRestSqr += matrix[i][j].getValue() * matrix[i][j].getValue();
+					mfRest += matrix[i][j];
+					mfRestSqr += matrix[i][j] * matrix[i][j];
 				}
 			}
 			return {mfFirst: mfFirst, mfRest: mfRest, mfRestSqr: mfRestSqr, mnCount: mnCount, mfFirstSqr: mfFirstSqr};
@@ -888,23 +1138,19 @@ function (window, undefined) {
 
 		for (var i = 0; i < nC1; i++) {
 			for (var j = 0; j < nR1; j++) {
-				if (cElementType.string !== pMat1[i][j].type) {
-					fVal = pMat1[i][j].getValue();
-					fSum1 += fVal;
-					fSumSqr1 += fVal * fVal;
-					fCount1++;
-				}
+				fVal = pMat1[i][j];
+				fSum1 += fVal;
+				fSumSqr1 += fVal * fVal;
+				fCount1++;
 			}
 		}
 
 		for (var i = 0; i < nC2; i++) {
 			for (var j = 0; j < nR2; j++) {
-				if (cElementType.string !== pMat2[i][j].type) {
-					fVal = pMat2[i][j].getValue();
-					fSum2 += fVal;
-					fSumSqr2 += fVal * fVal;
-					fCount2++;
-				}
+				fVal = pMat2[i][j];
+				fSum2 += fVal;
+				fSumSqr2 += fVal * fVal;
+				fCount2++;
 			}
 		}
 
@@ -1343,23 +1589,11 @@ function (window, undefined) {
 			return new cError(cErrorType.division_by_zero);
 		}
 
-		for (i = 0; i < x.length; i++) {
-
-			if (x[i] instanceof cNumber) {
-				_x += x[i].getValue();
-				xLength++;
-			}
-
-		}
-
-		_x /= xLength;
+		xLength = x.length;
+		_x = getSum(x) / xLength;
 
 		for (i = 0; i < x.length; i++) {
-
-			if (x[i] instanceof cNumber) {
-				sumSQRDeltaX += Math.pow(x[i].getValue() - _x, 2);
-			}
-
+			sumSQRDeltaX += Math.pow(x[i] - _x, 2);
 		}
 
 		let standDev;
@@ -1375,9 +1609,7 @@ function (window, undefined) {
 
 		for (i = 0; i < x.length; i++) {
 
-			if (x[i] instanceof cNumber) {
-				sumSQRDeltaXDivstandDev += Math.pow((x[i].getValue() - _x) / standDev, 3);
-			}
+			sumSQRDeltaXDivstandDev += Math.pow((x[i] - _x) / standDev, 3);
 
 			if (!Number.isFinite(sumSQRDeltaXDivstandDev)) {
 				return new cError(cErrorType.division_by_zero);
@@ -3919,52 +4151,21 @@ function (window, undefined) {
 	cAVEDEV.prototype.argumentsMin = 1;
 	cAVEDEV.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cAVEDEV.prototype.argumentsType = [[argType.number]];
+	cAVEDEV.prototype.enabledToSingle = {"*": true};
 	cAVEDEV.prototype.Calculate = function (arg) {
-		var count = 0, sum = new cNumber(0), arrX = [], i;
-		for (i = 0; i < arg.length; i++) {
-			var _arg = arg[i];
-			if (_arg instanceof cRef || _arg instanceof cRef3D) {
-				var _argV = _arg.getValue();
-				if (_argV instanceof cNumber) {
-					arrX.push(_argV);
-					count++;
-				}
-			} else if (_arg instanceof cArea || _arg instanceof cArea3D) {
-				var _argAreaValue = _arg.getValue();
-				for (var j = 0; j < _argAreaValue.length; j++) {
-					var __arg = _argAreaValue[j];
-					if (__arg instanceof cNumber) {
-						arrX.push(__arg);
-						count++;
-					}
-				}
-			} else if (_arg instanceof cArray) {
-				_arg.foreach(function (elem) {
-					var e = elem.tocNumber();
-					if (e instanceof cNumber) {
-						arrX.push(e);
-						count++;
-					}
-				})
-			} else {
-				if (_arg instanceof cError) {
-					continue;
-				}
-				arrX.push(_arg);
-				count++;
-			}
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		for (i = 0; i < arrX.length; i++) {
-			sum = _func[sum.type][arrX[i].type](sum, arrX[i], "+");
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
 		}
-		sum = new cNumber(sum.getValue() / count);
-		var a = 0;
-		for (i = 0; i < arrX.length; i++) {
-			a += Math.abs(_func[sum.type][arrX[i].type](sum, arrX[i], "-").getValue());
+		var mean = getSum(values.values) / values.values.length;
+		var sum = 0;
+		for (var i = 0; i < values.values.length; i++) {
+			sum += Math.abs(values.values[i] - mean);
 		}
-
-		return new cNumber(a / count);
+		return new cNumber(sum / values.values.length);
 	};
 
 	/**
@@ -3982,60 +4183,16 @@ function (window, undefined) {
 	cAVERAGE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cAVERAGE.prototype.inheritFormat = true;
 	cAVERAGE.prototype.argumentsType = [[argType.number]];
+	cAVERAGE.prototype.enabledToSingle = {"*": true};
 	cAVERAGE.prototype.Calculate = function (arg) {
-		var count = 0, sum = new cNumber(0);
-		for (var i = 0; i < arg.length; i++) {
-			var _arg = arg[i];
-			if (cElementType.cell === _arg.type || cElementType.cell3D === _arg.type) {
-				if (!this.checkExclude || !_arg.isHidden(this.excludeHiddenRows)) {
-					var _argV = _arg.getValue();
-					if (cElementType.string === _argV.type || cElementType.empty === _argV.type ||
-						cElementType.bool === _argV.type) {
-						continue;
-					} else if (cElementType.number === _argV.type) {
-						sum = _func[sum.type][_argV.type](sum, _argV, "+");
-						count++;
-					} else if (cElementType.error === _argV.type) {
-						return _argV;
-					}
-				}
-			} else if (cElementType.cellsRange === _arg.type || cElementType.cellsRange3D === _arg.type) {
-				var _argAreaValue = _arg.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal,
-					this.excludeNestedStAg);
-				for (var j = 0; j < _argAreaValue.length; j++) {
-					var __arg = _argAreaValue[j];
-					if (cElementType.string === __arg.type || cElementType.empty === __arg.type ||
-						cElementType.bool === __arg.type) {
-						continue;
-					} else if (cElementType.number === __arg.type) {
-						sum = _func[sum.type][__arg.type](sum, __arg, "+");
-						count++;
-					} else if (cElementType.error === __arg.type) {
-						return __arg;
-					}
-				}
-			} else if (cElementType.array === _arg.type) {
-				_arg.foreach(function (elem) {
-					if (cElementType.string === elem.type || cElementType.empty === elem.type ||
-						cElementType.bool === elem.type) {
-						return false;
-					}
-					var e = elem.tocNumber();
-					if (cElementType.number === e.type) {
-						sum = _func[sum.type][e.type](sum, e, "+");
-						count++;
-					}
-				})
-			} else {
-				_arg = _arg.tocNumber();
-				if (cElementType.error === _arg.type) {
-					return _arg;
-				}
-				sum = _func[sum.type][_arg.type](sum, _arg, "+");
-				count++;
-			}
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-		return new cNumber(sum.getValue() / count);
+		if (!values.values.length) {
+			return new cError(cErrorType.division_by_zero);
+		}
+		return new cNumber(getSum(values.values) / values.values.length);
 	};
 
 	/**
@@ -4052,56 +4209,16 @@ function (window, undefined) {
 	cAVERAGEA.prototype.argumentsMin = 1;
 	cAVERAGEA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cAVERAGEA.prototype.argumentsType = [[argType.number]];
+	cAVERAGEA.prototype.enabledToSingle = {"*": true};
 	cAVERAGEA.prototype.Calculate = function (arg) {
-		var count = 0, sum = new cNumber(0);
-		for (var i = 0; i < arg.length; i++) {
-			var _arg = arg[i];
-			if (cElementType.cell === _arg.type || cElementType.cell3D === _arg.type) {
-				var _argV = _arg.getValue();
-				if (cElementType.number === _argV.type || cElementType.bool === _argV.type) {
-					sum = _func[sum.type][_argV.type](sum, _argV, "+");
-					count++;
-				} else if (cElementType.string === _argV.type) {
-					count++;
-				} else if (cElementType.error === _argV.type) {
-					return _argV;
-				}
-			} else if (cElementType.cellsRange === _arg.type || cElementType.cellsRange3D === _arg.type) {
-				var _argAreaValue = _arg.getValue();
-				for (var j = 0; j < _argAreaValue.length; j++) {
-					var __arg = _argAreaValue[j];
-					if (cElementType.number === __arg.type || cElementType.bool === __arg.type) {
-						sum = _func[sum.type][__arg.type](sum, __arg, "+");
-						count++;
-					} else if (cElementType.string === __arg.type) {
-						count++;
-					} else if (cElementType.error === __arg.type) {
-						return __arg;
-					}
-				}
-			} else if (cElementType.array === _arg.type) {
-				_arg.foreach(function (elem) {
-
-					if (cElementType.string === elem.type || cElementType.empty === elem.type) {
-						return false;
-					}
-
-					var e = elem.tocNumber();
-					if (cElementType.number === e.type) {
-						sum = _func[sum.type][e.type](sum, e, "+");
-						count++;
-					}
-				})
-			} else {
-				_arg = _arg.tocNumber();
-				if (cElementType.error === _arg.type) {
-					return _arg;
-				}
-				sum = _func[sum.type][_arg.type](sum, _arg, "+");
-				count++;
-			}
+		var values = getStatisticalValues(this, arg, {countText: true, countArrayText: true});
+		if (values.error) {
+			return values.error;
 		}
-		return new cNumber(sum.getValue() / count);
+		if (!values.values.length) {
+			return new cError(cErrorType.division_by_zero);
+		}
+		return new cNumber(getSum(values.values) / values.values.length);
 	};
 
 	/**
@@ -4120,6 +4237,7 @@ function (window, undefined) {
 	cAVERAGEIF.prototype.arrayIndexes = {0: 1, 2: 1};
 	cAVERAGEIF.prototype.exactTypes = {0: 1, 2: 1};
 	cAVERAGEIF.prototype.argumentsType = [argType.reference, argType.any, argType.reference];
+	cAVERAGEIF.prototype.enabledToSingle = {"0": true, "2": true};
 	cAVERAGEIF.prototype.Calculate = function (arg) {
 		let arg0 = arg[0], arg1 = arg[1], arg2 = arg[2] ? arg[2] : arg[0], _sum = 0, _count = 0, matchingInfo, ws;
 		if ((cElementType.cell !== arg0.type && cElementType.cell3D !== arg0.type && cElementType.cellsRange !==
@@ -4135,7 +4253,15 @@ function (window, undefined) {
 			arg1 = arg1.getElementRowCol(0, 0);
 		}
 
-		arg1 = arg1.tocString();
+		if (cElementType.cell === arg1.type || cElementType.cell3D === arg1.type) {
+			arg1 = arg1.getValue();
+		}
+		// an error as criterion matches nothing
+		if (cElementType.error === arg1.type) {
+			return new cError(cErrorType.division_by_zero);
+		}
+
+		arg1 = AscCommonExcel.criterionToString(arg1).tocString();
 
 		if (cElementType.string !== arg1.type) {
 			return new cError(cErrorType.wrong_value_type);
@@ -4144,7 +4270,7 @@ function (window, undefined) {
 		let r = arg0.getRange(), r2 = arg2.getRange();
 
 		ws = arg0.getWS();
-		matchingInfo = AscCommonExcel.matchingValue(arg1);
+		matchingInfo = AscCommonExcel.getCriterion(arg1);
 		if (cElementType.cellsRange === arg0.type || cElementType.cellsRange3D === arg0.type) {
 			arg0.foreach2(function (v, cell, row, col) {
 				if (matching(v, matchingInfo)) {
@@ -4228,6 +4354,7 @@ function (window, undefined) {
 	};
 	cAVERAGEIFS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.area_to_ref;
 	cAVERAGEIFS.prototype.argumentsType = [argType.reference, [argType.reference, argType.any]];
+	cAVERAGEIFS.prototype.enabledToSingle = {"arg0orOdd": true};
 	cAVERAGEIFS.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (cElementType.cell !== arg0.type && cElementType.cell3D !== arg0.type &&
@@ -4252,11 +4379,11 @@ function (window, undefined) {
 				arg2 = arg2.getElementRowCol(0, 0);
 			}
 
-			arg2 = arg2.tocString();
+			arg2 = AscCommonExcel.criterionToString(arg2).tocString();
 			if (cElementType.string !== arg2.type) {
 				return new cError(cErrorType.wrong_value_type);
 			}
-			matchingInfo = AscCommonExcel.matchingValue(arg2);
+			matchingInfo = AscCommonExcel.getCriterion(arg2);
 
 			var arg1Matrix = arg1.getMatrix();
 			if (arg0Matrix.length !== arg1Matrix.length) {
@@ -4888,6 +5015,7 @@ function (window, undefined) {
 	cCHITEST.prototype.argumentsMax = 2;
 	cCHITEST.prototype.arrayIndexes = {0: 1, 1: 1};
 	cCHITEST.prototype.argumentsType = [argType.array, argType.array];
+	cCHITEST.prototype.enabledToSingle = {"0": true, "1": true};
 	cCHITEST.prototype.Calculate = function (arg) {
 
 		var arg2 = [arg[0], arg[1]];
@@ -4939,6 +5067,7 @@ function (window, undefined) {
 	cCHISQ_TEST.prototype.constructor = cCHISQ_TEST;
 	cCHISQ_TEST.prototype.name = 'CHISQ.TEST';
 	cCHISQ_TEST.prototype.isXLFN = true;
+	cCHISQ_TEST.prototype.enabledToSingle = {"0": true, "1": true};
 	cCHISQ_TEST.prototype.argumentsType = [argType.array, argType.array];
 
 	/**
@@ -5064,39 +5193,25 @@ function (window, undefined) {
 	cCORREL.prototype.argumentsMax = 2;
 	cCORREL.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cCORREL.prototype.argumentsType = [argType.array, argType.array];
+	cCORREL.prototype.enabledToSingle = {"0": true, "1": true};
 	cCORREL.prototype.Calculate = function (arg) {
 
-		function correl(x, y) {
+			function correl(x, y) {
 
-			var s1 = 0, s2 = 0, s3 = 0, _x = 0, _y = 0, xLength = 0, i;
-			if (x.length != y.length) {
-				return new cError(cErrorType.not_available);
-			}
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				var s1 = 0, s2 = 0, s3 = 0, _x = 0, _y = 0, i;
+				for (i = 0; i < x.length; i++) {
+					_x += x[i];
+					_y += y[i];
 				}
 
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
+				_x /= x.length;
+				_y /= y.length;
 
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				for (i = 0; i < x.length; i++) {
+					s1 += (x[i] - _x) * (y[i] - _y);
+					s2 += (x[i] - _x) * (x[i] - _x);
+					s3 += (y[i] - _y) * (y[i] - _y);
 				}
-
-				s1 += (x[i].getValue() - _x) * (y[i].getValue() - _y);
-				s2 += (x[i].getValue() - _x) * (x[i].getValue() - _x);
-				s3 += (y[i].getValue() - _y) * (y[i].getValue() - _y);
-
-			}
 
 			if (s2 == 0 || s3 == 0) {
 				return new cError(cErrorType.division_by_zero);
@@ -5105,29 +5220,12 @@ function (window, undefined) {
 			}
 		}
 
-		var arg0 = arg[0], arg1 = arg[1], arr0 = [], arr1 = [];
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
+			}
 
-		if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
-			arr0 = arg0.getValue();
-		} else if (arg0 instanceof cArray) {
-			arg0.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg1 instanceof cArea || arg1 instanceof cArea3D) {
-			arr1 = arg1.getValue();
-		} else if (arg1 instanceof cArray) {
-			arg1.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return correl(arr0, arr1);
+			return correl(pairs.x, pairs.y);
 
 	};
 
@@ -5146,6 +5244,7 @@ function (window, undefined) {
 	cCOUNT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUNT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cCOUNT.prototype.argumentsType = [[argType.number]];
+	cCOUNT.prototype.enabledToSingle = {"*": true};
 	cCOUNT.prototype.Calculate = function (arg) {
 		var count = 0;
 		for (var i = 0; i < arg.length; i++) {
@@ -5198,14 +5297,14 @@ function (window, undefined) {
 	cCOUNTA.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUNTA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cCOUNTA.prototype.argumentsType = [[argType.number]];
+	cCOUNTA.prototype.enabledToSingle = {"*": true};
 	cCOUNTA.prototype.Calculate = function (arg) {
 		var element, count = 0;
 		for (var i = 0; i < arg.length; i++) {
 			element = arg[i];
 			if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
 				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					var _argV = element.getValue();
-					if (cElementType.empty !== _argV.type) {
+					if (cElementType.empty !== element.getValue().type) {
 						count++;
 					}
 				}
@@ -5223,7 +5322,7 @@ function (window, undefined) {
 						count++;
 					}
 				})
-			} else if (cElementType.empty !== element.type) {
+			} else {
 				count++;
 			}
 		}
@@ -5246,6 +5345,7 @@ function (window, undefined) {
 	cCOUNTBLANK.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUNTBLANK.prototype.arrayIndexes = {0: 1};
 	cCOUNTBLANK.prototype.argumentsType = [argType.reference];
+	cCOUNTBLANK.prototype.enabledToSingle = {"0": true};
 	cCOUNTBLANK.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
@@ -5273,6 +5373,7 @@ function (window, undefined) {
 	cCOUNTIF.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUNTIF.prototype.arrayIndexes = {0: 1};
 	cCOUNTIF.prototype.argumentsType = [argType.reference, argType.any];
+	cCOUNTIF.prototype.enabledToSingle = {"0": true};
 	cCOUNTIF.prototype.Calculate = function (arg) {
 		return g_oCountIfCache.calculate(arg, arguments[1]);
 	};
@@ -5297,6 +5398,7 @@ function (window, undefined) {
 	};
 	cCOUNTIFS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.area_to_ref;
 	cCOUNTIFS.prototype.argumentsType = [[argType.reference, argType.any]];
+	cCOUNTIFS.prototype.enabledToSingle = {"even": true};
 	cCOUNTIFS.prototype.Calculate = function (arg) {
 		let i, j, arg0, arg1, matchingInfo, arg0Matrix, arg1Matrix, _count = 0, argBaseDimension, argNextDimension;
 		let resArrayLength = 0;
@@ -5324,9 +5426,9 @@ function (window, undefined) {
 			}
 
 			argNextDimension = arg0.getDimensions();
-			matchingInfo = AscCommonExcel.matchingValue(arg1);
+			matchingInfo = AscCommonExcel.getCriterion(arg1);
 
-			if (arg1.value === "") {
+			if (matching(new cEmpty(), matchingInfo)) {
 				arg1Matrix = arg0.getMatrix();
 			} else {
 				arg1Matrix = arg0.getMatrixNoEmpty ? arg0.getMatrixNoEmpty() : arg0.getMatrix();
@@ -5387,64 +5489,32 @@ function (window, undefined) {
 	cCOVAR.prototype.argumentsMax = 2;
 	cCOVAR.prototype.arrayIndexes = {0: 1, 1: 1};
 	cCOVAR.prototype.argumentsType = [argType.array, argType.array];
+	cCOVAR.prototype.enabledToSingle = {"0": true, "1": true};
 	cCOVAR.prototype.Calculate = function (arg) {
 
-		function covar(x, y) {
+			function covar(x, y) {
 
-			var s1 = 0, _x = 0, _y = 0, xLength = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				var s1 = 0, _x = 0, _y = 0, i;
+				for (i = 0; i < x.length; i++) {
+					_x += x[i];
+					_y += y[i];
 				}
 
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
+				_x /= x.length;
+				_y /= y.length;
 
-			if (xLength == 0) {
-				return new cError(cErrorType.division_by_zero);
-			}
-
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				for (i = 0; i < x.length; i++) {
+					s1 += (x[i] - _x) * (y[i] - _y);
 				}
-
-				s1 += (x[i].getValue() - _x) * (y[i].getValue() - _y);
-
+				return new cNumber(s1 / x.length);
 			}
-			return new cNumber(s1 / xLength);
-		}
 
-		var arg0 = arg[0], arg1 = arg[1], arr0 = [], arr1 = [];
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
+			}
 
-		if (arg0 instanceof cArea) {
-			arr0 = arg0.getValue();
-		} else if (arg0 instanceof cArray) {
-			arg0.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg1 instanceof cArea) {
-			arr1 = arg1.getValue();
-		} else if (arg1 instanceof cArray) {
-			arg1.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return covar(arr0, arr1);
+			return covar(pairs.x, pairs.y);
 
 	};
 
@@ -5463,84 +5533,25 @@ function (window, undefined) {
 	cCOVARIANCE_P.prototype.isXLFN = true;
 	cCOVARIANCE_P.prototype.arrayIndexes = {0: 1, 1: 1};
 	cCOVARIANCE_P.prototype.argumentsType = [argType.array, argType.array];
+	cCOVARIANCE_P.prototype.enabledToSingle = {"0": true, "1": true};
 	cCOVARIANCE_P.prototype.Calculate = function (arg) {
 
-		var arg2 = [arg[0], arg[1]];
-		//если первое или второе значение строка
-		if (cElementType.string === arg[0].type || cElementType.bool === arg[0].type) {
-			return new cError(cErrorType.wrong_value_type);
-		}
-		if (cElementType.string === arg[1].type || cElementType.bool === arg[1].type) {
-			return new cError(cErrorType.wrong_value_type);
-		}
-		//если первое или второе значение число
-		if (cElementType.number === arg[0].type) {
-			arg2[0] = new cArray();
-			arg2[0].addElement(arg[0]);
-		}
-		if (cElementType.number === arg[1].type) {
-			arg2[1] = new cArray();
-			arg2[1].addElement(arg[1]);
-		}
-
-		var oArguments = this._prepareArguments(arg2, arguments[1], true, [cElementType.array, cElementType.array]);
-		var argClone = oArguments.args;
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
-		}
-
-		function pearson(argArray) {
-
-			var arg1 = argArray[0];
-			var arg2 = argArray[1];
-			var x = [];
-			var y = [];
-
-			for (var i = 0; i < arg1.length; i++) {
-				for (var j = 0; j < arg1[i].length; j++) {
-					x.push(arg1[i][j]);
-				}
-			}
-			for (var i = 0; i < arg2.length; i++) {
-				for (var j = 0; j < arg2[i].length; j++) {
-					y.push(arg2[i][j]);
-				}
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
 			}
 
-			var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, xLength = 0, i;
-
-			if (x.length !== y.length) {
-				return new cError(cErrorType.not_available);
+			var sumXDeltaYDelta = 0, _x = 0, _y = 0, i;
+			for (i = 0; i < pairs.x.length; i++) {
+				_x += pairs.x[i];
+				_y += pairs.y[i];
 			}
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
+			_x /= pairs.x.length;
+			_y /= pairs.y.length;
+			for (i = 0; i < pairs.x.length; i++) {
+				sumXDeltaYDelta += (pairs.x[i] - _x) * (pairs.y[i] - _y);
 			}
-
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				sumXDeltaYDelta += (x[i].getValue() - _x) * (y[i].getValue() - _y);
-			}
-
-			return new cNumber(sumXDeltaYDelta / xLength);
-		}
-
-		return this._findArrayInNumberArguments(oArguments, pearson);
+			return new cNumber(sumXDeltaYDelta / pairs.x.length);
 	};
 
 	/**
@@ -5558,88 +5569,28 @@ function (window, undefined) {
 	cCOVARIANCE_S.prototype.isXLFN = true;
 	cCOVARIANCE_S.prototype.arrayIndexes = {0: 1, 1: 1};
 	cCOVARIANCE_S.prototype.argumentsType = [argType.array, argType.array];
+	cCOVARIANCE_S.prototype.enabledToSingle = {"0": true, "1": true};
 	cCOVARIANCE_S.prototype.Calculate = function (arg) {
 
-		var arg2 = [arg[0], arg[1]];
-		//если первое или второе значение строка
-		if (cElementType.string === arg[0].type || cElementType.bool === arg[0].type) {
-			return new cError(cErrorType.wrong_value_type);
-		}
-		if (cElementType.string === arg[1].type || cElementType.bool === arg[1].type) {
-			return new cError(cErrorType.wrong_value_type);
-		}
-		//если первое или второе значение число
-		if (cElementType.number === arg[0].type) {
-			arg2[0] = new cArray();
-			arg2[0].addElement(arg[0]);
-		}
-		if (cElementType.number === arg[1].type) {
-			arg2[1] = new cArray();
-			arg2[1].addElement(arg[1]);
-		}
-
-		var oArguments = this._prepareArguments(arg2, arguments[1], true, [cElementType.array, cElementType.array]);
-		var argClone = oArguments.args;
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
-		}
-
-		function pearson(argArray) {
-
-			var arg1 = argArray[0];
-			var arg2 = argArray[1];
-			var x = [];
-			var y = [];
-
-			for (var i = 0; i < arg1.length; i++) {
-				for (var j = 0; j < arg1[i].length; j++) {
-					x.push(arg1[i][j]);
-				}
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
 			}
-			for (var i = 0; i < arg2.length; i++) {
-				for (var j = 0; j < arg2[i].length; j++) {
-					y.push(arg2[i][j]);
-				}
-			}
-
-			var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, xLength = 0, i;
-
-			if (x.length !== y.length) {
-				return new cError(cErrorType.not_available);
-			}
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
-
-			if (xLength < 2.0) {
+			if (pairs.x.length < 2) {
 				return new cError(cErrorType.division_by_zero);
 			}
 
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				sumXDeltaYDelta += (x[i].getValue() - _x) * (y[i].getValue() - _y);
+			var sumXDeltaYDelta = 0, _x = 0, _y = 0, i;
+			for (i = 0; i < pairs.x.length; i++) {
+				_x += pairs.x[i];
+				_y += pairs.y[i];
 			}
-
-			return new cNumber(sumXDeltaYDelta / (xLength - 1));
-		}
-
-		return this._findArrayInNumberArguments(oArguments, pearson);
+			_x /= pairs.x.length;
+			_y /= pairs.y.length;
+			for (i = 0; i < pairs.x.length; i++) {
+				sumXDeltaYDelta += (pairs.x[i] - _x) * (pairs.y[i] - _y);
+			}
+			return new cNumber(sumXDeltaYDelta / (pairs.x.length - 1));
 	};
 
 	/**
@@ -5737,65 +5688,21 @@ function (window, undefined) {
 	cDEVSQ.prototype.argumentsMin = 1;
 	cDEVSQ.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cDEVSQ.prototype.argumentsType = [[argType.number]];
+	cDEVSQ.prototype.enabledToSingle = {"*": true};
 	cDEVSQ.prototype.Calculate = function (arg) {
-
-		function devsq(x) {
-
-			var s1 = 0, _x = 0, xLength = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					_x += x[i].getValue();
-					xLength++;
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					s1 += Math.pow(x[i].getValue() - _x, 2);
-				}
-
-			}
-
-			return new cNumber(s1);
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		var arr0 = [];
-
-		for (var j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				var a = arg[j].getValue();
-				if (a instanceof cNumber) {
-					arr0.push(a);
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString) {
-				continue;
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
 		}
-		return devsq(arr0);
-
+		var mean = getSum(values.values) / values.values.length;
+		var sum = 0;
+		for (var i = 0; i < values.values.length; i++) {
+			sum += (values.values[i] - mean) * (values.values[i] - mean);
+		}
+		return new cNumber(sum);
 	};
 
 	/**
@@ -5939,8 +5846,8 @@ function (window, undefined) {
 
 		var calcFDist = function (argArray) {
 			var fF = argArray[0];
-			var fF1 = argArray[1];
-			var fF2 = argArray[2];
+			var fF1 = Math.floor(argArray[1]);
+			var fF2 = Math.floor(argArray[2]);
 			var bCum = argArray[3];
 
 			if (fF < 0 || fF1 < 1 || fF2 < 1 || fF1 >= 1.0E10 || fF2 >= 1.0E10) {
@@ -6056,8 +5963,12 @@ function (window, undefined) {
 			var fF1 = parseInt(argArray[1]);
 			var fF2 = parseInt(argArray[2]);
 
-			if (fP <= 0 || fF1 < 1 || fF2 < 1 || fF1 >= 1.0E10 || fF2 >= 1.0E10 || fP > 1) {
+			if (fP < 0 || fF1 < 1 || fF2 < 1 || fF1 >= 1.0E10 || fF2 >= 1.0E10 || fP > 1) {
 				return new cError(cErrorType.not_numeric);
+			}
+
+			if (fP === 0) {
+				return new cNumber(0);
 			}
 
 			var aFunc = new FDISTFUNCTION(1 - fP, fF1, fF2);
@@ -6252,37 +6163,24 @@ function (window, undefined) {
 	cFORECAST.prototype.arrayIndexes = {1: 1, 2: 1};
 	cFORECAST.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cFORECAST.prototype.argumentsType = [argType.number, argType.array, argType.array];
+	cFORECAST.prototype.enabledToSingle = {"1": true, "2": true};
 	cFORECAST.prototype.Calculate = function (arg) {
 
 		function forecast(fx, y, x) {
 
-			let fSumDeltaXDeltaY = 0, fSumSqrDeltaX = 0, _x = 0, _y = 0, xLength = 0, i;
-			if (x.length !== y.length) {
-				return new cError(cErrorType.not_available);
-			}
+				let fSumDeltaXDeltaY = 0, fSumSqrDeltaX = 0, _x = 0, _y = 0, i;
 
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i].type === cElementType.number && y[i].type === cElementType.number)) {
-					continue;
+				for (i = 0; i < x.length; i++) {
+					_x += x[i];
+					_y += y[i];
 				}
 
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
+				_x /= x.length;
+				_y /= y.length;
 
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i].type === cElementType.number && y[i].type === cElementType.number)) {
-					continue;
-				}
-
-				let fValX = x[i].getValue();
-				let fValY = y[i].getValue();
+				for (i = 0; i < x.length; i++) {
+					let fValX = x[i];
+					let fValY = y[i];
 
 				fSumDeltaXDeltaY += (fValX - _x) * (fValY - _y);
 				fSumSqrDeltaX += (fValX - _x) * (fValX - _x);
@@ -6297,43 +6195,24 @@ function (window, undefined) {
 
 		}
 
-		let arg0 = arg[0], arg1 = arg[1], arg2 = arg[2], arr0 = [], arr1 = [];
-		if (arg0.type === cElementType.cellsRange || arg0.type === cElementType.cellsRange3D) {
-			arg0 = arg0.cross(arguments[1]);
-		} else if (arg0.type === cElementType.array) {
+		let arg0 = arg[0];
+			if (arg0.type === cElementType.cellsRange || arg0.type === cElementType.cellsRange3D) {
+				arg0 = arg0.cross(arguments[1]);
+			} else if (arg0.type === cElementType.array) {
 			arg0 = arg0.getElement(0);
 		}
 
 		arg0 = arg0.tocNumber();
-		if (arg0.type === cElementType.error) {
-			return arg0;
-		}
+			if (arg0.type === cElementType.error) {
+				return arg0;
+			}
 
-		if (arg1.type === cElementType.cellsRange || arg1.type === cElementType.cellsRange3D) {
-			arr0 = arg1.getValue();
-		} else if (arg1.type === cElementType.array) {
-			arg1.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else if (arg1.type === cElementType.error) {
-			return arg1;
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
+			let pairs = collectPairedNumbers(arg[1], arg[2]);
+			if (pairs instanceof cError) {
+				return pairs;
+			}
 
-		if (arg2.type === cElementType.cellsRange || arg2.type === cElementType.cellsRange3D) {
-			arr1 = arg2.getValue();
-		} else if (arg2.type === cElementType.array) {
-			arg2.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else if (arg2.type === cElementType.error) {
-			return arg2;
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return forecast(arg0, arr0, arr1);
+		return forecast(arg0, pairs.x, pairs.y);
 
 	};
 
@@ -6352,6 +6231,7 @@ function (window, undefined) {
 	cFORECAST_ETS.prototype.arrayIndexes = {1: 1, 2: 1};
 	cFORECAST_ETS.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cFORECAST_ETS.prototype.argumentsType = [argType.number, argType.reference, argType.reference, argType.number, argType.number, argType.number];
+	cFORECAST_ETS.prototype.enabledToSingle = {"1": true, "2": true};
 	cFORECAST_ETS.prototype.Calculate = function (arg) {
 
 		// The results of this function correspond to the results of LO, but differ from MS!!!
@@ -6441,6 +6321,7 @@ function (window, undefined) {
 	cFORECAST_ETS_CONFINT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cFORECAST_ETS_CONFINT.prototype.argumentsType = [argType.number, argType.reference, argType.reference, argType.number, argType.number,
 		argType.number, argType.number];
+	cFORECAST_ETS_CONFINT.prototype.enabledToSingle = {"1": true, "2": true};
 	cFORECAST_ETS_CONFINT.prototype.Calculate = function (arg) {
 		//результаты данной фукнции соответсвуют результатам LO, но отличаются от MS!!!
 
@@ -6532,6 +6413,7 @@ function (window, undefined) {
 	cFORECAST_ETS_SEASONALITY.prototype.arrayIndexes = {0: 1, 1: 1};
 	cFORECAST_ETS_SEASONALITY.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cFORECAST_ETS_SEASONALITY.prototype.argumentsType = [argType.reference, argType.reference, argType.number, argType.number];
+	cFORECAST_ETS_SEASONALITY.prototype.enabledToSingle = {"0": true, "1": true};
 	cFORECAST_ETS_SEASONALITY.prototype.Calculate = function (arg) {
 
 		//результаты данной фукнции соответсвуют результатам LO, но отличаются от MS!!!
@@ -6589,6 +6471,7 @@ function (window, undefined) {
 	cFORECAST_ETS_STAT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cFORECAST_ETS_STAT.prototype.argumentsType = [argType.reference, argType.reference, argType.number, argType.number,
 		argType.number, argType.number];
+	cFORECAST_ETS_STAT.prototype.enabledToSingle = {"0": true, "1": true};
 	cFORECAST_ETS_STAT.prototype.Calculate = function (arg) {
 
 		// The results of this function correspond to the results of LO, but differ from MS!!!
@@ -6654,6 +6537,7 @@ function (window, undefined) {
 	cFORECAST_LINEAR.prototype.constructor = cFORECAST_LINEAR;
 	cFORECAST_LINEAR.prototype.name = 'FORECAST.LINEAR';
 	cFORECAST_LINEAR.prototype.isXLFN = true;
+	cFORECAST_LINEAR.prototype.enabledToSingle = {"1": true, "2": true};
 	cFORECAST_LINEAR.prototype.argumentsType = [argType.number, argType.array, argType.array];
 
 	/**
@@ -6671,6 +6555,7 @@ function (window, undefined) {
 	cFREQUENCY.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cFREQUENCY.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cFREQUENCY.prototype.argumentsType = [argType.reference, argType.reference];
+	cFREQUENCY.prototype.enabledToSingle = {"0": true, "1": true};
 	cFREQUENCY.prototype.Calculate = function (arg) {
 
 		function frequency(A, B) {
@@ -6793,28 +6678,14 @@ function (window, undefined) {
 	 * @param {array} array2 - The second array or range of data.
 	 * @return {number} Returns the result of an F-test.
 	 */
+	cFTEST.prototype.enabledToSingle = {"0": true, "1": true};
 	cFTEST.prototype.Calculate = function (arg) {
-		
-		if (arg[0].type === cElementType.empty || arg[1].type === cElementType.empty) {
-			return new cError(cErrorType.wrong_value_type);
+		var values = collectIndependentNumbers(arg[0], arg[1]);
+		if (values instanceof cError) {
+			return values;
 		}
 
-		const oArguments = this._prepareArguments(arg, arguments[1], true, [cElementType.array, cElementType.array]);
-		let argClone = oArguments.args;
-
-		let argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
-		}
-
-		const calcFTest = function (argArray) {
-			let arg0 = argArray[0];
-			let arg1 = argArray[1];
-
-			return fTest(arg0, arg1);
-		};
-
-		return this._findArrayInNumberArguments(oArguments, calcFTest);
+			return fTest([values.x], [values.y]);
 	};
 
 
@@ -7131,63 +7002,23 @@ function (window, undefined) {
 	cGEOMEAN.prototype.argumentsMin = 1;
 	cGEOMEAN.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cGEOMEAN.prototype.argumentsType = [[argType.number]];
+	cGEOMEAN.prototype.enabledToSingle = {"*": true};
 	cGEOMEAN.prototype.Calculate = function (arg) {
-
-		function geommean(x) {
-
-			var _x = 1, xLength = 0, _tx;
-			for (var i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					_x *= x[i].getValue();
-					xLength++;
-				} else if ((x[i] instanceof cString || x[i] instanceof cBool) &&
-					(_tx = x[i].tocNumber()) instanceof cNumber) {
-					_x *= _tx.getValue();
-					xLength++;
-				}
-
-			}
-
-			if (_x <= 0) {
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
+		}
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
+		}
+		var product = 1;
+		for (var i = 0; i < values.values.length; i++) {
+			if (values.values[i] <= 0) {
 				return new cError(cErrorType.not_numeric);
-			} else {
-				return new cNumber(Math.pow(_x, 1 / xLength));
 			}
+			product *= values.values[i];
 		}
-
-		var arr0 = [];
-
-		for (var j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				var a = arg[j].getValue();
-				if (a instanceof cNumber) {
-					arr0.push(a);
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString && arg[j].tocNumber() instanceof cNumber) {
-				arr0.push(arg[j].tocNumber());
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
-		}
-		return geommean(arr0);
-
+		return new cNumber(Math.pow(product, 1 / values.values.length));
 	};
 
 	/**
@@ -7216,6 +7047,7 @@ function (window, undefined) {
 		}
 		return res;
 	};
+	cGROWTH.prototype.enabledToSingle = {"*": true};
 	cGROWTH.prototype.Calculate = function (arg) {
 		let prepeareArgs = prepeareGrowthTrendCalculation(this, arg);
 		if (cElementType.error === prepeareArgs.type) {
@@ -7264,69 +7096,23 @@ function (window, undefined) {
 	cHARMEAN.prototype.argumentsMin = 1;
 	cHARMEAN.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cHARMEAN.prototype.argumentsType = [[argType.number]];
+	cHARMEAN.prototype.enabledToSingle = {"*": true};
 	cHARMEAN.prototype.Calculate = function (arg) {
-
-		function harmmean(x) {
-
-			var _x = 0, xLength = 0, _tx;
-			for (var i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					if (x[i].getValue() == 0) {
-						return new cError(cErrorType.not_numeric);
-					}
-					_x += 1 / x[i].getValue();
-					xLength++;
-				} else if ((x[i] instanceof cString || x[i] instanceof cBool) &&
-					(_tx = x[i].tocNumber()) instanceof cNumber) {
-					if (_tx.getValue() == 0) {
-						return new cError(cErrorType.not_numeric);
-					}
-					_x += 1 / _tx.getValue();
-					xLength++;
-				}
-
-			}
-
-			if (_x <= 0) {
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
+		}
+		if (!values.values.length) {
+			return new cError(cErrorType.not_available);
+		}
+		var sum = 0;
+		for (var i = 0; i < values.values.length; i++) {
+			if (values.values[i] <= 0) {
 				return new cError(cErrorType.not_numeric);
-			} else {
-				return new cNumber(xLength / _x);
 			}
+			sum += 1 / values.values[i];
 		}
-
-		var arr0 = [];
-
-		for (var j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				var a = arg[j].getValue();
-				if (a instanceof cNumber) {
-					arr0.push(a);
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString && arg[j].tocNumber() instanceof cNumber) {
-				arr0.push(arg[j].tocNumber());
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
-		}
-		return harmmean(arr0);
-
+		return new cNumber(values.values.length / sum);
 	};
 
 	/**
@@ -7482,42 +7268,32 @@ function (window, undefined) {
 	cINTERCEPT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cINTERCEPT.prototype.arrayIndexes = {0: 1, 1: 1};
 	cINTERCEPT.prototype.argumentsType = [argType.array, argType.array];
+	cINTERCEPT.prototype.enabledToSingle = {"0": true, "1": true};
 	cINTERCEPT.prototype.Calculate = function (arg) {
 		function intercept(y, x) {
 
-			let fSumDeltaXDeltaY = 0, fSumSqrDeltaX = 0, _x = 0, _y = 0, xLength = 0, i, xVal, yVal;
+			let fSumDeltaXDeltaY = 0, fSumSqrDeltaX = 0, _x = 0, _y = 0, i, xVal, yVal;
 			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i].type === cElementType.number && y[i].type === cElementType.number)) {
-					continue;
-				}
-
-				xVal = x[i].getValue();
-				yVal = y[i].getValue();
+				xVal = x[i];
+				yVal = y[i];
 				if (xVal >= max_num || yVal >= max_num) {
 					return new cError(cErrorType.not_numeric);
 				}
 
 				_x += xVal;
 				_y += yVal;
-				xLength++;
 			}
 
-			_x /= xLength;
-			_y /= xLength;
+			_x /= x.length;
+			_y /= y.length;
 
 			if (Number.isNaN(_x) || Number.isNaN(_y)) {
 				return new cError(cErrorType.division_by_zero);
 			}
 
 			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i].type === cElementType.number && y[i].type === cElementType.number)) {
-					continue;
-				}
-
-				let fValX = x[i].getValue();
-				let fValY = y[i].getValue();
+				let fValX = x[i];
+				let fValY = y[i];
 
 				fSumDeltaXDeltaY += (fValX - _x) * (fValY - _y);
 				fSumSqrDeltaX += (fValX - _x) * (fValX - _x);
@@ -7535,54 +7311,12 @@ function (window, undefined) {
 
 
 		const max_num = 1 * Math.pow(10,155); // 1E+155 - max number in this function (ms reference)
-		let arg0 = arg[0], arg1 = arg[1], arr0 = [], arr1 = [];
-
-		if (arg0.type === cElementType.cell || arg0.type === cElementType.cell3D) {
-			arg0 = arg0.getValue();
+		let pairs = collectPairedNumbers(arg[0], arg[1]);
+		if (pairs instanceof cError) {
+			return pairs;
 		}
 
-		if (arg1.type === cElementType.cell || arg1.type === cElementType.cell3D) {
-			arg1 = arg1.getValue();
-		}
-
-		if (arg0.type === cElementType.error) {
-			return arg0;
-		} else if (arg0.type === cElementType.empty) {
-			return new cError(cErrorType.wrong_value_type);
-		}
-			
-		if (arg1.type === cElementType.error) {
-			return arg1;
-		} else if (arg1.type === cElementType.empty) {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg0.type === cElementType.cellsRange || arg0.type === cElementType.cellsRange3D) {
-			arr0 = arg0.getValue();
-		} else if (arg0.type === cElementType.array) {
-			arg0.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else {
-			arr0.push(arg0);
-		}
-
-
-		if (arg1.type === cElementType.cellsRange || arg1.type === cElementType.cellsRange3D) {
-			arr1 = arg1.getValue();
-		} else if (arg0.type === cElementType.array) {
-			arg1.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else {
-			arr1.push(arg1);
-		}
-
-		if (arr0.length !== arr1.length) {
-			return new cError(cErrorType.not_available);
-		}
-
-		return intercept(arr0, arr1);
+			return intercept(pairs.x, pairs.y);
 
 	};
 
@@ -7600,79 +7334,31 @@ function (window, undefined) {
 	cKURT.prototype.argumentsMin = 1;
 	cKURT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cKURT.prototype.argumentsType = [[argType.number]];
+	cKURT.prototype.enabledToSingle = {"*": true};
 	cKURT.prototype.Calculate = function (arg) {
-
-		function kurt(x) {
-
-			let sumSQRDeltaX = 0, _x = 0, xLength = 0, sumSQRDeltaXDivstandDev = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					_x += x[i].getValue();
-					xLength++;
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					sumSQRDeltaX += Math.pow(x[i].getValue() - _x, 2);
-				}
-
-			}
-
-			let standDev = Math.sqrt(sumSQRDeltaX / (xLength - 1));
-
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					sumSQRDeltaXDivstandDev += Math.pow((x[i].getValue() - _x) / standDev, 4);
-				}
-
-			}
-
-			return new cNumber(xLength * (xLength + 1) / (xLength - 1) / (xLength - 2) / (xLength - 3) *
-				sumSQRDeltaXDivstandDev - 3 * (xLength - 1) * (xLength - 1) / (xLength - 2) / (xLength - 3))
-
+		let values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		let arr0 = [];
-
-		for (let j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				let a = arg[j].getValue();
-				if (a instanceof cNumber) {
-					arr0.push(a);
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool || arg[j] instanceof cEmpty) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString) {
-				continue;
-			} else if (arg[j] instanceof cError) {
-				return arg[j];
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		if (values.values.length < 4) {
+			return new cError(cErrorType.division_by_zero);
 		}
-		return kurt(arr0);
-
+		let xLength = values.values.length;
+		let mean = getSum(values.values) / xLength;
+		let sumSquares = 0;
+		for (let i = 0; i < xLength; i++) {
+			sumSquares += Math.pow(values.values[i] - mean, 2);
+		}
+		let standDev = Math.sqrt(sumSquares / (xLength - 1));
+		if (standDev === 0) {
+			return new cError(cErrorType.division_by_zero);
+		}
+		let sumFourth = 0;
+		for (let i = 0; i < xLength; i++) {
+			sumFourth += Math.pow((values.values[i] - mean) / standDev, 4);
+		}
+		return new cNumber(xLength * (xLength + 1) / (xLength - 1) / (xLength - 2) / (xLength - 3) *
+			sumFourth - 3 * (xLength - 1) * (xLength - 1) / (xLength - 2) / (xLength - 3));
 	};
 
 	/**
@@ -7691,70 +7377,28 @@ function (window, undefined) {
 	cLARGE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cLARGE.prototype.arrayIndexes = {0: 1};
 	cLARGE.prototype.argumentsType = [argType.number, argType.number];
-	cLARGE.prototype._getValue = function (arg0, arg1) {
-		if (cElementType.error === arg1.type) {
-			return arg1;
-		}
-
-		arg1 = arg1.getValue();
-		if (arg1 <= 0) {
-			return new cError(cErrorType.not_available);
-		}
-
-		let v, tA = [];
-		for (let i = 0; i < arg0.length; i++) {
-			for (let j = 0; j < arg0[i].length; j++) {
-				v = arg0[i][j];
-				if (cElementType.error === v.type) {
-					return v;
-				} else if (cElementType.number === v.type) {
-					tA.push(v.getValue());
-				} else if (cElementType.bool === v.type) {
-					tA.push(v.tocNumber().getValue());
-				}
-			}
-		}
-
-		tA.sort(AscCommon.fSortDescending);
-
-		arg1 = Math.ceil(arg1);
-		if (arg1 > tA.length) {
-			return new cError(cErrorType.not_numeric);
-		} else {
-			return new cNumber(tA[arg1 - 1]);
-		}
-	};
+	cLARGE.prototype.enabledToSingle = {"0": true};
 	cLARGE.prototype.Calculate = function (arg) {
-		let arg0 = arg[0], arg1 = arg[1];
-
-		if (cElementType.error === arg0.type) {
-			return arg0;
+		let values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		if (cElementType.error === arg1.type) {
-			return arg1;
+		let rank = getStatisticalScalar(this, arg[1]);
+		if (rank.error) {
+			return rank.error;
 		}
-
-		if (cElementType.cellsRange === arg0.type) {
-			arg0 = arg0.getValuesNoEmpty(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal,
-				this.excludeNestedStAg);
-		} else if (cElementType.array === arg0.type) {
-			arg0 = arg0.getMatrix();
-		} else if (cElementType.cellsRange3D === arg0.type) {
-			arg0 = arg0.getMatrix()[0];
-		} else {
+		if (!values.values.length) {
 			return new cError(cErrorType.not_numeric);
 		}
-
-
-		if (cElementType.cellsRange === arg1.type || cElementType.cellsRange3D === arg1.type) {
-			arg1 = arg1.cross(arguments[1]);
-		} else if (cElementType.array === arg1.type) {
-			arg1 = arg1.getElement(0);
+		values.values.sort(AscCommon.fSortDescending);
+		let k = Math.ceil(rank.values[0]);
+		if (k <= 0) {
+			return new cError(cErrorType.not_numeric);
 		}
-
-		arg1 = arg1.tocNumber();
-		return this._getValue(arg0, arg1);
+		if (k > values.values.length) {
+			return new cError(cErrorType.not_numeric);
+		}
+		return new cNumber(values.values[k - 1]);
 	};
 
 	/**
@@ -7772,6 +7416,7 @@ function (window, undefined) {
 	cLINEST.prototype.argumentsMax = 4;
 	cLINEST.prototype.arrayIndexes = {0: 1, 1: 1};
 	cLINEST.prototype.argumentsType = [argType.reference, argType.reference, argType.logical, argType.logical];
+	cLINEST.prototype.enabledToSingle = {"*": true};
 	cLINEST.prototype.Calculate = function (arg) {
 		arg[0] = tryNumberToArray(arg[0]);
 		if (arg[1]) {
@@ -7835,6 +7480,7 @@ function (window, undefined) {
 	cLOGEST.prototype.arrayIndexes = {0: 1, 1: 1};
 	cLOGEST.prototype.argumentsType = [argType.reference, argType.reference, argType.logical, argType.logical];
 	cLOGEST.prototype.numFormat = AscCommonExcel.cNumFormatNone;
+	cLOGEST.prototype.enabledToSingle = {"*": true};
 	cLOGEST.prototype.Calculate = function (arg) {
 
 		arg[0] = tryNumberToArray(arg[0]);
@@ -8124,71 +7770,19 @@ function (window, undefined) {
 	cMAX.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMAX.prototype.inheritFormat = true;
 	cMAX.prototype.argumentsType = [[argType.number]];
+	cMAX.prototype.enabledToSingle = {"*": true};
 	cMAX.prototype.Calculate = function (arg) {
-		var v, element, argIVal, max = Number.NEGATIVE_INFINITY;
-		for (var i = 0; i < arg.length; i++) {
-			element = arg[i];
-			argIVal = element.getValue();
-			if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
-				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					if (cElementType.error === argIVal.type) {
-						return argIVal;
-					}
-					if (cElementType.number === argIVal.type) {
-						v = argIVal.tocNumber();
-						if (v.getValue() > max) {
-							max = v.getValue();
-						}
-					}
-				}
-			} else if (cElementType.cellsRange === element.type || cElementType.cellsRange3D === element.type) {
-				var argArr = element.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal,
-					this.excludeNestedStAg);
-				for (var j = 0; j < argArr.length; j++) {
-					if (cElementType.number === argArr[j].type) {
-						v = argArr[j].tocNumber();
-						if (v.getValue() > max) {
-							max = v.getValue();
-						}
-					} else if (cElementType.error === argArr[j].type) {
-						return argArr[j];
-					}
-				}
-			} else if (cElementType.error === element.type) {
-				return element;
-			} else if (cElementType.string === element.type) {
-				v = element.tocNumber();
-				if (cElementType.number === v.type) {
-					if (v.getValue() > max) {
-						max = v.getValue();
-					}
-				}
-			} else if (cElementType.bool === element.type || cElementType.empty === element.type) {
-				v = element.tocNumber();
-				if (v.getValue() > max) {
-					max = v.getValue();
-				}
-			} else if (cElementType.array === element.type) {
-				element.foreach(function (elem) {
-					if (cElementType.number === elem.type) {
-						if (elem.getValue() > max) {
-							max = elem.getValue();
-						}
-					} else if (cElementType.error === elem.type) {
-						max = elem;
-						return true;
-					}
-				});
-				if (cElementType.error === max.type) {
-					return max;
-				}
-			} else {
-				if (element.getValue() > max) {
-					max = element.getValue();
-				}
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
+		}
+		var max = Number.NEGATIVE_INFINITY;
+		for (var i = 0; i < values.values.length; i++) {
+			if (values.values[i] > max) {
+				max = values.values[i];
 			}
 		}
-		return (max === Number.NEGATIVE_INFINITY ? new cNumber(0) : new cNumber(max));
+		return new cNumber(max === Number.NEGATIVE_INFINITY ? 0 : max);
 	};
 
 	/**
@@ -8205,72 +7799,19 @@ function (window, undefined) {
 	cMAXA.prototype.argumentsMin = 1;
 	cMAXA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMAXA.prototype.argumentsType = [[argType.number]];
+	cMAXA.prototype.enabledToSingle = {"*": true};
 	cMAXA.prototype.Calculate = function (arg) {
-		var argI, argIVal, max = Number.NEGATIVE_INFINITY, v;
-		for (var i = 0; i < arg.length; i++) {
-			argI = arg[i];
-			argIVal = argI.getValue();
-			if (argI instanceof cRef || argI instanceof cRef3D) {
-
-				if (argIVal instanceof cError) {
-					return argIVal;
-				}
-
-				v = argIVal.tocNumber();
-
-				if (v instanceof cNumber && v.getValue() > max) {
-					max = v.getValue();
-				}
-			} else if (argI instanceof cArea || argI instanceof cArea3D) {
-				var argArr = argI.getValue();
-				for (var j = 0; j < argArr.length; j++) {
-
-					if (argArr[j] instanceof cError) {
-						return argArr[j];
-					}
-
-					v = argArr[j].tocNumber();
-
-					if (v instanceof cNumber && v.getValue() > max) {
-						max = v.getValue();
-					}
-				}
-			} else if (argI instanceof cError) {
-				return argI;
-			} else if (argI instanceof cString) {
-				v = argI.tocNumber();
-				if (v instanceof cNumber) {
-					if (v.getValue() > max) {
-						max = v.getValue();
-					}
-				}
-			} else if (argI instanceof cBool || argI instanceof cEmpty) {
-				v = argI.tocNumber();
-				if (v.getValue() > max) {
-					max = v.getValue();
-				}
-			} else if (argI instanceof cArray) {
-				argI.foreach(function (elem) {
-					if (elem instanceof cError) {
-						max = elem;
-						return true;
-					}
-					elem = elem.tocNumber();
-
-					if (elem instanceof cNumber && elem.getValue() > max) {
-						max = elem.getValue();
-					}
-				});
-				if (max instanceof cError) {
-					return max;
-				}
-			} else {
-				if (argI.getValue() > max) {
-					max = argI.getValue();
-				}
+		var values = getStatisticalValues(this, arg, {countText: true, countArrayText: true});
+		if (values.error) {
+			return values.error;
+		}
+		var max = Number.NEGATIVE_INFINITY;
+		for (var i = 0; i < values.values.length; i++) {
+			if (values.values[i] > max) {
+				max = values.values[i];
 			}
 		}
-		return (max === Number.NEGATIVE_INFINITY ? new cNumber(0) : new cNumber(max))
+		return new cNumber(max === Number.NEGATIVE_INFINITY ? 0 : max);
 	};
 
 	/**
@@ -8294,6 +7835,7 @@ function (window, undefined) {
 		}
 		return index % 2 !== 0 ? 1 : undefined;
 	};
+	cMAXIFS.prototype.enabledToSingle = {"arg0orOdd": true};
 	cMAXIFS.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (cElementType.cell !== arg0.type && cElementType.cell3D !== arg0.type &&
@@ -8332,13 +7874,18 @@ function (window, undefined) {
 				arg2 = arg2.getElementRowCol(0, 0);
 			}
 
-			arg2 = arg2.tocString();
+			// an error as criterion matches nothing
+			if (cElementType.error === arg2.type) {
+				return new cNumber(0);
+			}
+
+			arg2 = AscCommonExcel.criterionToString(arg2).tocString();
 
 			if (cElementType.string !== arg2.type) {
 				return new cError(cErrorType.wrong_value_type);
 			}
 
-			matchingInfo = AscCommonExcel.matchingValue(arg2);
+			matchingInfo = AscCommonExcel.getCriterion(arg2);
 
 			var arg1Matrix = arg1.getMatrix();
 			if (arg0Matrix.length !== arg1Matrix.length) {
@@ -8352,7 +7899,7 @@ function (window, undefined) {
 				}
 				for (j = 0; j < arg1Matrix[i].length; ++j) {
 					if (arg0Matrix[i][j] && !AscCommonExcel.matching(arg1Matrix[i][j], matchingInfo)) {
-						//MS считает в данном случае, что значение 0 (из диапазона условий) соответсвует условию = ""
+						// MS considers in this case that the value 0 (from the conditions range) matches the condition = ""
 						if (!(null === matchingInfo.op && "" === matchingInfo.val.value && 0 ===
 							arg1Matrix[i][j].value)) {
 							arg0Matrix[i][j] = null;
@@ -8407,6 +7954,7 @@ function (window, undefined) {
 		}
 		return index % 2 !== 0 ? 1 : undefined;
 	};
+	cMINIFS.prototype.enabledToSingle = {"arg0orOdd": true};
 	cMINIFS.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (cElementType.cell !== arg0.type && cElementType.cell3D !== arg0.type &&
@@ -8445,13 +7993,18 @@ function (window, undefined) {
 				arg2 = arg2.getElementRowCol(0, 0);
 			}
 
-			arg2 = arg2.tocString();
+			// an error as criterion matches nothing
+			if (cElementType.error === arg2.type) {
+				return new cNumber(0);
+			}
+
+			arg2 = AscCommonExcel.criterionToString(arg2).tocString();
 
 			if (cElementType.string !== arg2.type) {
 				return new cError(cErrorType.wrong_value_type);
 			}
 
-			matchingInfo = AscCommonExcel.matchingValue(arg2);
+			matchingInfo = AscCommonExcel.getCriterion(arg2);
 
 			var arg1Matrix = arg1.getMatrix();
 			if (arg0Matrix.length !== arg1Matrix.length) {
@@ -8465,7 +8018,7 @@ function (window, undefined) {
 				}
 				for (j = 0; j < arg1Matrix[i].length; ++j) {
 					if (arg0Matrix[i][j] && !AscCommonExcel.matching(arg1Matrix[i][j], matchingInfo)) {
-						//MS считает в данном случае, что значение 0 (из диапазона условий) соответсвует условию = ""
+						// MS considers in this case that the value 0 (from the conditions range) matches the condition = ""
 						if (!(null === matchingInfo.op && "" === matchingInfo.val.value && 0 ===
 							arg1Matrix[i][j].value)) {
 							arg0Matrix[i][j] = null;
@@ -8514,64 +8067,21 @@ function (window, undefined) {
 	cMEDIAN.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMEDIAN.prototype.inheritFormat = true;
 	cMEDIAN.prototype.argumentsType = [[argType.number]];
+	cMEDIAN.prototype.enabledToSingle = {"*": true};
 	cMEDIAN.prototype.Calculate = function (arg) {
-
-		function median(x) {
-
-			var medArr = [], t;
-
-			for (var i = 0; i < x.length; i++) {
-				t = x[i].tocNumber();
-				if (t instanceof cNumber) {
-					medArr.push(t.getValue())
-				}
-			}
-
-			medArr.sort(fSortAscending);
-
-			if (medArr.length < 1) {
-				return new cError(cErrorType.wrong_value_type);
-			} else {
-				if (medArr.length % 2) {
-					return new cNumber(medArr[(medArr.length - 1) / 2]);
-				} else {
-					return new cNumber((medArr[medArr.length / 2 - 1] + medArr[medArr.length / 2]) / 2);
-				}
-			}
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		var arr0 = [];
-
-		for (var j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				var a = arg[j].getValue();
-				if (a instanceof cNumber) {
-					arr0.push(a);
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber) {
-						arr0.push(elem);
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString) {
-				continue;
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
 		}
-		return median(arr0);
-
+		values.values.sort(fSortAscending);
+		var length = values.values.length;
+		if (length % 2) {
+			return new cNumber(values.values[(length - 1) / 2]);
+		}
+		return new cNumber((values.values[length / 2 - 1] + values.values[length / 2]) / 2);
 	};
 
 	/**
@@ -8589,72 +8099,19 @@ function (window, undefined) {
 	cMIN.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMIN.prototype.inheritFormat = true;
 	cMIN.prototype.argumentsType = [[argType.number]];
+	cMIN.prototype.enabledToSingle = {"*": true};
 	cMIN.prototype.Calculate = function (arg) {
-		var v, element, argIVal, min = Number.POSITIVE_INFINITY;
-		for (var i = 0; i < arg.length; i++) {
-			element = arg[i];
-			argIVal = element.getValue();
-			if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
-				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					if (cElementType.error === argIVal.type) {
-						return argIVal;
-					}
-					if (cElementType.number === argIVal.type) {
-						v = argIVal.tocNumber();
-						if (v.getValue() < min) {
-							min = v.getValue();
-						}
-					}
-				}
-			} else if (cElementType.cellsRange === element.type || cElementType.cellsRange3D === element.type) {
-				var argArr = element.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal,
-					this.excludeNestedStAg);
-				for (var j = 0; j < argArr.length; j++) {
-					if (cElementType.number === argArr[j].type) {
-						v = argArr[j].tocNumber();
-						if (v.getValue() < min) {
-							min = v.getValue();
-						}
-						continue;
-					} else if (cElementType.error === argArr[j].type) {
-						return argArr[j];
-					}
-				}
-			} else if (cElementType.error === element.type) {
-				return element;
-			} else if (cElementType.string === element.type) {
-				v = element.tocNumber();
-				if (cElementType.number === v.type) {
-					if (v.getValue() < min) {
-						min = v.getValue();
-					}
-				}
-			} else if (cElementType.bool === element.type || cElementType.empty === element.type) {
-				v = element.tocNumber();
-				if (v.getValue() < min) {
-					min = v.getValue();
-				}
-			} else if (cElementType.array === element.type) {
-				element.foreach(function (elem) {
-					if (cElementType.number === elem.type) {
-						if (elem.getValue() < min) {
-							min = elem.getValue();
-						}
-					} else if (cElementType.error === elem.type) {
-						min = elem;
-						return true;
-					}
-				});
-				if (cElementType.error === min.type) {
-					return min;
-				}
-			} else {
-				if (element.getValue() < min) {
-					min = element.getValue();
-				}
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
+		}
+		var min = Number.POSITIVE_INFINITY;
+		for (var i = 0; i < values.values.length; i++) {
+			if (values.values[i] < min) {
+				min = values.values[i];
 			}
 		}
-		return (min === Number.POSITIVE_INFINITY ? new cNumber(0) : new cNumber(min));
+		return new cNumber(min === Number.POSITIVE_INFINITY ? 0 : min);
 	};
 
 	/**
@@ -8671,73 +8128,19 @@ function (window, undefined) {
 	cMINA.prototype.argumentsMin = 1;
 	cMINA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMINA.prototype.argumentsType = [[argType.number]];
+	cMINA.prototype.enabledToSingle = {"*": true};
 	cMINA.prototype.Calculate = function (arg) {
-		var argI, argIVal, min = Number.POSITIVE_INFINITY, v;
-		for (var i = 0; i < arg.length; i++) {
-			argI = arg[i];
-			argIVal = argI.getValue();
-			if (argI instanceof cRef || argI instanceof cRef3D) {
-
-				if (argIVal instanceof cError) {
-					return argIVal;
-				}
-
-				v = argIVal.tocNumber();
-
-				if (v instanceof cNumber && v.getValue() < min) {
-					min = v.getValue();
-				}
-			} else if (argI instanceof cArea || argI instanceof cArea3D) {
-				var argArr = argI.getValue();
-				for (var j = 0; j < argArr.length; j++) {
-
-					if (argArr[j] instanceof cError) {
-						return argArr[j];
-					}
-
-					v = argArr[j].tocNumber();
-
-					if (v instanceof cNumber && v.getValue() < min) {
-						min = v.getValue();
-					}
-				}
-			} else if (argI instanceof cError) {
-				return argI;
-			} else if (argI instanceof cString) {
-				v = argI.tocNumber();
-				if (v instanceof cNumber) {
-					if (v.getValue() < min) {
-						min = v.getValue();
-					}
-				}
-			} else if (argI instanceof cBool || argI instanceof cEmpty) {
-				v = argI.tocNumber();
-				if (v.getValue() < min) {
-					min = v.getValue();
-				}
-			} else if (argI instanceof cArray) {
-				argI.foreach(function (elem) {
-					if (elem instanceof cError) {
-						min = elem;
-						return true;
-					}
-
-					elem = elem.tocNumber();
-
-					if (elem instanceof cNumber && elem.getValue() < min) {
-						min = elem.getValue();
-					}
-				});
-				if (min instanceof cError) {
-					return min;
-				}
-			} else {
-				if (argI.getValue() < min) {
-					min = argI.getValue();
-				}
+		var values = getStatisticalValues(this, arg, {countText: true});
+		if (values.error) {
+			return values.error;
+		}
+		var min = Number.POSITIVE_INFINITY;
+		for (var i = 0; i < values.values.length; i++) {
+			if (values.values[i] < min) {
+				min = values.values[i];
 			}
 		}
-		return (min === Number.POSITIVE_INFINITY ? new cNumber(0) : new cNumber(min));
+		return new cNumber(min === Number.POSITIVE_INFINITY ? 0 : min);
 	};
 
 	/**
@@ -8755,83 +8158,37 @@ function (window, undefined) {
 	cMODE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMODE.prototype.inheritFormat = true;
 	cMODE.prototype.argumentsType = [[argType.array]];
+	cMODE.prototype.enabledToSingle = {"*": true};
 	cMODE.prototype.Calculate = function (arg) {
-		function mode(x) {
-
-			var medArr = [], t, i;
-
-			for (i = 0; i < x.length; i++) {
-				t = x[i].tocNumber();
-				if (t instanceof cNumber) {
-					medArr.push(t.getValue())
-				}
-			}
-
-			medArr.sort(fSortAscending);
-
-			if (medArr.length < 1) {
-				return new cError(cErrorType.wrong_value_type);
+		var values = getStatisticalValues(this, arg, {ignoreScalars: true, rejectEmpty: true, rejectEmptyCell: true});
+		if (values.error) {
+			return values.error;
+		}
+		if (!values.values.length) {
+			return new cError(cErrorType.not_available);
+		}
+		values.values.sort(fSortAscending);
+		var maxIndex = 0, max = 1, count = 1, oldValue = values.values[0];
+		for (var i = 1; i < values.values.length; i++) {
+			if (values.values[i] == oldValue) {
+				count++;
 			} else {
-				var nMaxIndex = 0, nMax = 1, nCount = 1, nOldVal = medArr[0];
-
-				for (i = 1; i < medArr.length; i++) {
-					if (medArr[i] == nOldVal) {
-						nCount++;
-					} else {
-						nOldVal = medArr[i];
-						if (nCount > nMax) {
-							nMax = nCount;
-							nMaxIndex = i - 1;
-						}
-						nCount = 1;
-					}
+				oldValue = values.values[i];
+				if (count > max) {
+					max = count;
+					maxIndex = i - 1;
 				}
-				if (nCount > nMax) {
-					nMax = nCount;
-					nMaxIndex = i - 1;
-				}
-				if (nMax == 1 && nCount == 1) {
-					return new cError(cErrorType.not_available);
-				} else if (nMax == 1) {
-					return new cNumber(nOldVal);
-				} else {
-					return new cNumber(medArr[nMaxIndex]);
-				}
+				count = 1;
 			}
 		}
-
-		let arr0 = [];
-
-		for (let j = 0; j < arg.length; j++) {
-
-			if (cElementType.cellsRange === arg[j].type || cElementType.cellsRange3D === arg[j].type) {
-				arg[j].foreach2(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					}
-				});
-			} else if (cElementType.cell === arg[j].type || cElementType.cell3D === arg[j].type) {
-				let a = arg[j].getValue();
-				if (cElementType.number === a.type) {
-					arr0.push(a);
-				}
-			} else if (cElementType.array === arg[j].type) {
-				arg[j].foreach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					}
-				});
-			} else if (cElementType.number === arg[j].type) {
-				arr0.push(arg[j].tocNumber());
-			} else if (cElementType.string === arg[j].type) {
-				continue;
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		if (count > max) {
+			max = count;
+			maxIndex = i - 1;
 		}
-
-		return mode(arr0);
+		if (max == 1) {
+			return new cError(cErrorType.not_available);
+		}
+		return new cNumber(values.values[maxIndex]);
 	};
 
 	/**
@@ -8849,6 +8206,7 @@ function (window, undefined) {
 	cMODE_MULT.prototype.isXLFN = true;
 	cMODE_MULT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMODE_MULT.prototype.argumentsType = [[argType.array]];
+	cMODE_MULT.prototype.enabledToSingle = {"*": true};
 	cMODE_MULT.prototype.Calculate = function (arg) {
 		function modeMult(numArray) {
 			if (numArray.length < 1) {
@@ -8921,6 +8279,7 @@ function (window, undefined) {
 	cMODE_SNGL.prototype.constructor = cMODE_SNGL;
 	cMODE_SNGL.prototype.name = 'MODE.SNGL';
 	cMODE_SNGL.prototype.isXLFN = true;
+	cMODE_SNGL.prototype.enabledToSingle = {"*": true};
 	cMODE_SNGL.prototype.argumentsType = [[argType.array]];
 
 	/**
@@ -9298,14 +8657,14 @@ function (window, undefined) {
 			arg0.foreach(function (elem, r, c) {
 				if (elem instanceof cNumber) {
 					var a = normsinv(elem.getValue());
-					this.array[r][c] = isNaN(a) ? new cError(cErrorType.not_available) : new cNumber(a);
+					this.array[r][c] = (a instanceof cError) ? a : (isNaN(a.getValue()) ? new cError(cErrorType.not_available) : a);
 				} else {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
 			})
 		} else {
 			var a = normsinv(arg0.getValue());
-			return isNaN(a) ? new cError(cErrorType.not_available) : new cNumber(a);
+			return (a instanceof cError) ? a : (isNaN(a.getValue()) ? new cError(cErrorType.not_available) : a);
 		}
 		return arg0;
 	};
@@ -9339,38 +8698,24 @@ function (window, undefined) {
 	cPEARSON.prototype.argumentsMax = 2;
 	cPEARSON.prototype.arrayIndexes = {0: 1, 1: 1};
 	cPEARSON.prototype.argumentsType = [argType.array, argType.array];
+	cPEARSON.prototype.enabledToSingle = {"0": true, "1": true};
 	cPEARSON.prototype.Calculate = function (arg) {
 
 		function pearson(x, y) {
 
-			var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, xLength = 0, i;
-
-			if (x.length != y.length) {
-				return new cError(cErrorType.not_available);
-			}
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, i;
+				for (i = 0; i < x.length; i++) {
+					_x += x[i];
+					_y += y[i];
 				}
 
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
+				_x /= x.length;
+				_y /= y.length;
 
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				sumXDeltaYDelta += (x[i].getValue() - _x) * (y[i].getValue() - _y);
-				sqrXDelta += (x[i].getValue() - _x) * (x[i].getValue() - _x);
-				sqrYDelta += (y[i].getValue() - _y) * (y[i].getValue() - _y);
+				for (i = 0; i < x.length; i++) {
+					sumXDeltaYDelta += (x[i] - _x) * (y[i] - _y);
+					sqrXDelta += (x[i] - _x) * (x[i] - _x);
+					sqrYDelta += (y[i] - _y) * (y[i] - _y);
 
 			}
 
@@ -9381,29 +8726,12 @@ function (window, undefined) {
 			}
 		}
 
-		var arg0 = arg[0], arg1 = arg[1], arr0 = [], arr1 = [];
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
+			}
 
-		if (arg0 instanceof cArea) {
-			arr0 = arg0.getValue();
-		} else if (arg0 instanceof cArray) {
-			arg0.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg1 instanceof cArea) {
-			arr1 = arg1.getValue();
-		} else if (arg1 instanceof cArray) {
-			arg1.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return pearson(arr0, arr1);
+			return pearson(pairs.x, pairs.y);
 
 	};
 
@@ -9423,37 +8751,20 @@ function (window, undefined) {
 	cPERCENTILE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cPERCENTILE.prototype.arrayIndexes = {0: 1};
 	cPERCENTILE.prototype.argumentsType = [argType.number, argType.number];
+	cPERCENTILE.prototype.enabledToSingle = {"0": true};
 	cPERCENTILE.prototype.Calculate = function (arg) {
-		function percentile(argArray) {
-
-			var tA = [], A = argArray[0], alpha = argArray[1];
-
-			for (var i = 0; i < A.length; i++) {
-				for (var j = 0; j < A[i].length; j++) {
-					if (A[i][j] instanceof cError) {
-						return A[i][j];
-					} else if (A[i][j] instanceof cNumber) {
-						tA.push(A[i][j].getValue());
-					} else if (A[i][j] instanceof cBool) {
-						tA.push(A[i][j].tocNumber().getValue());
-					}
-				}
-			}
-
-			return getPercentile(tA, alpha);
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		var oArguments = this._prepareArguments(arg, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
+		var alpha = getStatisticalScalar(this, arg[1]);
+		if (alpha.error) {
+			return alpha.error;
 		}
-
-		return this._findArrayInNumberArguments(oArguments, percentile);
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
+		}
+		return getPercentile(values.values, alpha.values[0]);
 	};
 
 	/**
@@ -9473,37 +8784,20 @@ function (window, undefined) {
 	cPERCENTILE_EXC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cPERCENTILE_EXC.prototype.arrayIndexes = {0: 1};
 	cPERCENTILE_EXC.prototype.argumentsType = [argType.number, argType.number];
+	cPERCENTILE_EXC.prototype.enabledToSingle = {"0": true};
 	cPERCENTILE_EXC.prototype.Calculate = function (arg) {
-		function percentile(argArray) {
-
-			var tA = [], A = argArray[0], alpha = argArray[1];
-
-			for (var i = 0; i < A.length; i++) {
-				for (var j = 0; j < A[i].length; j++) {
-					if (A[i][j] instanceof cError) {
-						return A[i][j];
-					} else if (A[i][j] instanceof cNumber) {
-						tA.push(A[i][j].getValue());
-					} else if (A[i][j] instanceof cBool) {
-						tA.push(A[i][j].tocNumber().getValue());
-					}
-				}
-			}
-
-			return getPercentileExclusive(tA, alpha);
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		var oArguments = this._prepareArguments(arg, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
+		var alpha = getStatisticalScalar(this, arg[1]);
+		if (alpha.error) {
+			return alpha.error;
 		}
-
-		return this._findArrayInNumberArguments(oArguments, percentile);
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
+		}
+		return getPercentileExclusive(values.values, alpha.values[0]);
 	};
 
 	/**
@@ -9518,6 +8812,7 @@ function (window, undefined) {
 	cPERCENTILE_INC.prototype.constructor = cPERCENTILE_INC;
 	cPERCENTILE_INC.prototype.name = 'PERCENTILE.INC';
 	cPERCENTILE_INC.prototype.isXLFN = true;
+	cPERCENTILE_INC.prototype.enabledToSingle = {"0": true};
 	cPERCENTILE_INC.prototype.argumentsType = [argType.number, argType.number];
 
 	/**
@@ -9535,39 +8830,24 @@ function (window, undefined) {
 	cPERCENTRANK.prototype.argumentsMax = 3;
 	cPERCENTRANK.prototype.arrayIndexes = {0: 1};
 	cPERCENTRANK.prototype.argumentsType = [argType.number, argType.number, argType.number];
+	cPERCENTRANK.prototype.enabledToSingle = {"0": true};
 	cPERCENTRANK.prototype.Calculate = function (arg) {
-
-		var oArguments = this._prepareArguments(arg, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-		argClone[2] = argClone[2] ? argClone[2].tocNumber() : new cNumber(3);
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		function calcPercenTrank(argArray) {
-
-			var tA = [], A = argArray[0], fNum = argArray[1], k = argArray[2];
-
-			for (var i = 0; i < A.length; i++) {
-				for (var j = 0; j < A[i].length; j++) {
-					if (A[i][j] instanceof cError) {
-						return A[i][j];
-					} else if (A[i][j] instanceof cNumber) {
-						tA.push(A[i][j].getValue());
-					} else if (A[i][j] instanceof cBool) {
-						tA.push(A[i][j].tocNumber().getValue());
-					}
-				}
-			}
-
-			return percentrank(tA, fNum, k, true);
+		var number = getStatisticalScalar(this, arg[1]);
+		if (number.error) {
+			return number.error;
 		}
-
-		return this._findArrayInNumberArguments(oArguments, calcPercenTrank);
+		var significance = getStatisticalScalar(this, arg[2] ? arg[2] : new cNumber(3));
+		if (significance.error) {
+			return significance.error;
+		}
+		if (!values.values.length) {
+			return new cError(cErrorType.not_available);
+		}
+		return percentrank(values.values, number.values[0], significance.values[0], true);
 	};
 
 	/**
@@ -9586,39 +8866,24 @@ function (window, undefined) {
 	cPERCENTRANK_EXC.prototype.isXLFN = true;
 	cPERCENTRANK_EXC.prototype.arrayIndexes = {0: 1};
 	cPERCENTRANK_EXC.prototype.argumentsType = [argType.number, argType.number, argType.number];
+	cPERCENTRANK_EXC.prototype.enabledToSingle = {"0": true};
 	cPERCENTRANK_EXC.prototype.Calculate = function (arg) {
-
-		var oArguments = this._prepareArguments(arg, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-		argClone[2] = argClone[2] ? argClone[2].tocNumber() : new cNumber(3);
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		function calcPercenTrank(argArray) {
-
-			var tA = [], A = argArray[0], fNum = argArray[1], k = argArray[2];
-
-			for (var i = 0; i < A.length; i++) {
-				for (var j = 0; j < A[i].length; j++) {
-					if (A[i][j] instanceof cError) {
-						return A[i][j];
-					} else if (A[i][j] instanceof cNumber) {
-						tA.push(A[i][j].getValue());
-					} else if (A[i][j] instanceof cBool) {
-						tA.push(A[i][j].tocNumber().getValue());
-					}
-				}
-			}
-
-			return percentrank(tA, fNum, k);
+		var number = getStatisticalScalar(this, arg[1]);
+		if (number.error) {
+			return number.error;
 		}
-
-		return this._findArrayInNumberArguments(oArguments, calcPercenTrank);
+		var significance = getStatisticalScalar(this, arg[2] ? arg[2] : new cNumber(3));
+		if (significance.error) {
+			return significance.error;
+		}
+		if (!values.values.length) {
+			return new cError(cErrorType.not_available);
+		}
+		return percentrank(values.values, number.values[0], significance.values[0]);
 	};
 
 	/**
@@ -9633,6 +8898,7 @@ function (window, undefined) {
 	cPERCENTRANK_INC.prototype.constructor = cPERCENTRANK_INC;
 	cPERCENTRANK_INC.prototype.name = 'PERCENTRANK.INC';
 	cPERCENTRANK_INC.prototype.isXLFN = true;
+	cPERCENTRANK_INC.prototype.enabledToSingle = {"0": true};
 	cPERCENTRANK_INC.prototype.argumentsType = [argType.number, argType.number, argType.number];
 
 	/**
@@ -9664,7 +8930,7 @@ function (window, undefined) {
 		function permut(argArray) {
 			var n = Math.floor(argArray[0]);
 			var k = Math.floor(argArray[1]);
-			if (n <= 0 || k <= 0 || n < k) {
+			if (n <= 0 || k < 0 || n < k) {
 				return new cError(cErrorType.not_numeric);
 			}
 
@@ -9788,6 +9054,30 @@ function (window, undefined) {
 				return new cError(cErrorType.not_numeric);
 			}
 
+			// beyond these values the powers and factorials overflow: sum the terms around the mean from their logarithms
+			if (_x > 170 || _l > 170) {
+				var logTerm = function (k) {
+					return k * Math.log(_l) - _l - getLogGamma(k + 1);
+				};
+				if (_l === 0) {
+					return new cNumber(f || _x === 0 ? 1 : 0);
+				}
+				if (!f) {
+					return new cNumber(Math.exp(logTerm(_x)));
+				}
+				var width = 40 * Math.sqrt(_l) + 40, last = Math.min(_x, Math.ceil(_l + width)), tail = 0;
+				if (_x < _l - width) {
+					return new cNumber(0);
+				}
+				for (var n = Math.max(0, Math.floor(_l - width)), term = Math.exp(logTerm(n)); n <= last; n++) {
+					// the first terms can be too small for a number: compute them again until they count
+					term = term > 1e-290 ? term : Math.exp(logTerm(n));
+					tail += term;
+					term *= _l / (n + 1);
+				}
+				return new cNumber(Math.min(tail, 1));
+			}
+
 			if (f) {
 				var sum = 0;
 				for (var k = 0; k <= _x; k++) {
@@ -9834,6 +9124,7 @@ function (window, undefined) {
 	cPROB.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cPROB.prototype.arrayIndexes = {0: 1, 1: 1};
 	cPROB.prototype.argumentsType = [argType.array, argType.array, argType.number, argType.number];
+	cPROB.prototype.enabledToSingle = {"0": true, "1": true};
 	cPROB.prototype.Calculate = function (arg) {
 
 		function prob(x, p, l, u) {
@@ -9945,49 +9236,27 @@ function (window, undefined) {
 	cQUARTILE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cQUARTILE.prototype.arrayIndexes = {0: 1};
 	cQUARTILE.prototype.argumentsType = [argType.number, argType.number];
+	cQUARTILE.prototype.enabledToSingle = {"0": true};
 	cQUARTILE.prototype.Calculate = function (arg) {
-
-		var oArguments = this._prepareArguments(arg, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		function quartile(argArray) {
-
-			var A = argArray[0];
-			var fFlag = Math.floor(argArray[1]);
-			var tA = [];
-
-			for (var i = 0; i < A.length; i++) {
-				for (var j = 0; j < A[i].length; j++) {
-					if (A[i][j] instanceof cError) {
-						return A[i][j];
-					} else if (A[i][j] instanceof cNumber || A[i][j] instanceof cEmpty) {
-						tA.push(A[i][j].getValue());
-					} else if (A[i][j] instanceof cBool) {
-						tA.push(A[i][j].tocNumber().getValue());
-					}
-				}
-			}
-
-			var nSize = tA.length;
-			if (tA.length < 1 || nSize === 0) {
-				return new cError(cErrorType.not_available);
-			} else if (fFlag < 0.0 || fFlag > 4.0) {
-				return new cError(cErrorType.not_numeric);
-			} else if (nSize === 1) {
-				return new cNumber(tA[0]);
-			}
-
-			return fFlag === 2 ? getMedian(tA) : getPercentile(tA, 0.25 * fFlag);
+		var quart = getStatisticalScalar(this, arg[1]);
+		if (quart.error) {
+			return quart.error;
 		}
-
-		return this._findArrayInNumberArguments(oArguments, quartile);
+		var flag = Math.floor(quart.values[0]);
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
+		}
+		if (flag < 0 || flag > 4) {
+			return new cError(cErrorType.not_numeric);
+		}
+		if (values.values.length === 1) {
+			return new cNumber(values.values[0]);
+		}
+		return flag === 2 ? getMedian(values.values) : getPercentile(values.values, 0.25 * flag);
 	};
 
 	/**
@@ -10007,49 +9276,24 @@ function (window, undefined) {
 	cQUARTILE_EXC.prototype.isXLFN = true;
 	cQUARTILE_EXC.prototype.arrayIndexes = {0: 1};
 	cQUARTILE_EXC.prototype.argumentsType = [argType.number, argType.number];
+	cQUARTILE_EXC.prototype.enabledToSingle = {"0": true};
 	cQUARTILE_EXC.prototype.Calculate = function (arg) {
-
-		var oArguments = this._prepareArguments(arg, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		function quartile(argArray) {
-
-			var A = argArray[0];
-			var fFlag = Math.floor(argArray[1]);
-			var tA = [];
-
-			for (var i = 0; i < A.length; i++) {
-				for (var j = 0; j < A[i].length; j++) {
-					if (A[i][j] instanceof cError) {
-						return A[i][j];
-					} else if (A[i][j] instanceof cNumber) {
-						tA.push(A[i][j].getValue());
-					} else if (A[i][j] instanceof cBool) {
-						tA.push(A[i][j].tocNumber().getValue());
-					}
-				}
-			}
-
-			var nSize = tA.length;
-			if (tA.length < 1 || nSize === 0) {
-				return new cError(cErrorType.not_available);
-			} else if (fFlag <= 0.0 || fFlag >= 4.0) {
-				return new cError(cErrorType.not_numeric);
-			} else if (nSize === 1) {
-				return new cNumber(tA[0]);
-			}
-
-			return fFlag === 2 ? getMedian(tA) : getPercentileExclusive(tA, 0.25 * fFlag);
+		var quart = getStatisticalScalar(this, arg[1]);
+		if (quart.error) {
+			return quart.error;
 		}
-
-		return this._findArrayInNumberArguments(oArguments, quartile);
+		var flag = Math.floor(quart.values[0]);
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
+		}
+		if (flag <= 0 || flag >= 4) {
+			return new cError(cErrorType.not_numeric);
+		}
+		return flag === 2 ? getMedian(values.values) : getPercentileExclusive(values.values, 0.25 * flag);
 	};
 
 	/**
@@ -10064,6 +9308,7 @@ function (window, undefined) {
 	cQUARTILE_INC.prototype.constructor = cQUARTILE_INC;
 	cQUARTILE_INC.prototype.name = 'QUARTILE.INC';
 	cQUARTILE_INC.prototype.isXLFN = true;
+	cQUARTILE_INC.prototype.enabledToSingle = {"0": true};
 	cQUARTILE_INC.prototype.argumentsType = [argType.number, argType.number];
 
 	/**
@@ -10080,6 +9325,7 @@ function (window, undefined) {
 	cRANK.prototype.argumentsMax = 3;
 	cRANK.prototype.arrayIndexes = {1: 1};
 	cRANK.prototype.argumentsType = [argType.number, argType.reference, argType.logical];
+	cRANK.prototype.enabledToSingle = {"1": true};
 	cRANK.prototype.Calculate = function (arg) {
 		var oArguments = this._prepareArguments(arg, arguments[1], true, [null, cElementType.array]);
 		var argClone = oArguments.args;
@@ -10137,6 +9383,7 @@ function (window, undefined) {
 	cRANK_AVG.prototype.isXLFN = true;
 	cRANK_AVG.prototype.arrayIndexes = {1: 1};
 	cRANK_AVG.prototype.argumentsType = [argType.number, argType.reference, argType.logical];
+	cRANK_AVG.prototype.enabledToSingle = {"1": true};
 	cRANK_AVG.prototype.Calculate = function (arg) {
 		var oArguments = this._prepareArguments(arg, arguments[1], true, [null, cElementType.array]);
 		var argClone = oArguments.args;
@@ -10190,6 +9437,7 @@ function (window, undefined) {
 	cRANK_EQ.prototype.constructor = cRANK_EQ;
 	cRANK_EQ.prototype.name = 'RANK.EQ';
 	cRANK_EQ.prototype.isXLFN = true;
+	cRANK_EQ.prototype.enabledToSingle = {"1": true};
 	cRANK_EQ.prototype.argumentsType = [argType.number, argType.reference, argType.logical];
 
 	/**
@@ -10206,38 +9454,24 @@ function (window, undefined) {
 	cRSQ.prototype.argumentsMax = 2;
 	cRSQ.prototype.arrayIndexes = {0: 1, 1: 1};
 	cRSQ.prototype.argumentsType = [argType.array, argType.array];
+	cRSQ.prototype.enabledToSingle = {"0": true, "1": true};
 	cRSQ.prototype.Calculate = function (arg) {
 
 		function rsq(x, y) {
 
-			var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, xLength = 0, i;
-
-			if (x.length != y.length) {
-				return new cError(cErrorType.not_available);
-			}
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, i;
+				for (i = 0; i < x.length; i++) {
+					_x += x[i];
+					_y += y[i];
 				}
 
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
+				_x /= x.length;
+				_y /= y.length;
 
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				sumXDeltaYDelta += (x[i].getValue() - _x) * (y[i].getValue() - _y);
-				sqrXDelta += (x[i].getValue() - _x) * (x[i].getValue() - _x);
-				sqrYDelta += (y[i].getValue() - _y) * (y[i].getValue() - _y);
+				for (i = 0; i < x.length; i++) {
+					sumXDeltaYDelta += (x[i] - _x) * (y[i] - _y);
+					sqrXDelta += (x[i] - _x) * (x[i] - _x);
+					sqrYDelta += (y[i] - _y) * (y[i] - _y);
 
 			}
 
@@ -10249,29 +9483,12 @@ function (window, undefined) {
 		}
 
 
-		var arg0 = arg[0], arg1 = arg[1], arr0 = [], arr1 = [];
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
+			}
 
-		if (arg0 instanceof cArea) {
-			arr0 = arg0.getValue();
-		} else if (arg0 instanceof cArray) {
-			arg0.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg1 instanceof cArea) {
-			arr1 = arg1.getValue();
-		} else if (arg1 instanceof cArray) {
-			arg1.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return rsq(arr0, arr1);
+			return rsq(pairs.x, pairs.y);
 
 	};
 
@@ -10290,48 +9507,13 @@ function (window, undefined) {
 	cSKEW.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSKEW.prototype.argumentsType = [[argType.number]];
 	cSKEW.prototype.isXLFN = true;
+	cSKEW.prototype.enabledToSingle = {"*": true};
 	cSKEW.prototype.Calculate = function (arg) {
-
-		const arr0 = [];
-
-		for (let j = 0; j < arg.length; j++) {
-
-			if (arg[j].type === cElementType.array || arg[j].type === cElementType.cellsRange || arg[j].type === cElementType.cellsRange3D) {
-				let dimensions = arg[j].getDimensions();
-
-				for (let row = 0; row < dimensions.row; row++) {
-					for (let col = 0; col < dimensions.col; col++) {
-						let elem = arg[j].getValueByRowCol ? arg[j].getValueByRowCol(row,col) : arg[j].getElementRowCol(row,col);
-						if (!elem) {
-							continue;
-						}
-
-						if (elem.type === cElementType.number) {
-							arr0.push(elem);
-						} else if (elem.type === cElementType.error) {
-							return elem;
-						}
-
-					}
-				}
-
-			} else if (arg[j].type === cElementType.cell || arg[j].type === cElementType.cell3D) {
-				let a = arg[j].getValue();
-				if (a && a.type === cElementType.number) {
-					arr0.push(a);
-				}
-			} else if (arg[j].type === cElementType.number) {
-				arr0.push(arg[j]);
-			} else if (arg[j].type === cElementType.string || arg[j].type === cElementType.empty || arg[j].type === cElementType.bool) {
-				continue;
-			} else if (arg[j].type === cElementType.error) {
-				return arg[j];
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		let values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-		return skew(arr0);
+		return skew(values.values);
 	};
 
 	/**
@@ -10349,47 +9531,13 @@ function (window, undefined) {
 	cSKEW_P.prototype.isXLFN = true;
 	cSKEW_P.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSKEW_P.prototype.argumentsType = [[argType.number]];
+	cSKEW_P.prototype.enabledToSingle = {"*": true};
 	cSKEW_P.prototype.Calculate = function (arg) {
-
-		const arr0 = [];
-
-		for (let j = 0; j < arg.length; j++) {
-
-			if (arg[j].type === cElementType.array || arg[j].type === cElementType.cellsRange || arg[j].type === cElementType.cellsRange3D) {
-				let dimensions = arg[j].getDimensions();
-
-				for (let row = 0; row < dimensions.row; row++) {
-					for (let col = 0; col < dimensions.col; col++) {
-						let elem = arg[j].getValueByRowCol ? arg[j].getValueByRowCol(row,col) : arg[j].getElementRowCol(row,col);
-						if (!elem) {
-							continue;
-						}
-
-						if (elem.type === cElementType.number) {
-							arr0.push(elem);
-						} else if (elem.type === cElementType.error) {
-							return elem;
-						}
-					}
-				}
-
-			} else if (arg[j].type === cElementType.cell || arg[j].type === cElementType.cell3D) {
-				let a = arg[j].getValue();
-				if (a && a.type === cElementType.number) {
-					arr0.push(a);
-				}
-			} else if (arg[j].type === cElementType.number) {
-				arr0.push(arg[j]);
-			} else if (arg[j].type === cElementType.string || arg[j].type === cElementType.empty || arg[j].type === cElementType.bool) {
-				continue;
-			} else if (arg[j].type === cElementType.error) {
-				return arg[j];
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		let values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-		return skew(arr0, true);
+		return skew(values.values, true);
 	};
 
 	/**
@@ -10406,37 +9554,23 @@ function (window, undefined) {
 	cSLOPE.prototype.argumentsMax = 2;
 	cSLOPE.prototype.arrayIndexes = {0: 1, 1: 1};
 	cSLOPE.prototype.argumentsType = [argType.array, argType.array];
+	cSLOPE.prototype.enabledToSingle = {"0": true, "1": true};
 	cSLOPE.prototype.Calculate = function (arg) {
 
 		function slope(y, x) {
 
-			var sumXDeltaYDelta = 0, sqrXDelta = 0, _x = 0, _y = 0, xLength = 0, i;
-
-			if (x.length != y.length) {
-				return new cError(cErrorType.not_available);
-			}
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				var sumXDeltaYDelta = 0, sqrXDelta = 0, _x = 0, _y = 0, i;
+				for (i = 0; i < x.length; i++) {
+					_x += x[i];
+					_y += y[i];
 				}
 
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
+				_x /= x.length;
+				_y /= y.length;
 
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				sumXDeltaYDelta += (x[i].getValue() - _x) * (y[i].getValue() - _y);
-				sqrXDelta += (x[i].getValue() - _x) * (x[i].getValue() - _x);
+				for (i = 0; i < x.length; i++) {
+					sumXDeltaYDelta += (x[i] - _x) * (y[i] - _y);
+					sqrXDelta += (x[i] - _x) * (x[i] - _x);
 
 			}
 
@@ -10448,29 +9582,12 @@ function (window, undefined) {
 		}
 
 
-		var arg0 = arg[0], arg1 = arg[1], arr0 = [], arr1 = [];
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
+			}
 
-		if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
-			arr0 = arg0.getValue();
-		} else if (arg0 instanceof cArray) {
-			arg0.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg1 instanceof cArea || arg1 instanceof cArea3D) {
-			arr1 = arg1.getValue();
-		} else if (arg1 instanceof cArray) {
-			arg1.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return slope(arr0, arr1);
+			return slope(pairs.x, pairs.y);
 
 	};
 
@@ -10489,80 +9606,26 @@ function (window, undefined) {
 	cSMALL.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cSMALL.prototype.arrayIndexes = {0: 1};
 	cSMALL.prototype.argumentsType = [argType.number, argType.number];
+	cSMALL.prototype.enabledToSingle = {"0": true};
 	cSMALL.prototype.Calculate = function (arg) {
-
-		function frequency(A, k) {
-
-			var tA = [];
-
-			for (var i = 0; i < A.length; i++) {
-				for (var j = 0; j < A[i].length; j++) {
-					if (A[i][j] instanceof cError) {
-						return A[i][j];
-					} else if (A[i][j] instanceof cNumber) {
-						tA.push(A[i][j].getValue());
-					} /*else if (A[i][j] instanceof cBool) {
-						tA.push(A[i][j].tocNumber().getValue());
-					}*/
-				}
-			}
-
-			tA.sort(fSortAscending);
-
-			if (k.getValue() > tA.length || k.getValue() <= 0) {
-				return new cError(cErrorType.not_numeric);
-			} else {
-				return new cNumber(tA[k.getValue() - 1]);
-			}
+		let values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-
-		function actionArray(elem, r, c) {
-			var e = elem.tocNumber();
-
-			if (e instanceof cError) {
-				retArr.addElement(e);
-			}
-
-			retArr.addElement(frequency(arg0, e));
+		let rank = getStatisticalScalar(this, arg[1]);
+		if (rank.error) {
+			return rank.error;
 		}
-
-		let arg0 = arg[0], arg1 = arg[1], retArr = new cArray();
-		if ((arg0.type !== cElementType.array && arg0.type !== cElementType.cellsRange && arg0.type !== cElementType.cellsRange3D) &&
-			(arg1.type !== cElementType.array && arg1.type !== cElementType.cellsRange && arg1.type !== cElementType.cellsRange3D)) {
-			/* value to value */
-			arg0 = arg0.tocNumber();
-			arg1 = arg1.tocNumber();
-
-			if (arg0.type === cElementType.error) {
-				return arg0;
-			}
-			if (arg1.type === cElementType.error) {
-				return arg1;
-			}
-			if (arg1.getValue() !== 1) {
-				return new cError(cErrorType.not_numeric);
-			}
-
-			return arg0;
-		}
-
-		if (cElementType.cellsRange === arg0.type || cElementType.array === arg0.type) {
-			arg0 = arg0.getMatrix(this.excludeHiddenRows, this.excludeErrorsVal, this.excludeNestedStAg);
-		} else if (cElementType.cellsRange3D === arg0.type) {
-			arg0 = arg0.getMatrix(this.excludeHiddenRows, this.excludeErrorsVal, this.excludeNestedStAg)[0];
-		} else {
+		if (!values.values.length) {
 			return new cError(cErrorType.not_numeric);
 		}
-
-		if (cElementType.cellsRange === arg0.type || cElementType.cellsRange3D === arg0.type) {
-			arg1 = arg1.cross(arguments[1]);
-		} else if (cElementType.array === arg0.type) {
-			arg1.foreach(actionArray);
-			return retArr;
+		values.values.sort(fSortAscending);
+		let k = Math.floor(rank.values[0]);
+		// Excel compares the rank with the count before it truncates it
+		if (rank.values[0] > values.values.length || k <= 0) {
+			return new cError(cErrorType.not_numeric);
 		}
-
-		return frequency(arg0, arg1);
-
+		return new cNumber(values.values[k - 1]);
 	};
 
 	/**
@@ -10641,59 +9704,17 @@ function (window, undefined) {
 	cSTDEV.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cSTDEV.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSTDEV.prototype.argumentsType = [[argType.number]];
+	cSTDEV.prototype.enabledToSingle = {"*": true};
 	cSTDEV.prototype.Calculate = function (arg) {
-		var i, element, count = 0, sum = new cNumber(0), member = [];
-		for (i = 0; i < arg.length; i++) {
-			element = arg[i];
-			if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
-				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					var _argV = element.getValue();
-					if (cElementType.number === _argV.type) {
-						member.push(_argV);
-						sum = _func[sum.type][_argV.type](sum, _argV, "+");
-						count++;
-					}
-				}
-			} else if (cElementType.cellsRange === element.type || cElementType.cellsRange3D === element.type) {
-				var _argAreaValue = element.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal,
-					this.excludeNestedStAg);
-				for (var j = 0; j < _argAreaValue.length; j++) {
-					var __arg = _argAreaValue[j];
-					if (cElementType.number === __arg.type) {
-						member.push(__arg);
-						sum = _func[sum.type][__arg.type](sum, __arg, "+");
-						count++;
-					}
-				}
-			} else if (cElementType.array === element.type) {
-				element.foreach(function (elem) {
-					var e = elem.tocNumber();
-					if (cElementType.number === e.type) {
-						member.push(e);
-						sum = _func[sum.type][e.type](sum, e, "+");
-						count++;
-					}
-				})
-			} else {
-				element = element.tocNumber();
-				if (cElementType.number === element.type) {
-					member.push(element);
-					sum = _func[sum.type][element.type](sum, element, "+");
-					count++;
-				}
-			}
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-		var average = sum.getValue() / count, res = 0, av;
-		for (i = 0; i < member.length; i++) {
-			av = member[i] - average;
-			res += av * av;
+		var variance = getSampleVariance(values.values);
+		if (variance instanceof cError) {
+			return variance;
 		}
-
-		if (1 === count) {
-			return new cError(cErrorType.division_by_zero);
-		}
-
-		return new cNumber(Math.sqrt(res / (count - 1)));
+		return new cNumber(Math.sqrt(variance.getValue()));
 	};
 
 	/**
@@ -10708,6 +9729,7 @@ function (window, undefined) {
 	cSTDEV_S.prototype.constructor = cSTDEV_S;
 	cSTDEV_S.prototype.name = 'STDEV.S';
 	cSTDEV_S.prototype.isXLFN = true;
+	cSTDEV_S.prototype.enabledToSingle = {"*": true};
 	cSTDEV_S.prototype.argumentsType = [[argType.number]];
 
 	/**
@@ -10724,51 +9746,17 @@ function (window, undefined) {
 	cSTDEVA.prototype.argumentsMin = 1;
 	cSTDEVA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSTDEVA.prototype.argumentsType = [[argType.number]];
+	cSTDEVA.prototype.enabledToSingle = {"*": true};
 	cSTDEVA.prototype.Calculate = function (arg) {
-		var count = 0, sum = new cNumber(0), member = [], i;
-		for (i = 0; i < arg.length; i++) {
-			var _arg = arg[i];
-			if (_arg instanceof cRef || _arg instanceof cRef3D) {
-				var _argV = _arg.getValue().tocNumber();
-				if (_argV instanceof cNumber) {
-					member.push(_argV);
-					sum = _func[sum.type][_argV.type](sum, _argV, "+");
-					count++;
-				}
-			} else if (_arg instanceof cArea || _arg instanceof cArea3D) {
-				var _argAreaValue = _arg.getValue();
-				for (var j = 0; j < _argAreaValue.length; j++) {
-					var __arg = _argAreaValue[j].tocNumber();
-					if (__arg instanceof cNumber) {
-						member.push(__arg);
-						sum = _func[sum.type][__arg.type](sum, __arg, "+");
-						count++;
-					}
-				}
-			} else if (_arg instanceof cArray) {
-				_arg.foreach(function (elem) {
-					var e = elem.tocNumber();
-					if (e instanceof cNumber) {
-						member.push(e);
-						sum = _func[sum.type][e.type](sum, e, "+");
-						count++;
-					}
-				})
-			} else {
-				_arg = _arg.tocNumber();
-				if (_arg instanceof cNumber) {
-					member.push(_arg);
-					sum = _func[sum.type][_arg.type](sum, _arg, "+");
-					count++;
-				}
-			}
+		var values = getStatisticalValues(this, arg, {countText: true});
+		if (values.error) {
+			return values.error;
 		}
-		var average = sum.getValue() / count, res = 0, av;
-		for (i = 0; i < member.length; i++) {
-			av = member[i] - average;
-			res += av * av;
+		var variance = getSampleVariance(values.values);
+		if (variance instanceof cError) {
+			return variance;
 		}
-		return new cNumber(Math.sqrt(res / (count - 1)));
+		return new cNumber(Math.sqrt(variance.getValue()));
 	};
 
 	/**
@@ -10785,78 +9773,17 @@ function (window, undefined) {
 	cSTDEVP.prototype.argumentsMin = 1;
 	cSTDEVP.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSTDEVP.prototype.argumentsType = [[argType.number]];
+	cSTDEVP.prototype.enabledToSingle = {"*": true};
 	cSTDEVP.prototype.Calculate = function (arg) {
-		function _var(x) {
-			var i, tA = [], sumSQRDeltaX = 0, _x = 0, xLength = 0;
-			for (i = 0; i < x.length; i++) {
-
-				if (cElementType.number === x[i].type) {
-					_x += x[i].getValue();
-					tA.push(x[i].getValue());
-					xLength++;
-				} else if (cElementType.error === x[i].type) {
-					return x[i];
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-				sumSQRDeltaX += (tA[i] - _x) * (tA[i] - _x)
-			}
-
-			return new cNumber(isNaN(_x) ? new cError(cErrorType.division_by_zero) : Math.sqrt(sumSQRDeltaX / xLength));
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		var element, arr0 = [];
-		var error;
-		for (var j = 0; j < arg.length; j++) {
-			element = arg[j];
-			if (cElementType.cellsRange === element.type || cElementType.cellsRange3D === element.type) {
-				var _arrVal = element.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal, this.excludeNestedStAg);
-				_arrVal.forEach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
-				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					var a = element.getValue();
-					if (cElementType.number === a.type) {
-						arr0.push(a);
-					} else if (cElementType.error === a.type) {
-						return a;
-					}
-				}
-			} else if (cElementType.array === element.type) {
-				element.foreach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.number === element.type || cElementType.bool === element.type) {
-				arr0.push(element.tocNumber());
-			} else if (cElementType.string === element.type || cElementType.empty === element.type) {
-				arr0.push(new cNumber(0));
-			} else if (cElementType.error === element.type) {
-				return element;
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		var variance = getPopulationVariance(values.values);
+		if (variance instanceof cError) {
+			return variance;
 		}
-		return _var(arr0);
+		return new cNumber(Math.sqrt(variance.getValue()));
 	};
 
 	/**
@@ -10870,6 +9797,7 @@ function (window, undefined) {
 	cSTDEV_P.prototype.constructor = cSTDEV_P;
 	cSTDEV_P.prototype.name = 'STDEV.P';
 	cSTDEV_P.prototype.isXLFN = true;
+	cSTDEV_P.prototype.enabledToSingle = {"*": true};
 	cSTDEV_P.prototype.argumentsType = [[argType.number]];
 
 	/**
@@ -10886,78 +9814,17 @@ function (window, undefined) {
 	cSTDEVPA.prototype.argumentsMin = 1;
 	cSTDEVPA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSTDEVPA.prototype.argumentsType = [[argType.number]];
+	cSTDEVPA.prototype.enabledToSingle = {"*": true};
 	cSTDEVPA.prototype.Calculate = function (arg) {
-
-		function _var(x) {
-
-			var tA = [], sumSQRDeltaX = 0, _x = 0, xLength = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					_x += x[i].getValue();
-					tA.push(x[i].getValue());
-					xLength++;
-				} else if (x[i] instanceof cError) {
-					return x[i];
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				sumSQRDeltaX += (tA[i] - _x) * (tA[i] - _x)
-
-			}
-
-			return new cNumber(Math.sqrt(sumSQRDeltaX / xLength));
-
+		var values = getStatisticalValues(this, arg, {countText: true});
+		if (values.error) {
+			return values.error;
 		}
-
-		var arr0 = [];
-
-		for (var j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber || elem instanceof cError) {
-						arr0.push(elem);
-					} else if (elem instanceof cBool) {
-						arr0.push(elem.tocNumber());
-					} else if (elem instanceof cString) {
-						arr0.push(new cNumber(0));
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				var a = arg[j].getValue();
-				if (a instanceof cNumber || a instanceof cError) {
-					arr0.push(a);
-				} else if (a instanceof cBool) {
-					arr0.push(a.tocNumber());
-				} else if (a instanceof cString) {
-					arr0.push(new cNumber(0));
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber || elem instanceof cError) {
-						arr0.push(elem);
-					} else if (elem instanceof cBool) {
-						arr0.push(elem.tocNumber());
-					} else if (elem instanceof cString) {
-						arr0.push(new cNumber(0));
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString) {
-				arr0.push(new cNumber(0));
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
+		var variance = getPopulationVariance(values.values);
+		if (variance instanceof cError) {
+			return variance;
 		}
-		return _var(arr0);
+		return new cNumber(Math.sqrt(variance.getValue()));
 	};
 
 	/**
@@ -10974,74 +9841,43 @@ function (window, undefined) {
 	cSTEYX.prototype.argumentsMax = 2;
 	cSTEYX.prototype.arrayIndexes = {0: 1, 1: 1};
 	cSTEYX.prototype.argumentsType = [argType.array, argType.array];
+	cSTEYX.prototype.enabledToSingle = {"0": true, "1": true};
 	cSTEYX.prototype.Calculate = function (arg) {
 
 		function steyx(y, x) {
 
-			var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, xLength = 0, i;
-
-			if (x.length != y.length) {
-				return new cError(cErrorType.not_available);
-			}
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
+				var sumXDeltaYDelta = 0, sqrXDelta = 0, sqrYDelta = 0, _x = 0, _y = 0, i;
+				for (i = 0; i < x.length; i++) {
+					_x += x[i];
+					_y += y[i];
 				}
 
-				_x += x[i].getValue();
-				_y += y[i].getValue();
-				xLength++;
-			}
+				_x /= x.length;
+				_y /= y.length;
 
-			_x /= xLength;
-			_y /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				if (!(x[i] instanceof cNumber && y[i] instanceof cNumber)) {
-					continue;
-				}
-
-				sumXDeltaYDelta += (x[i].getValue() - _x) * (y[i].getValue() - _y);
-				sqrXDelta += (x[i].getValue() - _x) * (x[i].getValue() - _x);
-				sqrYDelta += (y[i].getValue() - _y) * (y[i].getValue() - _y);
+				for (i = 0; i < x.length; i++) {
+					sumXDeltaYDelta += (x[i] - _x) * (y[i] - _y);
+					sqrXDelta += (x[i] - _x) * (x[i] - _x);
+					sqrYDelta += (y[i] - _y) * (y[i] - _y);
 
 			}
 
 
-			if (sqrXDelta == 0 || sqrYDelta == 0 || xLength < 3) {
+			if (sqrXDelta == 0 || sqrYDelta == 0 || x.length < 3) {
 				return new cError(cErrorType.division_by_zero);
 			} else {
 				return new cNumber(
-					Math.sqrt((1 / (xLength - 2)) * (sqrYDelta - sumXDeltaYDelta * sumXDeltaYDelta / sqrXDelta)));
+					Math.sqrt((1 / (x.length - 2)) * (sqrYDelta - sumXDeltaYDelta * sumXDeltaYDelta / sqrXDelta)));
 			}
 		}
 
 
-		var arg0 = arg[0], arg1 = arg[1], arr0 = [], arr1 = [];
+			var pairs = collectPairedNumbers(arg[0], arg[1]);
+			if (pairs instanceof cError) {
+				return pairs;
+			}
 
-		if (arg0 instanceof cArea) {
-			arr0 = arg0.getValue();
-		} else if (arg0 instanceof cArray) {
-			arg0.foreach(function (elem) {
-				arr0.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg1 instanceof cArea) {
-			arr1 = arg1.getValue();
-		} else if (arg1 instanceof cArray) {
-			arg1.foreach(function (elem) {
-				arr1.push(elem);
-			});
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return steyx(arr0, arr1);
+			return steyx(pairs.x, pairs.y);
 
 	};
 
@@ -11074,7 +9910,7 @@ function (window, undefined) {
 
 		var calcTDist = function (argArray) {
 			var T = argArray[0];
-			var fDF = argArray[1];
+			var fDF = Math.floor(argArray[1]);
 			var nType = argArray[2];
 
 			var res = getTDist(T, fDF, nType);
@@ -11118,7 +9954,7 @@ function (window, undefined) {
 
 		var calcTDist = function (argArray) {
 			var T = argArray[0];
-			var fDF = argArray[1];
+			var fDF = Math.floor(argArray[1]);
 			var bCumulative = argArray[2];
 
 			var res = getTDist(T, fDF, bCumulative ? 4 : 3);
@@ -11160,7 +9996,7 @@ function (window, undefined) {
 
 		var calcTDist = function (argArray) {
 			var T = argArray[0];
-			var fDF = argArray[1];
+			var fDF = Math.floor(argArray[1]);
 
 			if (fDF < 1 || T < 0) {
 				return new cError(cErrorType.not_numeric);
@@ -11356,6 +10192,7 @@ function (window, undefined) {
 	cTREND.prototype.arrayIndexes = {0: 1, 1: 1, 2: 1};
 	cTREND.prototype.argumentsType = [argType.reference, argType.reference, argType.reference, argType.logical];
 	cTREND.prototype.numFormat = AscCommonExcel.cNumFormatNone;
+	cTREND.prototype.enabledToSingle = {"*": true};
 	cTREND.prototype.Calculate = function (arg) {
 		let prepeareArgs = prepeareGrowthTrendCalculation(this, arg);
 		if (cElementType.error === prepeareArgs.type) {
@@ -11403,68 +10240,35 @@ function (window, undefined) {
 	cTRIMMEAN.prototype.argumentsMax = 2;
 	cTRIMMEAN.prototype.arrayIndexes = {0: 1};
 	cTRIMMEAN.prototype.argumentsType = [argType.number, argType.number];
+	cTRIMMEAN.prototype.enabledToSingle = {"0": true};
 	cTRIMMEAN.prototype.Calculate = function (arg) {
-
-		var arg2 = [arg[0], arg[1]];
-		//если первое значение строка
-		if (cElementType.string === arg[0].type || cElementType.bool === arg[0].type) {
-			return new cError(cErrorType.wrong_value_type);
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-		//если первое значение число
-		if (cElementType.number === arg[0].type) {
-			arg2[0] = new cArray();
-			arg2[0].addElement(arg[0]);
+		var percent = getStatisticalScalar(this, arg[1]);
+		if (percent.error) {
+			return percent.error;
 		}
-
-		var oArguments = this._prepareArguments(arg2, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
+		if (!values.values.length) {
+			return new cError(cErrorType.not_numeric);
 		}
-
-		var calcTrimMean = function (argArray) {
-			var arg0 = argArray[0];
-			var arg1 = argArray[1];
-
-			if (arg1 < 0.0 || arg1 >= 1.0) {
-				return new cError(cErrorType.not_numeric);
-			}
-
-			var arr = [];
-			for (var i = 0; i < arg0.length; i++) {
-				for (var j = 0; j < arg0[i].length; j++) {
-					if (cElementType.number === arg0[i][j].type) {
-						arr.push(arg0[i][j].getValue());
-					}
-				}
-			}
-
-			var aSortArray = arr.sort(fSortAscending);
-			var nSize = aSortArray.length;
-			if (nSize == 0) {
-				return new cError(cErrorType.not_numeric);
-			} else {
-
-				var nIndex = Math.floor(arg1 * nSize);
-				if (nIndex % 2 !== 0) {
-					nIndex--;
-				}
-				nIndex /= 2;
-
-				var fSum = 0.0;
-				for (var i = nIndex; i < nSize - nIndex; i++) {
-					fSum += aSortArray[i];
-				}
-
-				return new cNumber(fSum / (nSize - 2 * nIndex));
-			}
-		};
-
-		return this._findArrayInNumberArguments(oArguments, calcTrimMean);
+		var p = percent.values[0];
+		if (p < 0 || p >= 1) {
+			return new cError(cErrorType.not_numeric);
+		}
+		values.values.sort(fSortAscending);
+		var size = values.values.length;
+		var index = Math.floor(p * size);
+		if (index % 2 !== 0) {
+			index--;
+		}
+		index /= 2;
+		var sum = 0;
+		for (var i = index; i < size - index; i++) {
+			sum += values.values[i];
+		}
+		return new cNumber(sum / (size - 2 * index));
 	};
 
 	/**
@@ -11481,51 +10285,37 @@ function (window, undefined) {
 	cTTEST.prototype.argumentsMax = 4;
 	cTTEST.prototype.arrayIndexes = {0: 1, 1: 1};
 	cTTEST.prototype.argumentsType = [argType.array, argType.array, argType.number, argType.number];
+	cTTEST.prototype.enabledToSingle = {"0": true, "1": true};
 	cTTEST.prototype.Calculate = function (arg) {
 
-		var arg2 = [arg[0], arg[1], arg[2], arg[3]];
-		//если первое или второе значение строка
-		if (cElementType.string === arg[0].type || cElementType.bool === arg[0].type) {
-			return new cError(cErrorType.wrong_value_type);
+		var tails = arg[2].tocNumber();
+		var type = arg[3].tocNumber();
+		if (tails instanceof cError) {
+			return tails;
 		}
-		if (cElementType.string === arg[1].type || cElementType.bool === arg[1].type) {
-			return new cError(cErrorType.wrong_value_type);
+		if (type instanceof cError) {
+			return type;
 		}
-		//если первое или второе значение число
-		if (cElementType.number === arg[0].type) {
-			arg2[0] = new cArray();
-			arg2[0].addElement(arg[0]);
+		if (tails.getValue() !== 1 && tails.getValue() !== 2) {
+			return new cError(cErrorType.not_numeric);
 		}
-		if (cElementType.number === arg[1].type) {
-			arg2[1] = new cArray();
-			arg2[1].addElement(arg[1]);
+		if (type.getValue() !== 1 && type.getValue() !== 2 && type.getValue() !== 3) {
+			return new cError(cErrorType.not_numeric);
 		}
 
-		var oArguments = this._prepareArguments(arg2, arguments[1], true, [cElementType.array, cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[2] = argClone[2].tocNumber();
-		argClone[3] = argClone[3].tocNumber();//bool
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
-		}
-
-		var calcTTest = function (argArray) {
-			var arg0 = argArray[0];
-			var arg1 = argArray[1];
-			var arg2 = parseInt(argArray[2]);
-			var arg3 = parseInt(argArray[3]);
-
-			if (!(arg2 === 1 || arg2 === 2)) {
-				return new cError(cErrorType.not_numeric);
+			if (type.getValue() === 1) {
+				var pairs = collectPairedNumbers(arg[0], arg[1]);
+				if (pairs instanceof cError) {
+					return pairs;
+				}
+				return tTest([[0]], [[0]], tails.getValue(), type.getValue(), pairs);
 			}
 
-			return tTest(arg0, arg1, arg2, arg3);
-		};
-
-		return this._findArrayInNumberArguments(oArguments, calcTTest);
+			var values = collectIndependentNumbers(arg[0], arg[1]);
+			if (values instanceof cError) {
+				return values;
+			}
+			return tTest([values.x], [values.y], tails.getValue(), type.getValue());
 	};
 
 	/**
@@ -11539,6 +10329,7 @@ function (window, undefined) {
 	cT_TEST.prototype.constructor = cT_TEST;
 	cT_TEST.prototype.name = 'T.TEST';
 	cT_TEST.prototype.isXLFN = true;
+	cT_TEST.prototype.enabledToSingle = {"0": true, "1": true};
 	cT_TEST.prototype.argumentsType = [argType.array, argType.array, argType.number, argType.number];
 
 	/**
@@ -11555,85 +10346,13 @@ function (window, undefined) {
 	cVAR.prototype.argumentsMin = 1;
 	cVAR.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cVAR.prototype.argumentsType = [[argType.number]];
+	cVAR.prototype.enabledToSingle = {"*": true};
 	cVAR.prototype.Calculate = function (arg) {
-		function _var(x) {
-			if (x.length <= 1) {
-				return new cError(cErrorType.division_by_zero);
-			}
-
-			var i, tA = [], sumSQRDeltaX = 0, _x = 0, xLength = 0;
-			for (i = 0; i < x.length; i++) {
-
-				if (cElementType.number === x[i].type) {
-					_x += x[i].getValue();
-					tA.push(x[i].getValue());
-					xLength++;
-				} else if (cElementType.error === x[i].type) {
-					return x[i];
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-				sumSQRDeltaX += (tA[i] - _x) * (tA[i] - _x)
-			}
-
-			return new cNumber(sumSQRDeltaX / (xLength - 1))
-
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		var element, arr0 = [];
-
-		var error;
-		for (var j = 0; j < arg.length; j++) {
-			element = arg[j];
-			if (cElementType.cellsRange === element.type || cElementType.cellsRange3D === element.type) {
-				var _arrVal = element.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal, this.excludeNestedStAg);
-				_arrVal.forEach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
-				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					var a = element.getValue();
-					if (cElementType.number === a.type) {
-						arr0.push(a);
-					} else if (cElementType.error === a.type) {
-						return a;
-					}
-				}
-			} else if (cElementType.array === element.type) {
-				element.foreach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.number === element.type || cElementType.bool === element.type) {
-				arr0.push(element.tocNumber());
-			} else if (cElementType.string === element.type || cElementType.empty === element.type) {
-				continue;
-			} else if (cElementType.error === element.type) {
-				return element;
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
-		}
-		return _var(arr0);
-
+		return getSampleVariance(values.values);
 	};
 
 	/**
@@ -11650,82 +10369,13 @@ function (window, undefined) {
 	cVARA.prototype.argumentsMin = 1;
 	cVARA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cVARA.prototype.argumentsType = [[argType.number]];
+	cVARA.prototype.enabledToSingle = {"*": true};
 	cVARA.prototype.Calculate = function (arg) {
-
-		function _var(x) {
-
-			if (x.length < 1) {
-				return new cError(cErrorType.division_by_zero);
-			}
-
-			var tA = [], sumSQRDeltaX = 0, _x = 0, xLength = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					_x += x[i].getValue();
-					tA.push(x[i].getValue());
-					xLength++;
-				} else if (x[i] instanceof cError) {
-					return x[i];
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				sumSQRDeltaX += (tA[i] - _x) * (tA[i] - _x)
-
-			}
-
-			return new cNumber(sumSQRDeltaX / (xLength - 1))
-
+		var values = getStatisticalValues(this, arg, {countText: true});
+		if (values.error) {
+			return values.error;
 		}
-
-		var arr0 = [];
-
-		for (var j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber || elem instanceof cError) {
-						arr0.push(elem);
-					} else if (elem instanceof cBool) {
-						arr0.push(elem.tocNumber());
-					} else if (elem instanceof cString) {
-						arr0.push(new cNumber(0));
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				var a = arg[j].getValue();
-				if (a instanceof cNumber || a instanceof cError) {
-					arr0.push(a);
-				} else if (a instanceof cBool) {
-					arr0.push(a.tocNumber());
-				} else if (a instanceof cString) {
-					arr0.push(new cNumber(0));
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber || elem instanceof cError) {
-						arr0.push(elem);
-					} else if (elem instanceof cBool) {
-						arr0.push(elem.tocNumber());
-					} else if (a instanceof cString) {
-						arr0.push(new cNumber(0));
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString) {
-				arr0.push(new cNumber(0));
-			} else if (arg[j] instanceof cError) {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
-		}
-		return _var(arr0);
+		return getSampleVariance(values.values);
 	};
 
 	/**
@@ -11742,83 +10392,13 @@ function (window, undefined) {
 	cVARP.prototype.argumentsMin = 1;
 	cVARP.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cVARP.prototype.argumentsType = [[argType.number]];
+	cVARP.prototype.enabledToSingle = {"*": true};
 	cVARP.prototype.Calculate = function (arg) {
-		function _var(x) {
-			if (x.length < 1) {
-				return new cError(cErrorType.division_by_zero);
-			}
-
-			var tA = [], sumSQRDeltaX = 0, _x = 0, xLength = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (cElementType.number === x[i].type) {
-					_x += x[i].getValue();
-					tA.push(x[i].getValue());
-					xLength++;
-				} else if (cElementType.error === x[i].type) {
-					return x[i];
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-				sumSQRDeltaX += (tA[i] - _x) * (tA[i] - _x);
-			}
-
-			return new cNumber(sumSQRDeltaX / xLength);
-
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		var element, arr0 = [];
-		var error;
-		for (var j = 0; j < arg.length; j++) {
-			element = arg[j];
-			if (cElementType.cellsRange === element.type || cElementType.cellsRange3D === element.type) {
-				var _arrVal = element.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal, this.excludeNestedStAg);
-				_arrVal.forEach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
-				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					var a = element.getValue();
-					if (cElementType.number === a.type) {
-						arr0.push(a);
-					} else if (cElementType.error === a.type) {
-						return a;
-					}
-				}
-			} else if (cElementType.array === element.type) {
-				element.foreach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.number === element.type || cElementType.bool === element.type) {
-				arr0.push(element.tocNumber());
-			} else if (cElementType.string === element.type || cElementType.empty === element.type) {
-				arr0.push(new cNumber(0));
-			} else if (cElementType.error === element.type) {
-				return element;
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
-		}
-		return _var(arr0);
+		return getPopulationVariance(values.values);
 	};
 
 	/**
@@ -11833,6 +10413,7 @@ function (window, undefined) {
 	cVAR_P.prototype.constructor = cVAR_P;
 	cVAR_P.prototype.name = 'VAR.P';
 	cVAR_P.prototype.isXLFN = true;
+	cVAR_P.prototype.enabledToSingle = {"*": true};
 	cVAR_P.prototype.argumentsType = [[argType.number]];
 
 	/**
@@ -11850,82 +10431,13 @@ function (window, undefined) {
 	cVAR_S.prototype.isXLFN = true;
 	cVAR_S.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cVAR_S.prototype.argumentsType = [[argType.number]];
+	cVAR_S.prototype.enabledToSingle = {"*": true};
 	cVAR_S.prototype.Calculate = function (arg) {
-		function _var(x) {
-			if (x.length <= 1) {
-				return new cError(cErrorType.division_by_zero);
-			}
-
-			var tA = [], sumSQRDeltaX = 0, _x = 0, xLength = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (cElementType.number === x[i].type) {
-					_x += x[i].getValue();
-					tA.push(x[i].getValue());
-					xLength++;
-				} else if (cElementType.error === x[i].type) {
-					return x[i];
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-				sumSQRDeltaX += (tA[i] - _x) * (tA[i] - _x);
-			}
-
-			return new cNumber(sumSQRDeltaX / (xLength - 1));
+		var values = getStatisticalValues(this, arg);
+		if (values.error) {
+			return values.error;
 		}
-
-		var element, arr0 = [];
-		var error;
-		for (var j = 0; j < arg.length; j++) {
-			element = arg[j];
-			if (cElementType.cellsRange === element.type || cElementType.cellsRange3D === element.type) {
-				var _arrVal = element.getValue(this.checkExclude, this.excludeHiddenRows, this.excludeErrorsVal, this.excludeNestedStAg);
-				_arrVal.forEach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.cell === element.type || cElementType.cell3D === element.type) {
-				if (!this.checkExclude || !element.isHidden(this.excludeHiddenRows)) {
-					var a = element.getValue();
-					if (cElementType.number === a.type) {
-						arr0.push(a);
-					} else if (cElementType.error === a.type) {
-						return a;
-					}
-				}
-			} else if (cElementType.array === element.type) {
-				element.foreach(function (elem) {
-					if (cElementType.number === elem.type) {
-						arr0.push(elem);
-					} else if (cElementType.error === elem.type && !error) {
-						error = elem;
-					}
-				});
-				if (error) {
-					return error;
-				}
-			} else if (cElementType.number === element.type || cElementType.bool === element.type) {
-				arr0.push(element.tocNumber());
-			} else if (cElementType.string === element.type || cElementType.empty === element.type) {
-				arr0.push(new cNumber(0));
-			} else if (cElementType.error === element.type) {
-				return element;
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
-		}
-		return _var(arr0);
+		return getSampleVariance(values.values);
 	};
 
 	/**
@@ -11940,6 +10452,7 @@ function (window, undefined) {
 	cVARdotP.prototype.constructor = cVARdotP;
 	cVARdotP.prototype.name = 'VAR.P';
 	cVARdotP.prototype.argumentsMin = 1;
+	cVARdotP.prototype.enabledToSingle = {"*": true};
 	cVARdotP.prototype.Calculate = cVARP.prototype.Calculate;
 	cVARdotP.prototype.argumentsType = [[argType.number]];
 
@@ -11957,82 +10470,13 @@ function (window, undefined) {
 	cVARPA.prototype.argumentsMin = 1;
 	cVARPA.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cVARPA.prototype.argumentsType = [[argType.number]];
+	cVARPA.prototype.enabledToSingle = {"*": true};
 	cVARPA.prototype.Calculate = function (arg) {
-
-		function _var(x) {
-
-			if (x.length < 1) {
-				return new cError(cErrorType.division_by_zero);
-			}
-
-			var tA = [], sumSQRDeltaX = 0, _x = 0, xLength = 0, i;
-			for (i = 0; i < x.length; i++) {
-
-				if (x[i] instanceof cNumber) {
-					_x += x[i].getValue();
-					tA.push(x[i].getValue());
-					xLength++;
-				} else if (x[i] instanceof cError) {
-					return x[i];
-				}
-
-			}
-
-			_x /= xLength;
-
-			for (i = 0; i < x.length; i++) {
-
-				sumSQRDeltaX += (tA[i] - _x) * (tA[i] - _x)
-
-			}
-
-			return new cNumber(sumSQRDeltaX / xLength);
-
+		var values = getStatisticalValues(this, arg, {countText: true});
+		if (values.error) {
+			return values.error;
 		}
-
-		var arr0 = [];
-
-		for (var j = 0; j < arg.length; j++) {
-
-			if (arg[j] instanceof cArea || arg[j] instanceof cArea3D) {
-				arg[j].foreach2(function (elem) {
-					if (elem instanceof cNumber || elem instanceof cError) {
-						arr0.push(elem);
-					} else if (elem instanceof cBool) {
-						arr0.push(elem.tocNumber());
-					} else if (elem instanceof cString) {
-						arr0.push(new cNumber(0));
-					}
-				});
-			} else if (arg[j] instanceof cRef || arg[j] instanceof cRef3D) {
-				var a = arg[j].getValue();
-				if (a instanceof cNumber || a instanceof cError) {
-					arr0.push(a);
-				} else if (a instanceof cBool) {
-					arr0.push(a.tocNumber());
-				} else if (a instanceof cString) {
-					arr0.push(new cNumber(0));
-				}
-			} else if (arg[j] instanceof cArray) {
-				arg[j].foreach(function (elem) {
-					if (elem instanceof cNumber || elem instanceof cError) {
-						arr0.push(elem);
-					} else if (elem instanceof cBool) {
-						arr0.push(elem.tocNumber());
-					} else if (elem instanceof cString) {
-						arr0.push(new cNumber(0));
-					}
-				});
-			} else if (arg[j] instanceof cNumber || arg[j] instanceof cBool) {
-				arr0.push(arg[j].tocNumber());
-			} else if (arg[j] instanceof cString) {
-				arr0.push(new cNumber(0));
-			} else if (arg[j] instanceof cError) {
-				return arg[j];
-			}
-
-		}
-		return _var(arr0);
+		return getPopulationVariance(values.values);
 	};
 
 	/**
@@ -12112,78 +10556,45 @@ function (window, undefined) {
 	cZTEST.prototype.argumentsMax = 3;
 	cZTEST.prototype.arrayIndexes = {0: 1};
 	cZTEST.prototype.argumentsType = [argType.number, argType.number, argType.number];
+	cZTEST.prototype.enabledToSingle = {"0": true};
 	cZTEST.prototype.Calculate = function (arg) {
-
-		var arg2 = arg[2] ? [arg[0], arg[1], arg[2]] : [arg[0], arg[1]];
-		//если первое или второе значение строка
-		if (cElementType.string === arg[0].type || cElementType.bool === arg[0].type) {
-			return new cError(cErrorType.wrong_value_type);
+		var values = getStatisticalValues(this, [arg[0]]);
+		if (values.error) {
+			return values.error;
 		}
-		//если первое или второе значение число
-		if (cElementType.number === arg[0].type) {
-			arg2[0] = new cArray();
-			arg2[0].addElement(arg[0]);
+		var x = getStatisticalScalar(this, arg[1]);
+		if (x.error) {
+			return x.error;
 		}
-
-		var oArguments = this._prepareArguments(arg2, arguments[1], true, [cElementType.array]);
-		var argClone = oArguments.args;
-
-		argClone[1] = argClone[1].tocNumber();
-		argClone[2] = argClone[2] ? argClone[2].tocNumber() : new AscCommonExcel.cUndefined();
-
-		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
-			return argError;
-		}
-
-		function calcZTest(argArray) {
-
-			var arg0 = argArray[0];
-			var x = argArray[1];
-			var sigma = argArray[2];
-
-			if (sigma !== undefined && sigma <= 0) {
-				return new cError(cErrorType.not_numeric);
+		var sigma = null;
+		if (arg[2]) {
+			var sigmaValues = getStatisticalScalar(this, arg[2]);
+			if (sigmaValues.error) {
+				return sigmaValues.error;
 			}
-
-			var nC1 = arg0.length;
-			var nR1 = arg0[0].length;
-
-			var fSum = 0.0;
-			var fSumSqr = 0.0;
-			var fVal;
-			var rValCount = 0.0;
-			for (var i = 0; i < nC1; i++) {
-				for (var j = 0; j < nR1; j++) {
-					if (cElementType.number !== arg0[i][j].type || cElementType.number !== arg0[i][j].type) {
-						continue;
-					}
-
-					fVal = arg0[i][j].getValue();
-					fSum += fVal;
-					fSumSqr += fVal * fVal;
-					rValCount++;
-				}
-			}
-
-			var res;
-			if (rValCount <= 1.0) {
-				return new cError(cErrorType.division_by_zero);
-			} else {
-				var mue = fSum / rValCount;
-
-				if (undefined === sigma) {
-					sigma = (fSumSqr - fSum * fSum / rValCount) / (rValCount - 1.0);
-					res = 0.5 - gauss((mue - x) / Math.sqrt(sigma / rValCount));
-				} else {
-					res = 0.5 - gauss((mue - x) * Math.sqrt(rValCount) / sigma);
-				}
-			}
-
-			return new cNumber(res);
+			sigma = sigmaValues.values[0];
 		}
-
-		return this._findArrayInNumberArguments(oArguments, calcZTest);
+		if (!values.values.length) {
+			return new cError(cErrorType.not_available);
+		}
+		if (sigma !== null && sigma <= 0) {
+			return new cError(cErrorType.not_numeric);
+		}
+		var count = values.values.length;
+		var sum = getSum(values.values);
+		if (count <= 1) {
+			return new cError(cErrorType.division_by_zero);
+		}
+		var mean = sum / count;
+		if (sigma === null) {
+			var sumSquares = 0;
+			for (var i = 0; i < count; i++) {
+				sumSquares += values.values[i] * values.values[i];
+			}
+			sigma = (sumSquares - sum * sum / count) / (count - 1);
+			return new cNumber(0.5 - gauss((mean - x.values[0]) / Math.sqrt(sigma / count)));
+		}
+		return new cNumber(0.5 - gauss((mean - x.values[0]) * Math.sqrt(count) / sigma));
 	};
 
 	/**
@@ -12197,6 +10608,7 @@ function (window, undefined) {
 	cZ_TEST.prototype.constructor = cZ_TEST;
 	cZ_TEST.prototype.name = 'Z.TEST';
 	cZ_TEST.prototype.isXLFN = true;
+	cZ_TEST.prototype.enabledToSingle = {"0": true};
 	cZ_TEST.prototype.argumentsType = [argType.number, argType.number, argType.number];
 
 	/**
@@ -12593,6 +11005,7 @@ function (window, undefined) {
 		}
 		const t = this;
 		function calculateOne(rangeOrCell, condition) {
+			condition = AscCommonExcel.criterionToString(condition);
 			if (cElementType.cell === rangeOrCell.type || cElementType.cell3D === rangeOrCell.type || cElementType.cellsRange === rangeOrCell.type || cElementType.cellsRange3D === rangeOrCell.type) {
 				return t._get(rangeOrCell, condition);
 			} else {
@@ -12677,6 +11090,9 @@ function (window, undefined) {
 				const cellsCount = (bbox.c2 - bbox.c1 + 1) * (bbox.r2 - bbox.r1 + 1);
 				const elemsCount = this.typedCache.getElemsCount(range);
 				let emptyCount = cellsCount - elemsCount;
+				if (matchingInfo.op === "=") {
+					return new cNumber(emptyCount);
+				}
 				let matchingFunction = getMatchingFunction(cElementType.string, '=', false);
 				emptyCount += this.typedCache.forEachInTyped(range, cElementType.string, matchingFunction, searchValue);
 				return new cNumber(emptyCount);
@@ -12686,6 +11102,7 @@ function (window, undefined) {
 				const elemsCount = this.typedCache.getElemsCount(range);
 				return new cNumber(elemsCount);
 			}
+			return new cNumber(0);
 		}
 		const isWildcard = type === cElementType.string && (searchValue.indexOf('*') !== -1 || searchValue.indexOf('?') !== -1);
 		if ((matchingInfo.op === '=' || matchingInfo.op === null) && !isWildcard) {
@@ -12744,6 +11161,7 @@ function (window, undefined) {
 	window['AscCommonExcel'].getPercentile = getPercentile;
 	window['AscCommonExcel'].getMedian = getMedian;
 	window['AscCommonExcel'].getPercentileExclusive = getPercentileExclusive;
+	window['AscCommonExcel'].collectPairedNumbers = collectPairedNumbers;
 
 	window['AscCommonExcel'].cAVERAGE = cAVERAGE;
 	window['AscCommonExcel'].cCOUNT = cCOUNT;

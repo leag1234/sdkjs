@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2025
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -76,7 +91,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		this.LnNumType = undefined;
 		this.DocGrid   = undefined;
 		
-		// Добавляем данный класс в таблицу Id (обязательно в конце конструктора)
+		// Add this class to the Id table (must be at the end of the constructor)
 		AscCommon.g_oTableId.Add(this, this.Id);
 		
 		this.CheckPageNumSymbols();
@@ -91,18 +106,18 @@ var section_footnote_RestartEachPage   = 0x02;
 		if (!Other)
 			return;
 		
-		// Тип
+		// Type
 		this.Set_Type(Other.Type);
 		
-		// Настройки страницы
+		// Page settings
 		this.SetPageSize(Other.PageSize.W, Other.PageSize.H);
 		this.SetOrientation(Other.PageSize.Orient, false);
 		
-		// Настройки отступов
+		// Margin settings
 		this.SetPageMargins(Other.PageMargins.Left, Other.PageMargins.Top, Other.PageMargins.Right, Other.PageMargins.Bottom);
 		this.SetGutter(Other.PageMargins.Gutter);
 		
-		// Настройки границ
+		// Border settings
 		this.Set_Borders_Left(Other.Borders.Left);
 		this.Set_Borders_Top(Other.Borders.Top);
 		this.Set_Borders_Right(Other.Borders.Right);
@@ -113,7 +128,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		this.Set_TitlePage(Other.TitlePage);
 		this.SetGutterRTL(Other.GutterRTL);
 		
-		// Колонтитулы
+		// Headers/footers
 		if (true === CopyHdrFtr)
 		{
 			if (Other.HeaderFirst)
@@ -605,14 +620,14 @@ var section_footnote_RestartEachPage   = 0x02;
 	};
 	SectPr.prototype.Get_LayoutInfo = function()
 	{
-		// Получаем информацию о колонках в данной секции
+		// Get information about the columns in this section
 		
 		var Margins = this.PageMargins;
 		var H       = this.PageSize.H;
 		var _W      = this.PageSize.W;
 		var W       = _W - Margins.Left - Margins.Right;
 		
-		// Если так случилось, что правое и левое поля в сумме больше ширины, тогда оставляем для документа 1 см ширины.
+		// If it happens that the right and left margins sum to more than the width, then we leave 1 cm of width for the document.
 		if (W < 0)
 			W = 10;
 		
@@ -628,9 +643,9 @@ var section_footnote_RestartEachPage   = 0x02;
 			
 			var ColW = (W - Space * (Num - 1)) / Num;
 			
-			// Если так случилось, что под колонки места не осталось, тогда делаем колонки шириной 0.3 мм, оставшееся
-			// свободное место распределяем под Space, но если и оставшегося места не осталось, тогда Space делаем 0, а
-			// колонки пусть выходят за пределы W.
+			// If it happens that there is no room left for the columns, then we make the columns 0.3 mm wide, the remaining
+			// free space is distributed to Space, but if there is no remaining space either, then Space is made 0, and
+			// the columns are allowed to go beyond W.
 			if (ColW < 0)
 			{
 				ColW = 0.3;
@@ -658,8 +673,8 @@ var section_footnote_RestartEachPage   = 0x02;
 		{
 			var Num = Columns.Cols.length;
 			
-			// Когда задаются колонки неравномерно, то Word плюет на поля, заданные в документе и ориентируется только
-			// по размеру колонок дальше. (если ни 1 колонка не задана, тогда Word добавляет 1 колонку шириной 17.09 см)
+			// When columns are set unevenly, Word ignores the margins set in the document and from then on relies only
+			// on the size of the columns. (if not a single column is set, then Word adds 1 column 17.09 cm wide)
 			
 			if (Num <= 0)
 			{
@@ -684,7 +699,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return Layout;
 	};
 	//------------------------------------------------------------------------------------------------------------------
-	// Undo/Redo функции
+	// Undo/Redo functions
 	//------------------------------------------------------------------------------------------------------------------
 	SectPr.prototype.Refresh_RecalcData = function(Data)
 	{
@@ -719,9 +734,9 @@ var section_footnote_RestartEachPage   = 0x02;
 			}
 		}
 		
-		// Здесь есть 1 исключение: когда мы добавляем колонтитул для первой страницы, может так получиться, что
-		// у данной секции флаг TitlePage = False, а значит пересчет надо запускать с места, где данный колонтитул
-		// первый раз начнет использоваться, а не с текущей секции.
+		// There is 1 exception here: when we add a header/footer for the first page, it may turn out that
+		// this section has the flag TitlePage = False, which means the recalculation must be started from the place where this header/footer
+		// will first be used, and not from the current section.
 		
 		if ((AscDFH.historyitem_Section_Header_First === Data.Type || AscDFH.historyitem_Section_Footer_First === Data.Type) && false === this.TitlePage)
 		{
@@ -733,11 +748,11 @@ var section_footnote_RestartEachPage   = 0x02;
 				
 				let sectPr = logicDocument.SectionsInfo.GetSectPrByIndex(sectionIndex);
 				
-				// Если в следующей секции свой колонтитул, тогда наш добавленный колонтитул вообще ни на что не влияет
+				// If the next section has its own header/footer, then our added header/footer does not affect anything at all
 				if ((true === bHeader && null !== sectPr.Get_Header_First()) || (true !== bHeader && null !== sectPr.Get_Footer_First()))
 					break;
 				
-				// Если в следующей секции есть титульная страница, значит мы нашли нужную секцию
+				// If the next section has a title page, then we have found the section we need
 				if (true === sectPr.Get_TitlePage())
 					refreshRecalc(sectionIndex);
 			}
@@ -747,11 +762,11 @@ var section_footnote_RestartEachPage   = 0x02;
 			refreshRecalc(sectionIndex);
 		}
 		
-		// Дополнительно кроме этого мы должны обновить пересчет в колонтитулах, причем только начиная с данной секции
+		// In addition to this, we must update the recalculation in the headers/footers, and only starting from this section
 		this.LogicDocument.On_SectionChange(this);
 	};
 	//------------------------------------------------------------------------------------------------------------------
-	// Функции совместного редактирования
+	// Co-editing functions
 	//------------------------------------------------------------------------------------------------------------------
 	SectPr.prototype.Write_ToBinary2 = function(Writer)
 	{
@@ -763,7 +778,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		// Variable : PageMargins
 		// Byte     : Type
 		// Variable : Borders
-		// Колонтитулы не пишем в бинарник, при создании класса они всегда null, а TitlePage = false
+		// Headers/footers are not written to the binary; when the class is created they are always null, and TitlePage = false
 		// Variable : PageNumType
 		// Variable : AscWord.SectionColumns
 		// Variable : AscWord.FootnotePr
@@ -788,7 +803,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		// Variable : PageMargins
 		// Byte     : Type
 		// Variable : Borders
-		// Колонтитулы не пишем в бинарник, при создании класса они всегда null, а TitlePage = false
+		// Headers/footers are not written to the binary; when the class is created they are always null, and TitlePage = false
 		// Variable : PageNumType
 		// Variable : AscWord.SectionColumns
 		// Variable : AscWord.FootnotePr
@@ -822,7 +837,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return this.Get_Type();
 	};
 	/**
-	 * Проверяем, есть ли хоть один колонтитул в данной секции
+	 * Check whether there is at least one header/footer in this section
 	 * @returns {boolean}
 	 */
 	SectPr.prototype.IsAllHdrFtrNull = function()
@@ -906,7 +921,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return this.LogicDocument.Footnotes.FootnotePr;
 	};
 	/**
-	 * Возвращаем настройки концевых сносок
+	 * Return the endnote settings
 	 * @return {AscWord.FootnotePr}
 	 */
 	SectPr.prototype.GetEndnotePr = function()
@@ -915,7 +930,7 @@ var section_footnote_RestartEachPage   = 0x02;
 	};
 	SectPr.prototype.SetEndnotePos                    = function(nPos)
 	{
-		// Pos, заданная в секции не должна использоваться
+		// The Pos set in the section must not be used
 		if (nPos !== this.EndnotePr.Pos)
 		{
 			AscCommon.History.Add(new AscDFH.CChangesSectionEndnotePos(this, this.EndnotePr.Pos, nPos));
@@ -924,7 +939,7 @@ var section_footnote_RestartEachPage   = 0x02;
 	};
 	SectPr.prototype.GetEndnotePos                    = function()
 	{
-		// Pos, заданная в секции не должна использоваться
+		// The Pos set in the section must not be used
 		return this.EndnotePr.Pos;
 	};
 	SectPr.prototype.SetEndnoteNumStart               = function(nStart)
@@ -1080,7 +1095,7 @@ var section_footnote_RestartEachPage   = 0x02;
 	};
 	SectPr.prototype.SetPageMargins                   = function(_L, _T, _R, _B)
 	{
-		// Значения могут прийти как undefined, в этом случае мы поля со значением undefined не меняем
+		// The values may come as undefined; in this case we do not change fields with the value undefined
 		var L = (undefined !== _L ? _L : this.PageMargins.Left);
 		var T = (undefined !== _T ? _T : this.PageMargins.Top);
 		var R = (undefined !== _R ? _R : this.PageMargins.Right);
@@ -1148,7 +1163,7 @@ var section_footnote_RestartEachPage   = 0x02;
 			
 			if (true === ApplySize)
 			{
-				// При смене ориентации меняем местами высоту и ширину страницы и изменяем отступы
+				// When the orientation changes, swap the page height and width and change the margins
 				
 				var W = this.PageSize.W;
 				var H = this.PageSize.H;
@@ -1235,7 +1250,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return this.PageMargins.Footer;
 	};
 	/**
-	 * Получаем границы для расположения содержимого документа на заданной страницы
+	 * Get the boundaries for placing the document content on the given page
 	 * @param nPageAbs {number}
 	 * @returns {{Left: number, Top: number, Right: number, Bottom: number}}
 	 */
@@ -1289,7 +1304,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		};
 	};
 	/**
-	 * Получаем ширину области для расположения содержимого документа
+	 * Get the width of the area for placing the document content
 	 * @returns {number}
 	 */
 	SectPr.prototype.GetContentFrameWidth = function()
@@ -1303,7 +1318,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return nFrameWidth;
 	};
 	/**
-	 * Получаем высоту области для расположения содержимого документа
+	 * Get the height of the area for placing the document content
 	 * @returns {number}
 	 */
 	SectPr.prototype.GetContentFrameHeight = function()
@@ -1317,7 +1332,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return nFrameHeight;
 	};
 	/**
-	 * Есть ли нумерация строк
+	 * Whether there is line numbering
 	 * @returns {boolean}
 	 */
 	/**
@@ -1348,7 +1363,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return (undefined !== this.LnNumType && undefined !== this.LnNumType.CountBy && this.LnNumType.GetStart() >= 0);
 	};
 	/**
-	 * Добавляем или меняем нумерацию строк
+	 * Add or change line numbering
 	 * @param nCountBy
 	 * @param nDistance
 	 * @param nStart
@@ -1369,7 +1384,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		}
 	};
 	/**
-	 * Получаем класс с настройками нумерации строк
+	 * Get the class with the line numbering settings
 	 * @returns {?AscWord.SectionLnNumType}
 	 */
 	SectPr.prototype.GetLineNumbers = function()
@@ -1380,7 +1395,7 @@ var section_footnote_RestartEachPage   = 0x02;
 		return undefined;
 	};
 	/**
-	 * Убираем нумерацию строк
+	 * Remove line numbering
 	 */
 	SectPr.prototype.RemoveLineNumbers = function()
 	{

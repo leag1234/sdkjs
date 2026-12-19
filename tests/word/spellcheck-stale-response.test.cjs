@@ -84,3 +84,10 @@ test('the answer callback passes the request words and languages', () => {
 	const src = fs.readFileSync(path.join(root, 'word/api.js'), 'utf8');
 	assert.match(src, /SpellCheckResponse\(Obj\["RecalcId"\], Obj\["usrCorrect"\], Obj\["usrWords"\], Obj\["usrLang"\]\)/);
 });
+
+test('the next-word API is exported and announces completion', () => {
+	const src = fs.readFileSync(path.join(root, 'word/api.js'), 'utf8');
+	assert.match(src, /asc_docs_api\.prototype\.asc_nextWord\s*=\s*function\(\)/);
+	assert.match(src, /asc_docs_api\.prototype\['asc_nextWord'\]\s*=\s*asc_docs_api\.prototype\.asc_nextWord/);
+	assert.match(src, /sendEvent\("asc_onSpellCheckComplete"\)/);
+});

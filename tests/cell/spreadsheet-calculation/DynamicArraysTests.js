@@ -1,29 +1,45 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 $(function () {
+	QUnit.module("Dynamic Arrays Tests");
 
 	Asc.spreadsheet_api.prototype._init = function () {
 		this._loadModules();
@@ -32,7 +48,7 @@ $(function () {
 		callback();
 	};
 	Asc.spreadsheet_api.prototype.onEndLoadFile = function (fonts, callback) {
-		openDocument();
+		// the document is opened below, a second open throws
 	};
 	AscCommonExcel.WorkbookView.prototype._calcMaxDigitWidth = function () {
 	};
@@ -87,7 +103,8 @@ $(function () {
         var d = isStartPoint ? ws.changeSelectionStartPoint(dc, dr, isCoord, isCtrl) :
             ws.changeSelectionEndPoint(dc, dr, isCoord, isCoord && this.keepType);
         if (!isCoord && !isStartPoint) {
-            // Выделение с зажатым shift
+            // ÐÑÐ´ÐµÐ»ÐµÐ½Ð¸Ðµ Ñ Ð·Ð°Ð¶Ð°ÑÑÐ¼ shift
+            // Selection with shift held down
             this.canUpdateAfterShiftUp = true;
         }
         this.keepType = isCoord;
@@ -162,13 +179,6 @@ $(function () {
 	};
 	Asc.ReadDefTableStyles = function(){};
 
-	function openDocument(){
-		AscCommon.g_oTableId.init();
-		api._onEndLoadSdk();
-		api.isOpenOOXInBrowser = false;
-		api.OpenDocumentFromBin(null, AscCommon.getEmpty());
-	}
-
 	var api = new Asc.spreadsheet_api({
 		'id-view': 'editor_sdk'
 	});
@@ -225,6 +235,40 @@ $(function () {
 		ws.autoFilters.deleteAutoFilter(getRange(0,0,0,0));
 		ws.TableParts = [];
 		ws.getRange3(r1, c1, r2, c2).cleanAll();
+	};
+
+	const assertVolatileArraysEmpty = function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			return;
+		}
+		var va = wb.dependencyFormulas && wb.dependencyFormulas.getVolatileArrays();
+		var leaked = [];
+		for (var k in va) {
+			leaked.push(k);
+		}
+		assert.strictEqual(leaked.length, 0,
+			"volatileArrays must be empty after test, leaked listenerId(s): [" + leaked.join(", ") + "]");
+	};
+
+	const checkClose = function (assert, got, expected, desc) {
+		if (expected === null || expected === undefined) {
+			assert.ok(got === "" || got === null || got === undefined, desc + " (empty)");
+			return;
+		}
+		if (typeof expected === "string") {
+			// normalize JS booleans → "TRUE"/"FALSE" so IS* functions compare correctly
+			const gotStr = got === true ? "TRUE" : got === false ? "FALSE" : String(got);
+			assert.strictEqual(gotStr, expected, desc);
+			return;
+		}
+		const g = parseFloat(got);
+		const diff = Math.abs(g - expected);
+		const tol = 1e-7 * Math.max(1, Math.abs(expected));
+		if (diff > tol) {
+			assert.strictEqual(g, expected, desc);
+		} else {
+			assert.ok(true, desc);
+		}
 	};
 
 	function checkUndoRedo(fBefore, fAfter, desc, skipLastUndo) {
@@ -1484,6 +1528,90 @@ $(function () {
 		assert.strictEqual(assembledVal, formula, "result for edit: " + formula);
 
 		ws.getRange2("A1:Z100").cleanAll();
+	});
+
+
+	QUnit.test('Test @ parent lookup: nearest wrapping function decides, not transitive ancestor', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, fragment, parsed, outStack, parent;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		function findOperandIndex(stack, name) {
+			for (let i = 0; i < stack.length; i++) {
+				let el = stack[i];
+				if (el && (el.type === AscCommonExcel.cElementType.cellsRange ||
+						el.type === AscCommonExcel.cElementType.cellsRange3D) &&
+						el.toString && el.toString() === name) {
+					return i;
+				}
+			}
+			return -1;
+		}
+
+		// Setup: full nested formula equivalent to the user's case
+		// IF(B19=""," ",INDEX(A!H:H,MATCH(B:B,A!F:F,0),0)).
+		let formula = "=IF(B19>0,F1,INDEX(F:F,MATCH(H:H,G:G,0),0))";
+		fillRange = ws.getRange2("A2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("A2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		parsed = getCell(ws.getRange2("A2")).getFormulaParsed();
+		outStack = parsed.outStack;
+
+		// Case 1 (regression): H:H sits at MATCH/0 (not enabledToSingle). Outer
+		// ancestors: INDEX/1 (not enabled) and IF/2 (enabled). The buggy code
+		// walked outward via containsIndices and returned IF/2; the fix stops at
+		// the immediate wrapping function and returns null.
+		parent = parsed._findParentFuncInOutStack(findOperandIndex(outStack, "H:H"));
+		assert.strictEqual(parent, null,
+			"H:H at MATCH/0 (not enabled) -> null; must NOT bubble to IF/2 through containsIndices");
+
+		// Case 2: G:G at MATCH/1 (enabled). Immediate parent returned as-is.
+		parent = parsed._findParentFuncInOutStack(findOperandIndex(outStack, "G:G"));
+		assert.strictEqual(parent && parent.funcName, "MATCH", "G:G parent is MATCH");
+		assert.strictEqual(parent && parent.argIndex, 1, "G:G is at MATCH arg 1 (enabled)");
+
+		// Case 3: F:F at INDEX/0 (enabled). Returns INDEX/0, not the outer IF.
+		parent = parsed._findParentFuncInOutStack(findOperandIndex(outStack, "F:F"));
+		assert.strictEqual(parent && parent.funcName, "INDEX", "F:F parent is INDEX (not IF)");
+		assert.strictEqual(parent && parent.argIndex, 0, "F:F is at INDEX arg 0 (enabled)");
+
+		// Case 4 (regression): SUM(MATCH(B:B,A:A,0)) — outer SUM has * enabled, inner
+		// MATCH/0 is not. The buggy code returned SUM/0 via containsIndices; the fix
+		// stops at MATCH and returns null.
+		formula = "=SUM(MATCH(B:B,A:A,0))";
+		fillRange = ws.getRange2("A3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("A3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		parsed = getCell(ws.getRange2("A3")).getFormulaParsed();
+		outStack = parsed.outStack;
+		parent = parsed._findParentFuncInOutStack(findOperandIndex(outStack, "B:B"));
+		assert.strictEqual(parent, null,
+			"B:B at MATCH/0 (not enabled) -> null; must NOT bubble to SUM/* through containsIndices");
+
+		// Case 5 (round-trip with explicit @): the SINGLE node displays as @, and the
+		// surrounding raw ranges that sit at enabledToSingle positions stay bare.
+		formula = "=IF(B19>0,F1,INDEX(F:F,MATCH(@B:B,G:G,0),0))";
+		fillRange = ws.getRange2("A4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("A4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		assert.strictEqual(getCell(ws.getRange2("A4")).getFormulaParsed().getFormula(),
+			"IF(B19>0,F1,INDEX(F:F,MATCH(_xlfn.SINGLE(B:B),G:G,0),0))",
+			"@B:B at MATCH/0 -> SINGLE(B:B); F:F and G:G stay raw");
+		assert.strictEqual(ws.getRange2("A4").getValueForEdit(), formula,
+			"round-trip preserves @B:B at MATCH/0 inside IF(INDEX(MATCH(...)))");
+
+		ws.getRange2("A1:Z10").cleanAll();
 	});
 
 
@@ -2768,6 +2896,3693 @@ $(function () {
 		ws.getRange2("A1:Z150").cleanAll();
 	});
 
+	QUnit.test('Test @ operator: BIN2OCT (arg positions 0 and 1)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// Case 1: BIN2OCT(area, area) — both args natively accept ranges, no @ expected
+		let formula = "=BIN2OCT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "BIN2OCT(A1:B1,A2:B2)", "BIN2OCT(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "BIN2OCT(area,area): display without @");
+
+		// Case 2: BIN2OCT(@area, area) — explicit @ on arg 0 only
+		formula = "=BIN2OCT(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "BIN2OCT(_xlfn.SINGLE(A1:B1),A2:B2)", "BIN2OCT(@area,area): SINGLE on arg 0 only");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "BIN2OCT(@area,area): display with @ on arg 0 only");
+
+		// Case 3: BIN2OCT(@area, @area) — explicit @ on both args
+		formula = "=BIN2OCT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "BIN2OCT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "BIN2OCT(@area,@area): SINGLE on both args");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "BIN2OCT(@area,@area): display with @ on both args");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: conversion functions (BIN2HEX, DEC2BIN, DEC2HEX, DEC2OCT, HEX2BIN, HEX2OCT, OCT2BIN, OCT2HEX)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// BIN2HEX
+		let formula = "=BIN2HEX(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "BIN2HEX(A1:B1,A2:B2)", "BIN2HEX(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "BIN2HEX(area,area): display without @");
+
+		formula = "=BIN2HEX(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "BIN2HEX(_xlfn.SINGLE(A1:B1),A2:B2)", "BIN2HEX(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "BIN2HEX(@area,area): display with @ on arg 0");
+
+		formula = "=BIN2HEX(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "BIN2HEX(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "BIN2HEX(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "BIN2HEX(@area,@area): display with @ on both");
+
+		// DEC2BIN
+		formula = "=DEC2BIN(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2BIN(A1:B1,A2:B2)", "DEC2BIN(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2BIN(area,area): display without @");
+
+		formula = "=DEC2BIN(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2BIN(_xlfn.SINGLE(A1:B1),A2:B2)", "DEC2BIN(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2BIN(@area,area): display with @ on arg 0");
+
+		formula = "=DEC2BIN(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2BIN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "DEC2BIN(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2BIN(@area,@area): display with @ on both");
+
+		// DEC2HEX
+		formula = "=DEC2HEX(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2HEX(A1:B1,A2:B2)", "DEC2HEX(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2HEX(area,area): display without @");
+
+		formula = "=DEC2HEX(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2HEX(_xlfn.SINGLE(A1:B1),A2:B2)", "DEC2HEX(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2HEX(@area,area): display with @ on arg 0");
+
+		formula = "=DEC2HEX(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2HEX(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "DEC2HEX(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2HEX(@area,@area): display with @ on both");
+
+		// DEC2OCT
+		formula = "=DEC2OCT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2OCT(A1:B1,A2:B2)", "DEC2OCT(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2OCT(area,area): display without @");
+
+		formula = "=DEC2OCT(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2OCT(_xlfn.SINGLE(A1:B1),A2:B2)", "DEC2OCT(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2OCT(@area,area): display with @ on arg 0");
+
+		formula = "=DEC2OCT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEC2OCT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "DEC2OCT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEC2OCT(@area,@area): display with @ on both");
+
+		// HEX2BIN
+		formula = "=HEX2BIN(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HEX2BIN(A1:B1,A2:B2)", "HEX2BIN(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HEX2BIN(area,area): display without @");
+
+		formula = "=HEX2BIN(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HEX2BIN(_xlfn.SINGLE(A1:B1),A2:B2)", "HEX2BIN(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HEX2BIN(@area,area): display with @ on arg 0");
+
+		formula = "=HEX2BIN(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HEX2BIN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "HEX2BIN(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HEX2BIN(@area,@area): display with @ on both");
+
+		// HEX2OCT
+		formula = "=HEX2OCT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HEX2OCT(A1:B1,A2:B2)", "HEX2OCT(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HEX2OCT(area,area): display without @");
+
+		formula = "=HEX2OCT(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C17");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C17").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C17"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HEX2OCT(_xlfn.SINGLE(A1:B1),A2:B2)", "HEX2OCT(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C17").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HEX2OCT(@area,area): display with @ on arg 0");
+
+		formula = "=HEX2OCT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C18");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C18").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C18"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HEX2OCT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "HEX2OCT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C18").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HEX2OCT(@area,@area): display with @ on both");
+
+		// OCT2BIN
+		formula = "=OCT2BIN(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C19");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C19").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C19"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OCT2BIN(A1:B1,A2:B2)", "OCT2BIN(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C19").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OCT2BIN(area,area): display without @");
+
+		formula = "=OCT2BIN(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C20");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C20").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C20"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OCT2BIN(_xlfn.SINGLE(A1:B1),A2:B2)", "OCT2BIN(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C20").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OCT2BIN(@area,area): display with @ on arg 0");
+
+		formula = "=OCT2BIN(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C21");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C21").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C21"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OCT2BIN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "OCT2BIN(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C21").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OCT2BIN(@area,@area): display with @ on both");
+
+		// OCT2HEX
+		formula = "=OCT2HEX(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C22");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C22").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C22"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OCT2HEX(A1:B1,A2:B2)", "OCT2HEX(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C22").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OCT2HEX(area,area): display without @");
+
+		formula = "=OCT2HEX(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C23");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C23").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C23"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OCT2HEX(_xlfn.SINGLE(A1:B1),A2:B2)", "OCT2HEX(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C23").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OCT2HEX(@area,area): display with @ on arg 0");
+
+		formula = "=OCT2HEX(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C24");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C24").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C24"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OCT2HEX(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "OCT2HEX(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C24").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OCT2HEX(@area,@area): display with @ on both");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: database functions (DAVERAGE, DCOUNT, DCOUNTA, DGET, DMAX, DMIN, DPRODUCT, DSTDEV, DSTDEVP, DSUM, DVAR, DVARP)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// DAVERAGE
+		let formula = "=DAVERAGE(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DAVERAGE(A1:B1,A2:B2,A3:B3)", "DAVERAGE(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DAVERAGE(area,area,area): display without @");
+
+		formula = "=DAVERAGE(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DAVERAGE(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DAVERAGE(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DAVERAGE(@area,area,area): display with @ on arg 0");
+
+		formula = "=DAVERAGE(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DAVERAGE(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DAVERAGE(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DAVERAGE(@area,@area,@area): display with @ on all");
+
+		// DCOUNT
+		formula = "=DCOUNT(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DCOUNT(A1:B1,A2:B2,A3:B3)", "DCOUNT(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DCOUNT(area,area,area): display without @");
+
+		formula = "=DCOUNT(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DCOUNT(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DCOUNT(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DCOUNT(@area,area,area): display with @ on arg 0");
+
+		formula = "=DCOUNT(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DCOUNT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DCOUNT(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DCOUNT(@area,@area,@area): display with @ on all");
+
+		// DCOUNTA
+		formula = "=DCOUNTA(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DCOUNTA(A1:B1,A2:B2,A3:B3)", "DCOUNTA(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DCOUNTA(area,area,area): display without @");
+
+		formula = "=DCOUNTA(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DCOUNTA(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DCOUNTA(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DCOUNTA(@area,area,area): display with @ on arg 0");
+
+		formula = "=DCOUNTA(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DCOUNTA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DCOUNTA(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DCOUNTA(@area,@area,@area): display with @ on all");
+
+		// DGET
+		formula = "=DGET(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DGET(A1:B1,A2:B2,A3:B3)", "DGET(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DGET(area,area,area): display without @");
+
+		formula = "=DGET(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DGET(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DGET(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DGET(@area,area,area): display with @ on arg 0");
+
+		formula = "=DGET(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DGET(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DGET(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DGET(@area,@area,@area): display with @ on all");
+
+		// DMAX
+		formula = "=DMAX(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DMAX(A1:B1,A2:B2,A3:B3)", "DMAX(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DMAX(area,area,area): display without @");
+
+		formula = "=DMAX(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DMAX(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DMAX(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DMAX(@area,area,area): display with @ on arg 0");
+
+		formula = "=DMAX(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DMAX(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DMAX(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DMAX(@area,@area,@area): display with @ on all");
+
+		// DMIN
+		formula = "=DMIN(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DMIN(A1:B1,A2:B2,A3:B3)", "DMIN(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DMIN(area,area,area): display without @");
+
+		formula = "=DMIN(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C17");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C17").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C17"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DMIN(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DMIN(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C17").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DMIN(@area,area,area): display with @ on arg 0");
+
+		formula = "=DMIN(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C18");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C18").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C18"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DMIN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DMIN(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C18").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DMIN(@area,@area,@area): display with @ on all");
+
+		// DPRODUCT
+		formula = "=DPRODUCT(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C19");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C19").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C19"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DPRODUCT(A1:B1,A2:B2,A3:B3)", "DPRODUCT(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C19").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DPRODUCT(area,area,area): display without @");
+
+		formula = "=DPRODUCT(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C20");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C20").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C20"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DPRODUCT(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DPRODUCT(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C20").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DPRODUCT(@area,area,area): display with @ on arg 0");
+
+		formula = "=DPRODUCT(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C21");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C21").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C21"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DPRODUCT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DPRODUCT(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C21").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DPRODUCT(@area,@area,@area): display with @ on all");
+
+		// DSTDEV
+		formula = "=DSTDEV(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C22");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C22").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C22"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSTDEV(A1:B1,A2:B2,A3:B3)", "DSTDEV(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C22").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSTDEV(area,area,area): display without @");
+
+		formula = "=DSTDEV(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C23");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C23").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C23"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSTDEV(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DSTDEV(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C23").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSTDEV(@area,area,area): display with @ on arg 0");
+
+		formula = "=DSTDEV(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C24");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C24").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C24"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSTDEV(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DSTDEV(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C24").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSTDEV(@area,@area,@area): display with @ on all");
+
+		// DSTDEVP
+		formula = "=DSTDEVP(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C25");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C25").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C25"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSTDEVP(A1:B1,A2:B2,A3:B3)", "DSTDEVP(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C25").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSTDEVP(area,area,area): display without @");
+
+		formula = "=DSTDEVP(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C26");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C26").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C26"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSTDEVP(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DSTDEVP(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C26").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSTDEVP(@area,area,area): display with @ on arg 0");
+
+		formula = "=DSTDEVP(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C27");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C27").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C27"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSTDEVP(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DSTDEVP(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C27").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSTDEVP(@area,@area,@area): display with @ on all");
+
+		// DSUM
+		formula = "=DSUM(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C28");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C28").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C28"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSUM(A1:B1,A2:B2,A3:B3)", "DSUM(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C28").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSUM(area,area,area): display without @");
+
+		formula = "=DSUM(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C29");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C29").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C29"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSUM(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DSUM(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C29").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSUM(@area,area,area): display with @ on arg 0");
+
+		formula = "=DSUM(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C30");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C30").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C30"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DSUM(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DSUM(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C30").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DSUM(@area,@area,@area): display with @ on all");
+
+		// DVAR
+		formula = "=DVAR(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C31");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C31").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C31"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DVAR(A1:B1,A2:B2,A3:B3)", "DVAR(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C31").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DVAR(area,area,area): display without @");
+
+		formula = "=DVAR(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C32");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C32").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C32"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DVAR(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DVAR(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C32").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DVAR(@area,area,area): display with @ on arg 0");
+
+		formula = "=DVAR(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C33");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C33").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C33"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DVAR(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DVAR(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C33").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DVAR(@area,@area,@area): display with @ on all");
+
+		// DVARP
+		formula = "=DVARP(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C34");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C34").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C34"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DVARP(A1:B1,A2:B2,A3:B3)", "DVARP(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C34").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DVARP(area,area,area): display without @");
+
+		formula = "=DVARP(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C35");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C35").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C35"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DVARP(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "DVARP(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C35").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DVARP(@area,area,area): display with @ on arg 0");
+
+		formula = "=DVARP(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C36");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C36").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C36"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DVARP(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "DVARP(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C36").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DVARP(@area,@area,@area): display with @ on all");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: coupon functions (COUPDAYBS, COUPDAYS, COUPDAYSNC, COUPNCD, COUPNUM, COUPPCD)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// COUPDAYBS
+		let formula = "=COUPDAYBS(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYBS(A1:B1,A2:B2,A3:B3)", "COUPDAYBS(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYBS(area,area,area): display without @");
+
+		formula = "=COUPDAYBS(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYBS(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "COUPDAYBS(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYBS(@area,area,area): display with @ on arg 0");
+
+		formula = "=COUPDAYBS(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYBS(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "COUPDAYBS(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYBS(@area,@area,@area): display with @ on all");
+
+		// COUPDAYS
+		formula = "=COUPDAYS(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYS(A1:B1,A2:B2,A3:B3)", "COUPDAYS(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYS(area,area,area): display without @");
+
+		formula = "=COUPDAYS(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYS(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "COUPDAYS(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYS(@area,area,area): display with @ on arg 0");
+
+		formula = "=COUPDAYS(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYS(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "COUPDAYS(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYS(@area,@area,@area): display with @ on all");
+
+		// COUPDAYSNC
+		formula = "=COUPDAYSNC(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYSNC(A1:B1,A2:B2,A3:B3)", "COUPDAYSNC(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYSNC(area,area,area): display without @");
+
+		formula = "=COUPDAYSNC(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYSNC(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "COUPDAYSNC(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYSNC(@area,area,area): display with @ on arg 0");
+
+		formula = "=COUPDAYSNC(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPDAYSNC(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "COUPDAYSNC(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPDAYSNC(@area,@area,@area): display with @ on all");
+
+		// COUPNCD
+		formula = "=COUPNCD(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPNCD(A1:B1,A2:B2,A3:B3)", "COUPNCD(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPNCD(area,area,area): display without @");
+
+		formula = "=COUPNCD(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPNCD(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "COUPNCD(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPNCD(@area,area,area): display with @ on arg 0");
+
+		formula = "=COUPNCD(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPNCD(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "COUPNCD(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPNCD(@area,@area,@area): display with @ on all");
+
+		// COUPNUM
+		formula = "=COUPNUM(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPNUM(A1:B1,A2:B2,A3:B3)", "COUPNUM(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPNUM(area,area,area): display without @");
+
+		formula = "=COUPNUM(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPNUM(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "COUPNUM(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPNUM(@area,area,area): display with @ on arg 0");
+
+		formula = "=COUPNUM(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPNUM(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "COUPNUM(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPNUM(@area,@area,@area): display with @ on all");
+
+		// COUPPCD
+		formula = "=COUPPCD(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPPCD(A1:B1,A2:B2,A3:B3)", "COUPPCD(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPPCD(area,area,area): display without @");
+
+		formula = "=COUPPCD(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C17");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C17").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C17"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPPCD(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "COUPPCD(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C17").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPPCD(@area,area,area): display with @ on arg 0");
+
+		formula = "=COUPPCD(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C18");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C18").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C18"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUPPCD(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "COUPPCD(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C18").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUPPCD(@area,@area,@area): display with @ on all");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: financial functions (CUMIPMT, CUMPRINC, DISC, DURATION, FVSCHEDULE, INTRATE, MDURATION)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// CUMIPMT
+		let formula = "=CUMIPMT(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CUMIPMT(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)", "CUMIPMT(areas): no SINGLE added");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CUMIPMT(areas): display without @");
+
+		formula = "=CUMIPMT(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CUMIPMT(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)", "CUMIPMT(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CUMIPMT(@area,...): display with @ on arg 0");
+
+		formula = "=CUMIPMT(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5,@A6:B6)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CUMIPMT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4),_xlfn.SINGLE(A5:B5),_xlfn.SINGLE(A6:B6))", "CUMIPMT(@all): SINGLE on all");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CUMIPMT(@all): display with @ on all");
+
+		// CUMPRINC
+		formula = "=CUMPRINC(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CUMPRINC(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)", "CUMPRINC(areas): no SINGLE added");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CUMPRINC(areas): display without @");
+
+		formula = "=CUMPRINC(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CUMPRINC(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)", "CUMPRINC(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CUMPRINC(@area,...): display with @ on arg 0");
+
+		formula = "=CUMPRINC(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5,@A6:B6)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CUMPRINC(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4),_xlfn.SINGLE(A5:B5),_xlfn.SINGLE(A6:B6))", "CUMPRINC(@all): SINGLE on all");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CUMPRINC(@all): display with @ on all");
+
+		// DISC
+		formula = "=DISC(A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DISC(A1:B1,A2:B2,A3:B3,A4:B4)", "DISC(areas): no SINGLE added");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DISC(areas): display without @");
+
+		formula = "=DISC(@A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DISC(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4)", "DISC(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DISC(@area,...): display with @ on arg 0");
+
+		formula = "=DISC(@A1:B1,@A2:B2,@A3:B3,@A4:B4)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DISC(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4))", "DISC(@all): SINGLE on all");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DISC(@all): display with @ on all");
+
+		// DURATION
+		formula = "=DURATION(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DURATION(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)", "DURATION(areas): no SINGLE added");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DURATION(areas): display without @");
+
+		formula = "=DURATION(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DURATION(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5)", "DURATION(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DURATION(@area,...): display with @ on arg 0");
+
+		formula = "=DURATION(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DURATION(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4),_xlfn.SINGLE(A5:B5))", "DURATION(@all): SINGLE on all");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DURATION(@all): display with @ on all");
+
+		// FVSCHEDULE
+		formula = "=FVSCHEDULE(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FVSCHEDULE(A1:B1,A2:B2)", "FVSCHEDULE(area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "FVSCHEDULE(area,area): display without @");
+
+		formula = "=FVSCHEDULE(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FVSCHEDULE(_xlfn.SINGLE(A1:B1),A2:B2)", "FVSCHEDULE(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "FVSCHEDULE(@area,area): display with @ on arg 0");
+
+		formula = "=FVSCHEDULE(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FVSCHEDULE(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "FVSCHEDULE(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "FVSCHEDULE(@area,@area): display with @ on both");
+
+		// INTRATE
+		formula = "=INTRATE(A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "INTRATE(A1:B1,A2:B2,A3:B3,A4:B4)", "INTRATE(areas): no SINGLE added");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "INTRATE(areas): display without @");
+
+		formula = "=INTRATE(@A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C17");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C17").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C17"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "INTRATE(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4)", "INTRATE(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C17").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "INTRATE(@area,...): display with @ on arg 0");
+
+		formula = "=INTRATE(@A1:B1,@A2:B2,@A3:B3,@A4:B4)";
+		fillRange = ws.getRange2("C18");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C18").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C18"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "INTRATE(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4))", "INTRATE(@all): SINGLE on all");
+		assembledVal = ws.getRange2("C18").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "INTRATE(@all): display with @ on all");
+
+		// MDURATION
+		formula = "=MDURATION(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+		fillRange = ws.getRange2("C19");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C19").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C19"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MDURATION(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)", "MDURATION(areas): no SINGLE added");
+		assembledVal = ws.getRange2("C19").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MDURATION(areas): display without @");
+
+		formula = "=MDURATION(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+		fillRange = ws.getRange2("C20");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C20").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C20"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MDURATION(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5)", "MDURATION(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C20").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MDURATION(@area,...): display with @ on arg 0");
+
+		formula = "=MDURATION(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5)";
+		fillRange = ws.getRange2("C21");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C21").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C21"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MDURATION(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4),_xlfn.SINGLE(A5:B5))", "MDURATION(@all): SINGLE on all");
+		assembledVal = ws.getRange2("C21").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MDURATION(@all): display with @ on all");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: variadic "*" functions (AND, AVEDEV, AVERAGE, AVERAGEA, COUNT, COUNTA, DEVSQ, GCD, GEOMEAN, HARMEAN)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// AND
+		let formula = "=AND(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AND(A1:B1,A2:B2)", "AND(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AND(area,area): display without @");
+
+		formula = "=AND(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AND(_xlfn.SINGLE(A1:B1),A2:B2)", "AND(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AND(@area,area): display with @ on arg 0");
+
+		// AVEDEV
+		formula = "=AVEDEV(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVEDEV(A1:B1,A2:B2)", "AVEDEV(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AVEDEV(area,area): display without @");
+
+		formula = "=AVEDEV(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVEDEV(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "AVEDEV(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AVEDEV(@area,@area): display with @ on both");
+
+		// AVERAGE
+		formula = "=AVERAGE(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGE(A1:B1,A2:B2)", "AVERAGE(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AVERAGE(area,area): display without @");
+
+		formula = "=AVERAGE(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGE(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "AVERAGE(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AVERAGE(@area,@area): display with @ on both");
+
+		// AVERAGEA
+		formula = "=AVERAGEA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGEA(A1:B1,A2:B2)", "AVERAGEA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AVERAGEA(area,area): display without @");
+
+		formula = "=AVERAGEA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGEA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "AVERAGEA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "AVERAGEA(@area,@area): display with @ on both");
+
+		// COUNT
+		formula = "=COUNT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUNT(A1:B1,A2:B2)", "COUNT(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUNT(area,area): display without @");
+
+		formula = "=COUNT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUNT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "COUNT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUNT(@area,@area): display with @ on both");
+
+		// COUNTA
+		formula = "=COUNTA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUNTA(A1:B1,A2:B2)", "COUNTA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUNTA(area,area): display without @");
+
+		formula = "=COUNTA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUNTA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "COUNTA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COUNTA(@area,@area): display with @ on both");
+
+		// DEVSQ
+		formula = "=DEVSQ(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEVSQ(A1:B1,A2:B2)", "DEVSQ(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEVSQ(area,area): display without @");
+
+		formula = "=DEVSQ(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEVSQ(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "DEVSQ(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "DEVSQ(@area,@area): display with @ on both");
+
+		// GCD
+		formula = "=GCD(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "GCD(A1:B1,A2:B2)", "GCD(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "GCD(area,area): display without @");
+
+		formula = "=GCD(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "GCD(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "GCD(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "GCD(@area,@area): display with @ on both");
+
+		// GEOMEAN
+		formula = "=GEOMEAN(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C17");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C17").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C17"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "GEOMEAN(A1:B1,A2:B2)", "GEOMEAN(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C17").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "GEOMEAN(area,area): display without @");
+
+		formula = "=GEOMEAN(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C18");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C18").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C18"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "GEOMEAN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "GEOMEAN(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C18").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "GEOMEAN(@area,@area): display with @ on both");
+
+		// HARMEAN
+		formula = "=HARMEAN(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C19");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C19").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C19"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HARMEAN(A1:B1,A2:B2)", "HARMEAN(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C19").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HARMEAN(area,area): display without @");
+
+		formula = "=HARMEAN(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C20");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C20").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C20"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "HARMEAN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "HARMEAN(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C20").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "HARMEAN(@area,@area): display with @ on both");
+
+		ws.getRange2("A1:Z30").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: variadic "*" functions (IMPRODUCT, IMSUM, KURT, LCM, MAX, MAXA, MEDIAN, MIN, MINA, MODE, MULTINOMIAL, OR, PRODUCT)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// IMPRODUCT
+		let formula = "=IMPRODUCT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "IMPRODUCT(A1:B1,A2:B2)", "IMPRODUCT(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "IMPRODUCT(area,area): display without @");
+
+		formula = "=IMPRODUCT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "IMPRODUCT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "IMPRODUCT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "IMPRODUCT(@area,@area): display with @ on both");
+
+		// IMSUM
+		formula = "=IMSUM(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "IMSUM(A1:B1,A2:B2)", "IMSUM(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "IMSUM(area,area): display without @");
+
+		formula = "=IMSUM(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "IMSUM(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "IMSUM(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "IMSUM(@area,@area): display with @ on both");
+
+		// KURT
+		formula = "=KURT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "KURT(A1:B1,A2:B2)", "KURT(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "KURT(area,area): display without @");
+
+		formula = "=KURT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "KURT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "KURT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "KURT(@area,@area): display with @ on both");
+
+		// LCM
+		formula = "=LCM(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "LCM(A1:B1,A2:B2)", "LCM(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "LCM(area,area): display without @");
+
+		formula = "=LCM(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "LCM(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "LCM(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "LCM(@area,@area): display with @ on both");
+
+		// MAX
+		formula = "=MAX(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MAX(A1:B1,A2:B2)", "MAX(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MAX(area,area): display without @");
+
+		formula = "=MAX(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MAX(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MAX(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MAX(@area,@area): display with @ on both");
+
+		// MAXA
+		formula = "=MAXA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MAXA(A1:B1,A2:B2)", "MAXA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MAXA(area,area): display without @");
+
+		formula = "=MAXA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MAXA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MAXA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MAXA(@area,@area): display with @ on both");
+
+		// MEDIAN
+		formula = "=MEDIAN(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MEDIAN(A1:B1,A2:B2)", "MEDIAN(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MEDIAN(area,area): display without @");
+
+		formula = "=MEDIAN(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MEDIAN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MEDIAN(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MEDIAN(@area,@area): display with @ on both");
+
+		// MIN
+		formula = "=MIN(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MIN(A1:B1,A2:B2)", "MIN(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MIN(area,area): display without @");
+
+		formula = "=MIN(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MIN(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MIN(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MIN(@area,@area): display with @ on both");
+
+		// MINA
+		formula = "=MINA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C17");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C17").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C17"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MINA(A1:B1,A2:B2)", "MINA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C17").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MINA(area,area): display without @");
+
+		formula = "=MINA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C18");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C18").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C18"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MINA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MINA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C18").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MINA(@area,@area): display with @ on both");
+
+		// MODE
+		formula = "=MODE(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C19");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C19").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C19"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MODE(A1:B1,A2:B2)", "MODE(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C19").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MODE(area,area): display without @");
+
+		formula = "=MODE(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C20");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C20").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C20"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MODE(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MODE(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C20").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MODE(@area,@area): display with @ on both");
+
+		// MULTINOMIAL
+		formula = "=MULTINOMIAL(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C21");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C21").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C21"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MULTINOMIAL(A1:B1,A2:B2)", "MULTINOMIAL(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C21").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MULTINOMIAL(area,area): display without @");
+
+		formula = "=MULTINOMIAL(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C22");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C22").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C22"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "MULTINOMIAL(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MULTINOMIAL(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C22").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MULTINOMIAL(@area,@area): display with @ on both");
+
+		// OR
+		formula = "=OR(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C23");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C23").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C23"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OR(A1:B1,A2:B2)", "OR(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C23").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OR(area,area): display without @");
+
+		formula = "=OR(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C24");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C24").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C24"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "OR(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "OR(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C24").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "OR(@area,@area): display with @ on both");
+
+		// PRODUCT
+		formula = "=PRODUCT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C25");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C25").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C25"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRODUCT(A1:B1,A2:B2)", "PRODUCT(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C25").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRODUCT(area,area): display without @");
+
+		formula = "=PRODUCT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C26");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C26").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C26"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRODUCT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "PRODUCT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C26").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRODUCT(@area,@area): display with @ on both");
+
+		ws.getRange2("A1:Z30").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: variadic "*" functions (SUM, SUMPRODUCT, SUMSQ, CONCAT, XOR, SKEW, SKEW.P)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// SUM
+		let formula = "=SUM(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUM(A1:B1,A2:B2)", "SUM(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SUM(area,area): display without @");
+
+		formula = "=SUM(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUM(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "SUM(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SUM(@area,@area): display with @ on both");
+
+		// SUMPRODUCT
+		formula = "=SUMPRODUCT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMPRODUCT(A1:B1,A2:B2)", "SUMPRODUCT(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SUMPRODUCT(area,area): display without @");
+
+		formula = "=SUMPRODUCT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMPRODUCT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "SUMPRODUCT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SUMPRODUCT(@area,@area): display with @ on both");
+
+		// SUMSQ
+		formula = "=SUMSQ(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMSQ(A1:B1,A2:B2)", "SUMSQ(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SUMSQ(area,area): display without @");
+
+		formula = "=SUMSQ(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMSQ(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "SUMSQ(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SUMSQ(@area,@area): display with @ on both");
+
+		// CONCAT (_xlfn prefix)
+		formula = "=CONCAT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.CONCAT(A1:B1,A2:B2)", "CONCAT(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CONCAT(area,area): display without @");
+
+		formula = "=CONCAT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.CONCAT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "CONCAT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CONCAT(@area,@area): display with @ on both");
+
+		// XOR (_xlfn prefix)
+		formula = "=XOR(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.XOR(A1:B1,A2:B2)", "XOR(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "XOR(area,area): display without @");
+
+		formula = "=XOR(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.XOR(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "XOR(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "XOR(@area,@area): display with @ on both");
+
+		// SKEW (_xlfn prefix)
+		formula = "=SKEW(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.SKEW(A1:B1,A2:B2)", "SKEW(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SKEW(area,area): display without @");
+
+		formula = "=SKEW(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.SKEW(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "SKEW(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SKEW(@area,@area): display with @ on both");
+
+		// SKEW.P (_xlfn prefix)
+		formula = "=SKEW.P(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.SKEW.P(A1:B1,A2:B2)", "SKEW.P(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SKEW.P(area,area): display without @");
+
+		formula = "=SKEW.P(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.SKEW.P(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "SKEW.P(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SKEW.P(@area,@area): display with @ on both");
+
+		ws.getRange2("A1:Z20").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: SERIESSUM, GROWTH, TREND (all args accept ranges)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// SERIESSUM: all args accept ranges
+		let formula = "=SERIESSUM(A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SERIESSUM(A1:B1,A2:B2,A3:B3,A4:B4)", "SERIESSUM(area,area,area,area): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SERIESSUM(area,area,area,area): display without @");
+
+		formula = "=SERIESSUM(@A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SERIESSUM(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4)", "SERIESSUM(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SERIESSUM(@area,...): display with @ on arg 0");
+
+		formula = "=SERIESSUM(@A1:B1,@A2:B2,@A3:B3,@A4:B4)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SERIESSUM(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4))", "SERIESSUM(@area,@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "SERIESSUM(@area,@area,@area,@area): display with @ on all");
+
+		// GROWTH: all args accept ranges
+		formula = "=GROWTH(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "GROWTH(A1:B1,A2:B2,A3:B3)", "GROWTH(area,area,area): no SINGLE");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "GROWTH(area,area,area): display without @");
+
+		formula = "=GROWTH(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "GROWTH(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "GROWTH(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "GROWTH(@area,...): display with @ on arg 0");
+
+		formula = "=GROWTH(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "GROWTH(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "GROWTH(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "GROWTH(@area,@area,@area): display with @ on all");
+
+		// TREND: all args accept ranges
+		formula = "=TREND(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "TREND(A1:B1,A2:B2,A3:B3)", "TREND(area,area,area): no SINGLE");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "TREND(area,area,area): display without @");
+
+		formula = "=TREND(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "TREND(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "TREND(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "TREND(@area,@area,@area): display with @ on all");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: price functions (ODDFPRICE, ODDFYIELD, ODDLPRICE, ODDLYIELD, PRICE, PRICEDISC, PRICEMAT, RECEIVED)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// ODDFPRICE: all args accept ranges (8 required args)
+		let formula = "=ODDFPRICE(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDFPRICE(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)", "ODDFPRICE(8 areas): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDFPRICE(8 areas): display without @");
+
+		formula = "=ODDFPRICE(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDFPRICE(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)", "ODDFPRICE(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDFPRICE(@area,...): display with @ on arg 0");
+
+		// ODDFYIELD: all args accept ranges
+		formula = "=ODDFYIELD(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDFYIELD(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)", "ODDFYIELD(8 areas): no SINGLE");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDFYIELD(8 areas): display without @");
+
+		formula = "=ODDFYIELD(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDFYIELD(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7,A8:B8)", "ODDFYIELD(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDFYIELD(@area,...): display with @ on arg 0");
+
+		// ODDLPRICE: all args accept ranges (7 required args)
+		formula = "=ODDLPRICE(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDLPRICE(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)", "ODDLPRICE(7 areas): no SINGLE");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDLPRICE(7 areas): display without @");
+
+		formula = "=ODDLPRICE(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDLPRICE(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)", "ODDLPRICE(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDLPRICE(@area,...): display with @ on arg 0");
+
+		// ODDLYIELD: all args accept ranges
+		formula = "=ODDLYIELD(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDLYIELD(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)", "ODDLYIELD(7 areas): no SINGLE");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDLYIELD(7 areas): display without @");
+
+		formula = "=ODDLYIELD(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ODDLYIELD(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)", "ODDLYIELD(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "ODDLYIELD(@area,...): display with @ on arg 0");
+
+		// PRICE: all args accept ranges (6 required args)
+		formula = "=PRICE(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRICE(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)", "PRICE(6 areas): no SINGLE");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRICE(6 areas): display without @");
+
+		formula = "=PRICE(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRICE(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)", "PRICE(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRICE(@area,...): display with @ on arg 0");
+
+		// PRICEDISC: all args accept ranges (4 required args)
+		formula = "=PRICEDISC(A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRICEDISC(A1:B1,A2:B2,A3:B3,A4:B4)", "PRICEDISC(4 areas): no SINGLE");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRICEDISC(4 areas): display without @");
+
+		formula = "=PRICEDISC(@A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRICEDISC(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4)", "PRICEDISC(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRICEDISC(@area,...): display with @ on arg 0");
+
+		// PRICEMAT: all args accept ranges (5 required args)
+		formula = "=PRICEMAT(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRICEMAT(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)", "PRICEMAT(5 areas): no SINGLE");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRICEMAT(5 areas): display without @");
+
+		formula = "=PRICEMAT(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PRICEMAT(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5)", "PRICEMAT(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "PRICEMAT(@area,...): display with @ on arg 0");
+
+		// RECEIVED: all args accept ranges (4 required args)
+		formula = "=RECEIVED(A1:B1,A2:B2,A3:B3,A4:B4)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "RECEIVED(A1:B1,A2:B2,A3:B3,A4:B4)", "RECEIVED(4 areas): no SINGLE");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "RECEIVED(4 areas): display without @");
+
+		formula = "=RECEIVED(@A1:B1,@A2:B2,@A3:B3,@A4:B4)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "RECEIVED(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4))", "RECEIVED(@area,@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "RECEIVED(@area,@area,@area,@area): display with @ on all");
+
+		ws.getRange2("A1:Z20").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: YIELD (args 0-6), YIELDDISC (args 0-4), YIELDMAT (args 0-5)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// YIELD: all 7 args (0-6) accept ranges
+		let formula = "=YIELD(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "YIELD(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)", "YIELD(7 areas): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "YIELD(7 areas): display without @");
+
+		formula = "=YIELD(@A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "YIELD(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4,A5:B5,A6:B6,A7:B7)", "YIELD(@area,...): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "YIELD(@area,...): display with @ on arg 0");
+
+		formula = "=YIELD(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5,@A6:B6,@A7:B7)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "YIELD(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4),_xlfn.SINGLE(A5:B5),_xlfn.SINGLE(A6:B6),_xlfn.SINGLE(A7:B7))", "YIELD(@all): SINGLE on all args");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "YIELD(@all): display with @ on all");
+
+		// YIELDDISC: all 5 args (0-4) accept ranges
+		formula = "=YIELDDISC(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "YIELDDISC(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)", "YIELDDISC(5 areas): no SINGLE");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "YIELDDISC(5 areas): display without @");
+
+		formula = "=YIELDDISC(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "YIELDDISC(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4),_xlfn.SINGLE(A5:B5))", "YIELDDISC(@all): SINGLE on all args");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "YIELDDISC(@all): display with @ on all");
+
+		// YIELDMAT: all 6 args (0-5) accept ranges
+		formula = "=YIELDMAT(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "YIELDMAT(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5,A6:B6)", "YIELDMAT(6 areas): no SINGLE");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "YIELDMAT(6 areas): display without @");
+
+		formula = "=YIELDMAT(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5,@A6:B6)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "YIELDMAT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3),_xlfn.SINGLE(A4:B4),_xlfn.SINGLE(A5:B5),_xlfn.SINGLE(A6:B6))", "YIELDMAT(@all): SINGLE on all args");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "YIELDMAT(@all): display with @ on all");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: variadic "*" functions (STDEV, STDEV.P, STDEV.S, STDEVA, STDEVP, STDEVPA, VAR, VAR.P, VAR.S, VARA, VARP, VARPA, MODE.MULT, MODE.SNGL)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// STDEV
+		let formula = "=STDEV(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEV(A1:B1,A2:B2)", "STDEV(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEV(area,area): display without @");
+
+		formula = "=STDEV(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEV(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "STDEV(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEV(@area,@area): display with @ on both");
+
+		// STDEV.P (_xlfn prefix)
+		formula = "=STDEV.P(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.STDEV.P(A1:B1,A2:B2)", "STDEV.P(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEV.P(area,area): display without @");
+
+		formula = "=STDEV.P(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.STDEV.P(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "STDEV.P(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEV.P(@area,@area): display with @ on both");
+
+		// STDEV.S (_xlfn prefix)
+		formula = "=STDEV.S(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.STDEV.S(A1:B1,A2:B2)", "STDEV.S(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEV.S(area,area): display without @");
+
+		formula = "=STDEV.S(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.STDEV.S(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "STDEV.S(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEV.S(@area,@area): display with @ on both");
+
+		// STDEVA
+		formula = "=STDEVA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEVA(A1:B1,A2:B2)", "STDEVA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEVA(area,area): display without @");
+
+		formula = "=STDEVA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEVA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "STDEVA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEVA(@area,@area): display with @ on both");
+
+		// STDEVP
+		formula = "=STDEVP(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEVP(A1:B1,A2:B2)", "STDEVP(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEVP(area,area): display without @");
+
+		formula = "=STDEVP(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C10");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C10").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C10"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEVP(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "STDEVP(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C10").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEVP(@area,@area): display with @ on both");
+
+		// STDEVPA
+		formula = "=STDEVPA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C11");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C11").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C11"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEVPA(A1:B1,A2:B2)", "STDEVPA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C11").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEVPA(area,area): display without @");
+
+		formula = "=STDEVPA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C12");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C12").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C12"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "STDEVPA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "STDEVPA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C12").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "STDEVPA(@area,@area): display with @ on both");
+
+		// VAR
+		formula = "=VAR(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C13");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C13").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C13"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VAR(A1:B1,A2:B2)", "VAR(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C13").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VAR(area,area): display without @");
+
+		formula = "=VAR(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C14");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C14").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C14"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VAR(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "VAR(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C14").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VAR(@area,@area): display with @ on both");
+
+		// VAR.P (_xlfn prefix)
+		formula = "=VAR.P(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C15");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C15").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C15"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.VAR.P(A1:B1,A2:B2)", "VAR.P(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C15").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VAR.P(area,area): display without @");
+
+		formula = "=VAR.P(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C16");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C16").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C16"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.VAR.P(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "VAR.P(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C16").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VAR.P(@area,@area): display with @ on both");
+
+		// VAR.S (_xlfn prefix)
+		formula = "=VAR.S(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C17");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C17").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C17"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.VAR.S(A1:B1,A2:B2)", "VAR.S(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C17").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VAR.S(area,area): display without @");
+
+		formula = "=VAR.S(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C18");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C18").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C18"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.VAR.S(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "VAR.S(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C18").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VAR.S(@area,@area): display with @ on both");
+
+		// VARA
+		formula = "=VARA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C19");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C19").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C19"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VARA(A1:B1,A2:B2)", "VARA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C19").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VARA(area,area): display without @");
+
+		formula = "=VARA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C20");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C20").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C20"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VARA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "VARA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C20").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VARA(@area,@area): display with @ on both");
+
+		// VARP
+		formula = "=VARP(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C21");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C21").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C21"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VARP(A1:B1,A2:B2)", "VARP(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C21").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VARP(area,area): display without @");
+
+		formula = "=VARP(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C22");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C22").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C22"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VARP(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "VARP(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C22").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VARP(@area,@area): display with @ on both");
+
+		// VARPA
+		formula = "=VARPA(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C23");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C23").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C23"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VARPA(A1:B1,A2:B2)", "VARPA(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C23").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VARPA(area,area): display without @");
+
+		formula = "=VARPA(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C24");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C24").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C24"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "VARPA(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "VARPA(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C24").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "VARPA(@area,@area): display with @ on both");
+
+		// MODE.MULT (_xlfn prefix)
+		formula = "=MODE.MULT(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C25");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C25").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C25"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MODE.MULT(A1:B1,A2:B2)", "MODE.MULT(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C25").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MODE.MULT(area,area): display without @");
+
+		formula = "=MODE.MULT(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C26");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C26").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C26"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MODE.MULT(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MODE.MULT(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C26").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MODE.MULT(@area,@area): display with @ on both");
+
+		// MODE.SNGL (_xlfn prefix)
+		formula = "=MODE.SNGL(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C27");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C27").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C27"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MODE.SNGL(A1:B1,A2:B2)", "MODE.SNGL(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C27").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MODE.SNGL(area,area): display without @");
+
+		formula = "=MODE.SNGL(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C28");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C28").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C28"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MODE.SNGL(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "MODE.SNGL(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C28").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "MODE.SNGL(@area,@area): display with @ on both");
+
+		ws.getRange2("A1:Z30").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: FORECAST functions (FORECAST, FORECAST.ETS, FORECAST.ETS.CONFINT, FORECAST.ETS.SEASONALITY, FORECAST.ETS.STAT, FORECAST.LINEAR)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// FORECAST: args 1,2 accept ranges; arg 0 does NOT (auto-@ added on display)
+		// Case 1: no explicit @, arg 0 not in enabledToSingle so display adds @ on arg 0
+		let formula = "=FORECAST(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FORECAST(A1:B1,A2:B2,A3:B3)", "FORECAST(area,area,area): no SINGLE added");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, "=FORECAST(A1:B1,A2:B2,A3:B3)", "FORECAST: display auto-adds @ on arg 0");
+
+		// Case 2: @ on arg 1 (in enabledToSingle) → SINGLE stored
+		formula = "=FORECAST(A1:B1,@A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FORECAST(A1:B1,_xlfn.SINGLE(A2:B2),A3:B3)", "FORECAST(area,@area,area): SINGLE on arg 1");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, "=FORECAST(A1:B1,@A2:B2,A3:B3)", "FORECAST(@area,@area,area): display with @ on arg 0 (auto) and arg 1");
+
+		// Case 3: @ on both args 1 and 2
+		formula = "=FORECAST(A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FORECAST(A1:B1,_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "FORECAST(area,@area,@area): SINGLE on args 1 and 2");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, "=FORECAST(A1:B1,@A2:B2,@A3:B3)", "FORECAST: display with @ on all args");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	QUnit.test('Test @ operator: two-arg statistical functions (CHITEST, FTEST, COVARIANCE.P, COVARIANCE.S, PROB, GETPIVOTDATA)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// CHITEST: args 0,1 accept ranges
+		let formula = "=CHITEST(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CHITEST(A1:B1,A2:B2)", "CHITEST(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CHITEST(area,area): display without @");
+
+		formula = "=CHITEST(@A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C2"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CHITEST(_xlfn.SINGLE(A1:B1),A2:B2)", "CHITEST(@area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C2").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CHITEST(@area,area): display with @ on arg 0");
+
+		formula = "=CHITEST(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C3"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CHITEST(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "CHITEST(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C3").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "CHITEST(@area,@area): display with @ on both");
+
+		// FTEST: args 0,1 accept ranges
+		formula = "=FTEST(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FTEST(A1:B1,A2:B2)", "FTEST(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "FTEST(area,area): display without @");
+
+		formula = "=FTEST(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C5");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C5").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C5"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "FTEST(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "FTEST(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C5").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "FTEST(@area,@area): display with @ on both");
+
+		// COVARIANCE.P (_xlfn): args 0,1 accept ranges
+		formula = "=COVARIANCE.P(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.COVARIANCE.P(A1:B1,A2:B2)", "COVARIANCE.P(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COVARIANCE.P(area,area): display without @");
+
+		formula = "=COVARIANCE.P(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.COVARIANCE.P(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "COVARIANCE.P(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COVARIANCE.P(@area,@area): display with @ on both");
+
+		// COVARIANCE.S (_xlfn): args 0,1 accept ranges
+		formula = "=COVARIANCE.S(A1:B1,A2:B2)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.COVARIANCE.S(A1:B1,A2:B2)", "COVARIANCE.S(area,area): no SINGLE");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COVARIANCE.S(area,area): display without @");
+
+		formula = "=COVARIANCE.S(@A1:B1,@A2:B2)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.COVARIANCE.S(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2))", "COVARIANCE.S(@area,@area): SINGLE on both");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COVARIANCE.S(@area,@area): display with @ on both");
+
+		ws.getRange2("A1:Z20").cleanAll();
+	});
+
+	// QUnit.test('Test @ operator: AGGREGATE (allFrom 2), CHOOSE (allFrom 1), NPV (allFrom 1), SUBTOTAL (allFrom 1)', function (assert) {
+	// 	if (!AscCommonExcel.bIsSupportDynamicArrays) {
+	// 		assert.ok(true, "Dynamic arrays support is disabled");
+	// 		return;
+	// 	}
+	// 	let fillRange, resCell, fragment, assembledVal;
+	// 	let flags = wsView._getCellFlags(0, 0);
+	// 	flags.ctrlKey = false;
+	// 	flags.shiftKey = false;
+	//
+	// 	let formula = "=AGGREGATE(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C1");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C1").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C1"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.AGGREGATE(A1:B1,A2:B2,A3:B3)", "AGGREGATE(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C1").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=AGGREGATE(A1:B1,A2:B2,A3:B3)", "AGGREGATE: display auto-adds @ on args 0,1");
+	//
+	// 	// Case 2: @ on arg 2 (in table) → SINGLE stored
+	// 	formula = "=AGGREGATE(A1:B1,A2:B2,@A3:B3)";
+	// 	fillRange = ws.getRange2("C2");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C2").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C2"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.AGGREGATE(A1:B1,A2:B2,_xlfn.SINGLE(A3:B3))", "AGGREGATE(area,area,@area): SINGLE on arg 2");
+	// 	assembledVal = ws.getRange2("C2").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=AGGREGATE(A1:B1,A2:B2,@A3:B3)", "AGGREGATE(area,area,@area): display with auto-@ on 0,1 and @ on 2");
+	//
+	// 	// Case 3: @ on arg 0 (NOT in table) → @ is dropped
+	// 	formula = "=AGGREGATE(@A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C3");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C3").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C3"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.AGGREGATE(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "AGGREGATE(@area,area,area): @ on arg 0 dropped");
+	// 	assembledVal = ws.getRange2("C3").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=AGGREGATE(@A1:B1,A2:B2,A3:B3)", "AGGREGATE(@area,area,area): display same as no-@ case");
+	//
+	// 	// CHOOSE: arg 0 is NOT in table; args 1+ are in table
+	// 	// Case 1: no @, arg 0 gets auto-@; args 1,2 do not
+	// 	formula = "=CHOOSE(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C4");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C4").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C4"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CHOOSE(A1:B1,A2:B2,A3:B3)", "CHOOSE(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C4").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=CHOOSE(@A1:B1,A2:B2,A3:B3)", "CHOOSE: display auto-adds @ on arg 0");
+	//
+	// 	// Case 2: @ on arg 1 (in table) → SINGLE stored
+	// 	formula = "=CHOOSE(A1:B1,@A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C5");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C5").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C5"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CHOOSE(A1:B1,_xlfn.SINGLE(A2:B2),A3:B3)", "CHOOSE(area,@area,area): SINGLE on arg 1");
+	// 	assembledVal = ws.getRange2("C5").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=CHOOSE(@A1:B1,@A2:B2,A3:B3)", "CHOOSE(area,@area,area): display with @ on args 0,1");
+	//
+	// 	// Case 3: @ on args 1 and 2
+	// 	formula = "=CHOOSE(A1:B1,@A2:B2,@A3:B3)";
+	// 	fillRange = ws.getRange2("C6");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C6").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C6"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "CHOOSE(A1:B1,_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "CHOOSE(area,@area,@area): SINGLE on args 1 and 2");
+	// 	assembledVal = ws.getRange2("C6").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=CHOOSE(@A1:B1,@A2:B2,@A3:B3)", "CHOOSE(area,@area,@area): display with @ on all");
+	//
+	// 	// NPV: arg 0 is NOT in table; args 1+ are in table
+	// 	formula = "=NPV(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C7");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C7").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C7"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NPV(A1:B1,A2:B2,A3:B3)", "NPV(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C7").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=NPV(@A1:B1,A2:B2,A3:B3)", "NPV: display auto-adds @ on arg 0");
+	//
+	// 	formula = "=NPV(A1:B1,@A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C8");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C8").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C8"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NPV(A1:B1,_xlfn.SINGLE(A2:B2),A3:B3)", "NPV(area,@area,area): SINGLE on arg 1");
+	// 	assembledVal = ws.getRange2("C8").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=NPV(@A1:B1,@A2:B2,A3:B3)", "NPV: display with auto-@ on 0 and @ on 1");
+	//
+	// 	formula = "=NPV(A1:B1,@A2:B2,@A3:B3)";
+	// 	fillRange = ws.getRange2("C9");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C9").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C9"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NPV(A1:B1,_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "NPV(area,@area,@area): SINGLE on args 1 and 2");
+	// 	assembledVal = ws.getRange2("C9").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=NPV(@A1:B1,@A2:B2,@A3:B3)", "NPV: display with @ on all");
+	//
+	// 	// SUBTOTAL: arg 0 is NOT in table; args 1+ are in table
+	// 	formula = "=SUBTOTAL(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C10");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C10").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C10"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUBTOTAL(A1:B1,A2:B2,A3:B3)", "SUBTOTAL(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C10").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=SUBTOTAL(@A1:B1,A2:B2,A3:B3)", "SUBTOTAL: display auto-adds @ on arg 0");
+	//
+	// 	formula = "=SUBTOTAL(A1:B1,@A2:B2,@A3:B3)";
+	// 	fillRange = ws.getRange2("C11");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C11").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C11"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUBTOTAL(A1:B1,_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "SUBTOTAL(area,@area,@area): SINGLE on args 1 and 2");
+	// 	assembledVal = ws.getRange2("C11").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=SUBTOTAL(@A1:B1,@A2:B2,@A3:B3)", "SUBTOTAL: display with @ on all");
+	//
+	// 	ws.getRange2("A1:Z20").cleanAll();
+	// });
+
+	QUnit.test('Test @ operator: AVERAGEIF (args 0,2), SUMIF (args 0,2), COMPLEX (args 0,1,2)', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		let fillRange, resCell, fragment, assembledVal;
+		let flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// AVERAGEIF: args 0 and 2 in table; arg 1 NOT in table (auto-@)
+		let formula = "=AVERAGEIF(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGEIF(A1:B1,A2:B2,A3:B3)", "AVERAGEIF(area,area,area): no SINGLE");
+		assembledVal = ws.getRange2("C1").getValueForEdit();
+		assert.strictEqual(assembledVal, "=AVERAGEIF(A1:B1,A2:B2,A3:B3)", "AVERAGEIF: display auto-adds @ on arg 1");
+
+
+		// SUMIF: args 0 and 2 in table; arg 1 NOT in table (auto-@)
+		formula = "=SUMIF(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C4");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C4").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C4"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMIF(A1:B1,A2:B2,A3:B3)", "SUMIF(area,area,area): no SINGLE");
+		assembledVal = ws.getRange2("C4").getValueForEdit();
+		assert.strictEqual(assembledVal, "=SUMIF(A1:B1,A2:B2,A3:B3)", "SUMIF: display auto-adds @ on arg 1");
+
+
+		formula = "=SUMIF(A1:B1,A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C6");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C6").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C6"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMIF(A1:B1,A2:B2,_xlfn.SINGLE(A3:B3))", "SUMIF(area,area,@area): SINGLE on arg 2");
+		assembledVal = ws.getRange2("C6").getValueForEdit();
+		assert.strictEqual(assembledVal, "=SUMIF(A1:B1,A2:B2,@A3:B3)", "SUMIF(area,area,@area): display with auto-@ on 1 and @ on 2");
+
+		// COMPLEX: all 3 args in table
+		formula = "=COMPLEX(A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C7");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C7").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C7"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COMPLEX(A1:B1,A2:B2,A3:B3)", "COMPLEX(area,area,area): no SINGLE");
+		assembledVal = ws.getRange2("C7").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COMPLEX(area,area,area): display without @");
+
+		formula = "=COMPLEX(@A1:B1,A2:B2,A3:B3)";
+		fillRange = ws.getRange2("C8");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C8").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C8"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COMPLEX(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "COMPLEX(@area,area,area): SINGLE on arg 0");
+		assembledVal = ws.getRange2("C8").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COMPLEX(@area,area,area): display with @ on arg 0");
+
+		formula = "=COMPLEX(@A1:B1,@A2:B2,@A3:B3)";
+		fillRange = ws.getRange2("C9");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C9").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		resCell = getCell(ws.getRange2("C9"));
+		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COMPLEX(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "COMPLEX(@area,@area,@area): SINGLE on all");
+		assembledVal = ws.getRange2("C9").getValueForEdit();
+		assert.strictEqual(assembledVal, formula, "COMPLEX(@area,@area,@area): display with @ on all");
+
+		ws.getRange2("A1:Z10").cleanAll();
+	});
+
+	// QUnit.test('Test @ operator: AVERAGEIFS (arg0orOdd), SUMIFS (arg0orOdd), MAXIFS (arg0orOdd), MINIFS (arg0orOdd)', function (assert) {
+	// 	if (!AscCommonExcel.bIsSupportDynamicArrays) {
+	// 		assert.ok(true, "Dynamic arrays support is disabled");
+	// 		return;
+	// 	}
+	// 	let fillRange, resCell, fragment, assembledVal;
+	// 	let flags = wsView._getCellFlags(0, 0);
+	// 	flags.ctrlKey = false;
+	// 	flags.shiftKey = false;
+	//
+	// 	// AVERAGEIFS: args 0,1,3 in table (arg0orOdd); args 2,4 NOT in table (auto-@)
+	// 	// Case 1: no @, args 2 gets auto-@; args 0,1 do not
+	// 	let formula = "=AVERAGEIFS(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C1");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C1").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C1"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGEIFS(A1:B1,A2:B2,A3:B3)", "AVERAGEIFS(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C1").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=AVERAGEIFS(A1:B1,A2:B2,@A3:B3)", "AVERAGEIFS: display auto-adds @ on arg 2 (criteria)");
+	//
+	// 	// Case 2: @ on arg 0 (in table) → SINGLE stored
+	// 	formula = "=AVERAGEIFS(@A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C2");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C2").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C2"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGEIFS(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "AVERAGEIFS(@area,area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C2").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=AVERAGEIFS(@A1:B1,A2:B2,@A3:B3)", "AVERAGEIFS(@area,...): display with @ on arg 0 and auto-@ on arg 2");
+	//
+	// 	// Case 3: @ on arg 1 (in table) → SINGLE stored
+	// 	formula = "=AVERAGEIFS(A1:B1,@A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C3");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C3").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C3"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "AVERAGEIFS(A1:B1,_xlfn.SINGLE(A2:B2),A3:B3)", "AVERAGEIFS(area,@area,area): SINGLE on arg 1");
+	// 	assembledVal = ws.getRange2("C3").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=AVERAGEIFS(A1:B1,@A2:B2,@A3:B3)", "AVERAGEIFS(area,@area,...): display with @ on arg 1 and auto-@ on arg 2");
+	//
+	// 	// SUMIFS: same arg0orOdd pattern
+	// 	formula = "=SUMIFS(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C4");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C4").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C4"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMIFS(A1:B1,A2:B2,A3:B3)", "SUMIFS(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C4").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=SUMIFS(A1:B1,A2:B2,@A3:B3)", "SUMIFS: display auto-adds @ on arg 2");
+	//
+	// 	formula = "=SUMIFS(@A1:B1,@A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C5");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C5").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C5"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SUMIFS(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),A3:B3)", "SUMIFS(@area,@area,area): SINGLE on args 0 and 1");
+	// 	assembledVal = ws.getRange2("C5").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=SUMIFS(@A1:B1,@A2:B2,@A3:B3)", "SUMIFS(@area,@area,...): display with @ on all");
+	//
+	// 	// MAXIFS (_xlfn): arg0orOdd pattern
+	// 	formula = "=MAXIFS(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C6");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C6").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C6"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MAXIFS(A1:B1,A2:B2,A3:B3)", "MAXIFS(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C6").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=MAXIFS(A1:B1,A2:B2,@A3:B3)", "MAXIFS: display auto-adds @ on arg 2");
+	//
+	// 	formula = "=MAXIFS(@A1:B1,@A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C7");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C7").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C7"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MAXIFS(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),A3:B3)", "MAXIFS(@area,@area,area): SINGLE on args 0 and 1");
+	// 	assembledVal = ws.getRange2("C7").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=MAXIFS(@A1:B1,@A2:B2,@A3:B3)", "MAXIFS(@area,@area,...): display with @ on all");
+	//
+	// 	// MINIFS (_xlfn): arg0orOdd pattern
+	// 	formula = "=MINIFS(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C8");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C8").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C8"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MINIFS(A1:B1,A2:B2,A3:B3)", "MINIFS(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C8").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=MINIFS(A1:B1,A2:B2,@A3:B3)", "MINIFS: display auto-adds @ on arg 2");
+	//
+	// 	formula = "=MINIFS(@A1:B1,@A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C9");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C9").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C9"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.MINIFS(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),A3:B3)", "MINIFS(@area,@area,area): SINGLE on args 0 and 1");
+	// 	assembledVal = ws.getRange2("C9").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=MINIFS(@A1:B1,@A2:B2,@A3:B3)", "MINIFS(@area,@area,...): display with @ on all");
+	//
+	// 	ws.getRange2("A1:Z10").cleanAll();
+	// });
+	//
+	// QUnit.test('Test @ operator: COUNTIFS (even args), IFS (odd args), SWITCH (evenFrom2)', function (assert) {
+	// 	if (!AscCommonExcel.bIsSupportDynamicArrays) {
+	// 		assert.ok(true, "Dynamic arrays support is disabled");
+	// 		return;
+	// 	}
+	// 	let fillRange, resCell, fragment, assembledVal;
+	// 	let flags = wsView._getCellFlags(0, 0);
+	// 	flags.ctrlKey = false;
+	// 	flags.shiftKey = false;
+	//
+	// 	// COUNTIFS: even args (0,2,4,...) in table; odd args (1,3,...) NOT in table
+	// 	// Case 1: no @, args 0,2 no auto-@; args 1,3 get auto-@
+	// 	let formula = "=COUNTIFS(A1:B1,A2:B2,A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C1");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C1").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C1"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUNTIFS(A1:B1,A2:B2,A3:B3,A4:B4)", "COUNTIFS(area,area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C1").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=COUNTIFS(A1:B1,@A2:B2,A3:B3,@A4:B4)", "COUNTIFS: display auto-adds @ on odd args 1,3");
+	//
+	// 	// Case 2: @ on arg 0 (in table) → SINGLE stored
+	// 	formula = "=COUNTIFS(@A1:B1,A2:B2,A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C2");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C2").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C2"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUNTIFS(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4)", "COUNTIFS(@area,...): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C2").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=COUNTIFS(@A1:B1,@A2:B2,A3:B3,@A4:B4)", "COUNTIFS(@area,...): display with @ on arg 0 and auto-@ on odd args");
+	//
+	// 	// Case 3: @ on args 0 and 2 (both in table) → SINGLE on both
+	// 	formula = "=COUNTIFS(@A1:B1,A2:B2,@A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C3");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C3").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C3"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COUNTIFS(_xlfn.SINGLE(A1:B1),A2:B2,_xlfn.SINGLE(A3:B3),A4:B4)", "COUNTIFS(@area,area,@area,area): SINGLE on args 0 and 2");
+	// 	assembledVal = ws.getRange2("C3").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=COUNTIFS(@A1:B1,@A2:B2,@A3:B3,@A4:B4)", "COUNTIFS(@area,area,@area,area): display with @ on all");
+	//
+	// 	// IFS (_xlfn): odd args (1,3,...) in table; even args (0,2,...) NOT in table
+	// 	// Case 1: no @, args 0,2 get auto-@; args 1,3 do not
+	// 	formula = "=IFS(A1:B1,A2:B2,A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C4");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C4").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C4"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.IFS(A1:B1,A2:B2,A3:B3,A4:B4)", "IFS(area,area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C4").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=IFS(@A1:B1,A2:B2,@A3:B3,A4:B4)", "IFS: display auto-adds @ on even args 0,2");
+	//
+	// 	// Case 2: @ on arg 1 (in table) → SINGLE stored
+	// 	formula = "=IFS(A1:B1,@A2:B2,A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C5");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C5").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C5"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.IFS(A1:B1,_xlfn.SINGLE(A2:B2),A3:B3,A4:B4)", "IFS(area,@area,...): SINGLE on arg 1");
+	// 	assembledVal = ws.getRange2("C5").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=IFS(@A1:B1,@A2:B2,@A3:B3,A4:B4)", "IFS(area,@area,...): display with auto-@ on 0,2 and @ on 1");
+	//
+	// 	// Case 3: @ on args 1 and 3 (both in table) → SINGLE on both
+	// 	formula = "=IFS(A1:B1,@A2:B2,A3:B3,@A4:B4)";
+	// 	fillRange = ws.getRange2("C6");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C6").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C6"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.IFS(A1:B1,_xlfn.SINGLE(A2:B2),A3:B3,_xlfn.SINGLE(A4:B4))", "IFS(area,@area,area,@area): SINGLE on args 1 and 3");
+	// 	assembledVal = ws.getRange2("C6").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=IFS(@A1:B1,@A2:B2,@A3:B3,@A4:B4)", "IFS(area,@area,area,@area): display with @ on all");
+	//
+	// 	// SWITCH (_xlfn): args 2,4,... in table (evenFrom2); args 0,1,3,... NOT in table
+	// 	// Case 1: no @, args 0,1,3 get auto-@; arg 2 does not
+	// 	formula = "=SWITCH(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)";
+	// 	fillRange = ws.getRange2("C7");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C7").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C7"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.SWITCH(A1:B1,A2:B2,A3:B3,A4:B4,A5:B5)", "SWITCH(5 areas): no SINGLE");
+	// 	assembledVal = ws.getRange2("C7").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=SWITCH(@A1:B1,@A2:B2,A3:B3,@A4:B4,A5:B5)", "SWITCH: display auto-adds @ on args 0,1,3");
+	//
+	// 	// Case 2: @ on arg 2 (in table) → SINGLE stored
+	// 	formula = "=SWITCH(A1:B1,A2:B2,@A3:B3,A4:B4,A5:B5)";
+	// 	fillRange = ws.getRange2("C8");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C8").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C8"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.SWITCH(A1:B1,A2:B2,_xlfn.SINGLE(A3:B3),A4:B4,A5:B5)", "SWITCH(area,area,@area,...): SINGLE on arg 2");
+	// 	assembledVal = ws.getRange2("C8").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=SWITCH(@A1:B1,@A2:B2,@A3:B3,@A4:B4,A5:B5)", "SWITCH(area,area,@area,...): display with auto-@ on 0,1,3 and @ on 2");
+	//
+	// 	// Case 3: @ on args 2 and 4 (both in table) → SINGLE on both
+	// 	formula = "=SWITCH(A1:B1,A2:B2,@A3:B3,A4:B4,@A5:B5)";
+	// 	fillRange = ws.getRange2("C9");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C9").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C9"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.SWITCH(A1:B1,A2:B2,_xlfn.SINGLE(A3:B3),A4:B4,_xlfn.SINGLE(A5:B5))", "SWITCH(area,area,@area,area,@area): SINGLE on args 2 and 4");
+	// 	assembledVal = ws.getRange2("C9").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=SWITCH(@A1:B1,@A2:B2,@A3:B3,@A4:B4,@A5:B5)", "SWITCH(area,area,@area,area,@area): display with @ on all");
+	//
+	// 	ws.getRange2("A1:Z10").cleanAll();
+	// });
+	//
+	// QUnit.test('Test @ operator: NETWORKDAYS (args 0,1,2), NETWORKDAYS.INTL (args 0,1,3), WORKDAY (args 0,1,2), WORKDAY.INTL (args 0,1,3)', function (assert) {
+	// 	if (!AscCommonExcel.bIsSupportDynamicArrays) {
+	// 		assert.ok(true, "Dynamic arrays support is disabled");
+	// 		return;
+	// 	}
+	// 	let fillRange, resCell, fragment, assembledVal;
+	// 	let flags = wsView._getCellFlags(0, 0);
+	// 	flags.ctrlKey = false;
+	// 	flags.shiftKey = false;
+	//
+	// 	// NETWORKDAYS: args 0,1,2 all in table
+	// 	let formula = "=NETWORKDAYS(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C1");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C1").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C1"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NETWORKDAYS(A1:B1,A2:B2,A3:B3)", "NETWORKDAYS(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C1").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, formula, "NETWORKDAYS(area,area,area): display without @");
+	//
+	// 	formula = "=NETWORKDAYS(@A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C2");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C2").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C2"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NETWORKDAYS(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "NETWORKDAYS(@area,...): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C2").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, formula, "NETWORKDAYS(@area,...): display with @ on arg 0");
+	//
+	// 	formula = "=NETWORKDAYS(@A1:B1,@A2:B2,@A3:B3)";
+	// 	fillRange = ws.getRange2("C3");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C3").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C3"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NETWORKDAYS(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "NETWORKDAYS(@area,@area,@area): SINGLE on all");
+	// 	assembledVal = ws.getRange2("C3").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, formula, "NETWORKDAYS(@area,@area,@area): display with @ on all");
+	//
+	// 	// NETWORKDAYS.INTL: args 0,1,3 in table; arg 2 NOT in table (auto-@)
+	// 	formula = "=NETWORKDAYS.INTL(A1:B1,A2:B2,A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C4");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C4").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C4"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NETWORKDAYS.INTL(A1:B1,A2:B2,A3:B3,A4:B4)", "NETWORKDAYS.INTL(4 areas): no SINGLE");
+	// 	assembledVal = ws.getRange2("C4").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=NETWORKDAYS.INTL(A1:B1,A2:B2,@A3:B3,A4:B4)", "NETWORKDAYS.INTL: display auto-adds @ on arg 2");
+	//
+	// 	formula = "=NETWORKDAYS.INTL(@A1:B1,A2:B2,A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C5");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C5").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C5"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NETWORKDAYS.INTL(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3,A4:B4)", "NETWORKDAYS.INTL(@area,...): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C5").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=NETWORKDAYS.INTL(@A1:B1,A2:B2,@A3:B3,A4:B4)", "NETWORKDAYS.INTL(@area,...): display with @ on arg 0 and auto-@ on arg 2");
+	//
+	// 	formula = "=NETWORKDAYS.INTL(A1:B1,A2:B2,A3:B3,@A4:B4)";
+	// 	fillRange = ws.getRange2("C6");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C6").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C6"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "NETWORKDAYS.INTL(A1:B1,A2:B2,A3:B3,_xlfn.SINGLE(A4:B4))", "NETWORKDAYS.INTL(area,area,area,@area): SINGLE on arg 3");
+	// 	assembledVal = ws.getRange2("C6").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=NETWORKDAYS.INTL(A1:B1,A2:B2,@A3:B3,@A4:B4)", "NETWORKDAYS.INTL: display with auto-@ on 2 and @ on 3");
+	//
+	// 	// WORKDAY: args 0,1,2 all in table
+	// 	formula = "=WORKDAY(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C7");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C7").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C7"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "WORKDAY(A1:B1,A2:B2,A3:B3)", "WORKDAY(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C7").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, formula, "WORKDAY(area,area,area): display without @");
+	//
+	// 	formula = "=WORKDAY(@A1:B1,@A2:B2,@A3:B3)";
+	// 	fillRange = ws.getRange2("C8");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C8").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C8"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "WORKDAY(_xlfn.SINGLE(A1:B1),_xlfn.SINGLE(A2:B2),_xlfn.SINGLE(A3:B3))", "WORKDAY(@area,@area,@area): SINGLE on all");
+	// 	assembledVal = ws.getRange2("C8").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, formula, "WORKDAY(@area,@area,@area): display with @ on all");
+	//
+	// 	// WORKDAY.INTL: args 0,1,3 in table; arg 2 NOT in table
+	// 	formula = "=WORKDAY.INTL(A1:B1,A2:B2,A3:B3,A4:B4)";
+	// 	fillRange = ws.getRange2("C9");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C9").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C9"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "WORKDAY.INTL(A1:B1,A2:B2,A3:B3,A4:B4)", "WORKDAY.INTL(4 areas): no SINGLE");
+	// 	assembledVal = ws.getRange2("C9").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=WORKDAY.INTL(A1:B1,A2:B2,@A3:B3,A4:B4)", "WORKDAY.INTL: display auto-adds @ on arg 2");
+	//
+	// 	formula = "=WORKDAY.INTL(A1:B1,A2:B2,A3:B3,@A4:B4)";
+	// 	fillRange = ws.getRange2("C10");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C10").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C10"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "WORKDAY.INTL(A1:B1,A2:B2,A3:B3,_xlfn.SINGLE(A4:B4))", "WORKDAY.INTL(area,area,area,@area): SINGLE on arg 3");
+	// 	assembledVal = ws.getRange2("C10").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=WORKDAY.INTL(A1:B1,A2:B2,@A3:B3,@A4:B4)", "WORKDAY.INTL: display with auto-@ on 2 and @ on 3");
+	//
+	// 	ws.getRange2("A1:Z10").cleanAll();
+	// });
+	//
+	// QUnit.test('Test @ operator: TEXTJOIN (arg 0 + allFrom 2), ARRAYTOTEXT (arg 0), PHONETIC (arg 0)', function (assert) {
+	// 	if (!AscCommonExcel.bIsSupportDynamicArrays) {
+	// 		assert.ok(true, "Dynamic arrays support is disabled");
+	// 		return;
+	// 	}
+	// 	let fillRange, resCell, fragment, assembledVal;
+	// 	let flags = wsView._getCellFlags(0, 0);
+	// 	flags.ctrlKey = false;
+	// 	flags.shiftKey = false;
+	//
+	// 	// TEXTJOIN (_xlfn): arg 0 in table, arg 1 NOT in table (auto-@), args 2+ in table
+	// 	let formula = "=TEXTJOIN(A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C1");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C1").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C1"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.TEXTJOIN(A1:B1,A2:B2,A3:B3)", "TEXTJOIN(area,area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C1").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=TEXTJOIN(A1:B1,@A2:B2,A3:B3)", "TEXTJOIN: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=TEXTJOIN(@A1:B1,A2:B2,A3:B3)";
+	// 	fillRange = ws.getRange2("C2");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C2").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C2"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.TEXTJOIN(_xlfn.SINGLE(A1:B1),A2:B2,A3:B3)", "TEXTJOIN(@area,area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C2").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=TEXTJOIN(@A1:B1,@A2:B2,A3:B3)", "TEXTJOIN(@area,...): display with @ on arg 0 and auto-@ on arg 1");
+	//
+	// 	formula = "=TEXTJOIN(A1:B1,A2:B2,@A3:B3)";
+	// 	fillRange = ws.getRange2("C3");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C3").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C3"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.TEXTJOIN(A1:B1,A2:B2,_xlfn.SINGLE(A3:B3))", "TEXTJOIN(area,area,@area): SINGLE on arg 2");
+	// 	assembledVal = ws.getRange2("C3").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=TEXTJOIN(A1:B1,@A2:B2,@A3:B3)", "TEXTJOIN(area,area,@area): display with auto-@ on 1 and @ on 2");
+	//
+	// 	// ARRAYTOTEXT (_xlfn): arg 0 in table; arg 1 NOT in table (auto-@)
+	// 	formula = "=ARRAYTOTEXT(A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C4");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C4").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C4"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.ARRAYTOTEXT(A1:B1,A2:B2)", "ARRAYTOTEXT(area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C4").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=ARRAYTOTEXT(A1:B1,@A2:B2)", "ARRAYTOTEXT: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=ARRAYTOTEXT(@A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C5");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C5").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C5"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.ARRAYTOTEXT(_xlfn.SINGLE(A1:B1),A2:B2)", "ARRAYTOTEXT(@area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C5").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=ARRAYTOTEXT(@A1:B1,@A2:B2)", "ARRAYTOTEXT(@area,...): display with @ on arg 0 and auto-@ on arg 1");
+	//
+	// 	// PHONETIC: only arg 0 in table
+	// 	formula = "=PHONETIC(A1:B1)";
+	// 	fillRange = ws.getRange2("C6");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C6").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C6"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PHONETIC(A1:B1)", "PHONETIC(area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C6").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, formula, "PHONETIC(area): display without @");
+	//
+	// 	formula = "=PHONETIC(@A1:B1)";
+	// 	fillRange = ws.getRange2("C7");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C7").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C7"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "PHONETIC(_xlfn.SINGLE(A1:B1))", "PHONETIC(@area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C7").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, formula, "PHONETIC(@area): display with @ on arg 0");
+	//
+	// 	ws.getRange2("A1:Z10").cleanAll();
+	// });
+	//
+	// QUnit.test('Test @ operator: PERCENTILE.EXC, PERCENTILE.INC, PERCENTRANK.EXC, PERCENTRANK.INC, QUARTILE.EXC, QUARTILE.INC (arg 0)', function (assert) {
+	// 	if (!AscCommonExcel.bIsSupportDynamicArrays) {
+	// 		assert.ok(true, "Dynamic arrays support is disabled");
+	// 		return;
+	// 	}
+	// 	let fillRange, resCell, fragment, assembledVal;
+	// 	let flags = wsView._getCellFlags(0, 0);
+	// 	flags.ctrlKey = false;
+	// 	flags.shiftKey = false;
+	//
+	// 	// PERCENTILE.EXC (_xlfn): arg 0 in table; arg 1 NOT in table
+	// 	let formula = "=PERCENTILE.EXC(A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C1");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C1").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C1"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTILE.EXC(A1:B1,A2:B2)", "PERCENTILE.EXC(area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C1").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTILE.EXC(A1:B1,@A2:B2)", "PERCENTILE.EXC: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=PERCENTILE.EXC(@A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C2");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C2").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C2"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTILE.EXC(_xlfn.SINGLE(A1:B1),A2:B2)", "PERCENTILE.EXC(@area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C2").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTILE.EXC(@A1:B1,@A2:B2)", "PERCENTILE.EXC(@area,...): display with @ on arg 0 and auto-@ on arg 1");
+	//
+	// 	// PERCENTILE.INC (_xlfn): arg 0 in table; arg 1 NOT in table
+	// 	formula = "=PERCENTILE.INC(A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C3");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C3").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C3"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTILE.INC(A1:B1,A2:B2)", "PERCENTILE.INC(area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C3").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTILE.INC(A1:B1,@A2:B2)", "PERCENTILE.INC: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=PERCENTILE.INC(@A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C4");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C4").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C4"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTILE.INC(_xlfn.SINGLE(A1:B1),A2:B2)", "PERCENTILE.INC(@area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C4").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTILE.INC(@A1:B1,@A2:B2)", "PERCENTILE.INC(@area,...): display with @ on arg 0 and auto-@ on arg 1");
+	//
+	// 	// PERCENTRANK.EXC (_xlfn): arg 0 in table; args 1,2 NOT in table
+	// 	formula = "=PERCENTRANK.EXC(A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C5");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C5").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C5"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTRANK.EXC(A1:B1,A2:B2)", "PERCENTRANK.EXC(area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C5").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTRANK.EXC(A1:B1,@A2:B2)", "PERCENTRANK.EXC: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=PERCENTRANK.EXC(@A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C6");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C6").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C6"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTRANK.EXC(_xlfn.SINGLE(A1:B1),A2:B2)", "PERCENTRANK.EXC(@area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C6").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTRANK.EXC(@A1:B1,@A2:B2)", "PERCENTRANK.EXC(@area,...): display with @ on 0 and auto-@ on 1");
+	//
+	// 	// PERCENTRANK.INC (_xlfn): arg 0 in table
+	// 	formula = "=PERCENTRANK.INC(A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C7");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C7").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C7"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTRANK.INC(A1:B1,A2:B2)", "PERCENTRANK.INC(area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C7").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTRANK.INC(A1:B1,@A2:B2)", "PERCENTRANK.INC: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=PERCENTRANK.INC(@A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C8");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C8").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C8"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.PERCENTRANK.INC(_xlfn.SINGLE(A1:B1),A2:B2)", "PERCENTRANK.INC(@area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C8").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=PERCENTRANK.INC(@A1:B1,@A2:B2)", "PERCENTRANK.INC(@area,...): display with @ on 0 and auto-@ on 1");
+	//
+	// 	// QUARTILE.EXC (_xlfn): arg 0 in table; arg 1 NOT in table
+	// 	formula = "=QUARTILE.EXC(A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C9");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C9").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C9"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.QUARTILE.EXC(A1:B1,A2:B2)", "QUARTILE.EXC(area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C9").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=QUARTILE.EXC(A1:B1,@A2:B2)", "QUARTILE.EXC: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=QUARTILE.EXC(@A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C10");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C10").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C10"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.QUARTILE.EXC(_xlfn.SINGLE(A1:B1),A2:B2)", "QUARTILE.EXC(@area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C10").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=QUARTILE.EXC(@A1:B1,@A2:B2)", "QUARTILE.EXC(@area,...): display with @ on 0 and auto-@ on 1");
+	//
+	// 	// QUARTILE.INC (_xlfn): arg 0 in table; arg 1 NOT in table
+	// 	formula = "=QUARTILE.INC(A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C11");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C11").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C11"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.QUARTILE.INC(A1:B1,A2:B2)", "QUARTILE.INC(area,area): no SINGLE");
+	// 	assembledVal = ws.getRange2("C11").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=QUARTILE.INC(A1:B1,@A2:B2)", "QUARTILE.INC: display auto-adds @ on arg 1");
+	//
+	// 	formula = "=QUARTILE.INC(@A1:B1,A2:B2)";
+	// 	fillRange = ws.getRange2("C12");
+	// 	wsView.setSelection(fillRange.bbox);
+	// 	fragment = ws.getRange2("C12").getValueForEdit2();
+	// 	fragment[0].setFragmentText(formula);
+	// 	wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+	// 	resCell = getCell(ws.getRange2("C12"));
+	// 	assert.strictEqual(resCell.getFormulaParsed().getFormula(), "_xlfn.QUARTILE.INC(_xlfn.SINGLE(A1:B1),A2:B2)", "QUARTILE.INC(@area,area): SINGLE on arg 0");
+	// 	assembledVal = ws.getRange2("C12").getValueForEdit();
+	// 	assert.strictEqual(assembledVal, "=QUARTILE.INC(@A1:B1,@A2:B2)", "QUARTILE.INC(@area,...): display with @ on 0 and auto-@ on 1");
+	//
+	// 	ws.getRange2("A1:Z20").cleanAll();
+	// });
+
 	QUnit.test("Test: \"Dynamic array test\"", function (assert) {
 		if (!AscCommonExcel.bIsSupportDynamicArrays) {
 			assert.ok(true, "Dynamic arrays support is disabled");
@@ -2801,9 +6616,9 @@ $(function () {
 		resultRow = formulaInfo && formulaInfo.dynamicRange.getHeight();
 		resultCol = formulaInfo && formulaInfo.dynamicRange.getWidth();
 		applyByArray = formulaInfo && formulaInfo.applyByArray;
-		assert.strictEqual(applyByArray, false, 'Is =A1:A3 array formula');
-		assert.strictEqual(resultRow, false, 'Rows in =A1:A3');
-		assert.strictEqual(resultCol, false, 'Cols in =A1:A3');
+		assert.strictEqual(applyByArray, true, 'Is =A1:A3 array formula');
+		assert.strictEqual(resultRow, 3, 'Rows in =A1:A3');
+		assert.strictEqual(resultCol, 1, 'Cols in =A1:A3');
 
 
 		oParser = new parserFormula('{1;2;3}', cellWithFormula, ws);
@@ -2822,9 +6637,9 @@ $(function () {
 		resultRow = formulaInfo && formulaInfo.dynamicRange.getHeight();
 		resultCol = formulaInfo && formulaInfo.dynamicRange.getWidth();
 		applyByArray = formulaInfo && formulaInfo.applyByArray;
-		assert.strictEqual(applyByArray, false, 'Is =A1:C1 array formula');
-		assert.strictEqual(resultRow, false, 'Rows in =A1:C1');
-		assert.strictEqual(resultCol, false, 'Cols in =A1:C1');
+		assert.strictEqual(applyByArray, true, 'Is =A1:C1 array formula');
+		assert.strictEqual(resultRow, 1, 'Rows in =A1:C1');
+		assert.strictEqual(resultCol, 3, 'Cols in =A1:C1');
 
 		oParser = new parserFormula('{1,2,3}', cellWithFormula, ws);
 		assert.ok(oParser.parse(), '{1,2,3}');
@@ -2842,9 +6657,9 @@ $(function () {
 		resultRow = formulaInfo && formulaInfo.dynamicRange.getHeight();
 		resultCol = formulaInfo && formulaInfo.dynamicRange.getWidth();
 		applyByArray = formulaInfo && formulaInfo.applyByArray;
-		assert.strictEqual(applyByArray, false, 'Is =A1:C3 array formula');
-		assert.strictEqual(resultRow, false, 'Rows in =A1:C3');
-		assert.strictEqual(resultCol, false, 'Cols in =A1:C3');
+		assert.strictEqual(applyByArray, true, 'Is =A1:C3 array formula');
+		assert.strictEqual(resultRow, 3, 'Rows in =A1:C3');
+		assert.strictEqual(resultCol, 3, 'Cols in =A1:C3');
 
 		oParser = new parserFormula('{1,2;3,4}', cellWithFormula, ws);
 		assert.ok(oParser.parse(), '{1,2;3,4}');
@@ -2922,9 +6737,9 @@ $(function () {
 		resultRow = formulaInfo && formulaInfo.dynamicRange.getHeight();
 		resultCol = formulaInfo && formulaInfo.dynamicRange.getWidth();
 		applyByArray = formulaInfo && formulaInfo.applyByArray;
-		assert.strictEqual(applyByArray, false, 'Is =A:A array formula');
-		assert.strictEqual(resultRow, false /*AscCommon.gc_nMaxRow*/, 'Rows in =A:A from D1');
-		assert.strictEqual(resultCol, false, 'Cols in =A:A from D1');
+		assert.strictEqual(applyByArray, true, 'Is =A:A array formula');
+		assert.strictEqual(resultRow, AscCommon.gc_nMaxRow, 'Rows in =A:A from D1');
+		assert.strictEqual(resultCol, 1, 'Cols in =A:A from D1');
 
 		oParser = new parserFormula('A1:XFD1', cellWithFormula, ws);
 		assert.ok(oParser.parse(), 'A1:XFD1');
@@ -2932,9 +6747,9 @@ $(function () {
 		resultRow = formulaInfo && formulaInfo.dynamicRange.getHeight();
 		resultCol = formulaInfo && formulaInfo.dynamicRange.getWidth();
 		applyByArray = formulaInfo && formulaInfo.applyByArray;
-		assert.strictEqual(applyByArray, false, 'Is =A1:XFD1 array formula');
-		assert.strictEqual(resultRow, false, 'Rows in =A1:XFD1 from D1');
-		assert.strictEqual(resultCol, false /*AscCommon.gc_nMaxCol - 3*/, 'Cols in =A1:XFD1 from D1');
+		assert.strictEqual(applyByArray, true, 'Is =A1:XFD1 array formula');
+		assert.strictEqual(resultRow, 1, 'Rows in =A1:XFD1 from D1');
+		assert.strictEqual(resultCol, AscCommon.gc_nMaxCol - 3, 'Cols in =A1:XFD1 from D1');
 
 
 		oParser = new parserFormula('SIN(A1)', cellWithFormula, ws);
@@ -6376,9 +10191,9 @@ $(function () {
 		// Fill column A with several values, leaving most cells empty
 		ws.getRange2("A1").setValue("0");        // SIN(0) = 0
 		ws.getRange2("A2").setValue("");         // Empty
-		ws.getRange2("A3").setValue("1.5708");   // SIN(π/2) ≈ 1
+		ws.getRange2("A3").setValue("1.5708");   // SIN(Ï/2) â 1
 		ws.getRange2("A4").setValue("");         // Empty
-		ws.getRange2("A5").setValue("3.14159");  // SIN(π) ≈ 0
+		ws.getRange2("A5").setValue("3.14159");  // SIN(Ï) â 0
 		// A6 and beyond are empty
 
 		let fillRange, resCell, fragment;
@@ -6412,31 +10227,31 @@ $(function () {
 		// Check specific cell values in the result
 		// D1 should contain SIN(A1) = SIN(0) = 0
 		let d1Value = ws.getRange2("D1").getValue();
-		assert.ok(Math.abs(d1Value - 0) < 0.0001, "D1 should contain SIN(0) ≈ 0, got: " + d1Value);
+		assert.ok(Math.abs(d1Value - 0) < 0.0001, "D1 should contain SIN(0) â 0, got: " + d1Value);
 		
 		// D2 should contain SIN(A2) = SIN("") = 0 (empty cells are treated as 0)
 		let d2Value = ws.getRange2("D2").getValue();
-		assert.ok(Math.abs(d2Value - 0) < 0.0001, "D2 should contain SIN(empty) ≈ 0, got: " + d2Value);
+		assert.ok(Math.abs(d2Value - 0) < 0.0001, "D2 should contain SIN(empty) â 0, got: " + d2Value);
 		
-		// D3 should contain SIN(A3) = SIN(1.5708) ≈ 1
+		// D3 should contain SIN(A3) = SIN(1.5708) â 1
 		let d3Value = ws.getRange2("D3").getValue();
-		assert.ok(Math.abs(d3Value - 1) < 0.01, "D3 should contain SIN(π/2) ≈ 1, got: " + d3Value);
+		assert.ok(Math.abs(d3Value - 1) < 0.01, "D3 should contain SIN(Ï/2) â 1, got: " + d3Value);
 		
 		// D4 should contain SIN(A4) = SIN("") = 0
 		let d4Value = ws.getRange2("D4").getValue();
-		assert.ok(Math.abs(d4Value - 0) < 0.0001, "D4 should contain SIN(empty) ≈ 0, got: " + d4Value);
+		assert.ok(Math.abs(d4Value - 0) < 0.0001, "D4 should contain SIN(empty) â 0, got: " + d4Value);
 		
-		// D5 should contain SIN(A5) = SIN(3.14159) ≈ 0
+		// D5 should contain SIN(A5) = SIN(3.14159) â 0
 		let d5Value = ws.getRange2("D5").getValue();
-		assert.ok(Math.abs(d5Value - 0) < 0.01, "D5 should contain SIN(π) ≈ 0, got: " + d5Value);
+		assert.ok(Math.abs(d5Value - 0) < 0.01, "D5 should contain SIN(Ï) â 0, got: " + d5Value);
 		
 		// D6 should contain SIN(A6) = SIN("") = 0
 		let d6Value = ws.getRange2("D6").getValue();
-		assert.ok(Math.abs(d6Value - 0) < 0.0001, "D6 should contain SIN(empty) ≈ 0, got: " + d6Value);
+		assert.ok(Math.abs(d6Value - 0) < 0.0001, "D6 should contain SIN(empty) â 0, got: " + d6Value);
 		
 		// Check a cell further down to ensure the array extends properly
 		let d100Value = ws.getRange2("D100").getValue();
-		assert.ok(Math.abs(d100Value - 0) < 0.0001, "D100 should contain SIN(empty) ≈ 0, got: " + d100Value);
+		assert.ok(Math.abs(d100Value - 0) < 0.0001, "D100 should contain SIN(empty) â 0, got: " + d100Value);
 
 		clearData(0, 0, 100, 200);
 	});
@@ -6583,8 +10398,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ACOS({1;0;-1})", "ACOS array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "ACOS array literal: A1 = ACOS(1) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5707, "ACOS array literal: A2 = ACOS(0) ≈ 1.5707");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.1415, "ACOS array literal: A3 = ACOS(-1) ≈ 3.1415");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5707, "ACOS array literal: A2 = ACOS(0) â 1.5707");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.1415, "ACOS array literal: A3 = ACOS(-1) â 3.1415");
 
 		ws.getRange2("D1").setValue("1");
 		ws.getRange2("E1").setValue("0");
@@ -6598,7 +10413,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ACOS(D1:E1)", "ACOS range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "ACOS range: G1 = ACOS(D1) = ACOS(1) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5707, "ACOS range: H1 = ACOS(E1) = ACOS(0) ≈ 1.5707");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5707, "ACOS range: H1 = ACOS(E1) = ACOS(0) â 1.5707");
 
 		ws.getRange2("J1").setValue("-1");
 		ws.getRange2("J2").setValue("0");
@@ -6641,8 +10456,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ASIN({0;1;-1})", "ASIN array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "ASIN array literal: A1 = ASIN(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5707, "ASIN array literal: A2 = ASIN(1) ≈ 1.5707");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -1.5707, "ASIN array literal: A3 = ASIN(-1) ≈ -1.5707");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5707, "ASIN array literal: A2 = ASIN(1) â 1.5707");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -1.5707, "ASIN array literal: A3 = ASIN(-1) â -1.5707");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -6656,7 +10471,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ASIN(D1:E1)", "ASIN range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "ASIN range: G1 = ASIN(D1) = ASIN(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5707, "ASIN range: H1 = ASIN(E1) = ASIN(1) ≈ 1.5707");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5707, "ASIN range: H1 = ASIN(E1) = ASIN(1) â 1.5707");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -6699,8 +10514,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ATAN({0;1;-1})", "ATAN array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "ATAN array literal: A1 = ATAN(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.7853, "ATAN array literal: A2 = ATAN(1) ≈ 0.7853");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.7853, "ATAN array literal: A3 = ATAN(-1) ≈ -0.7853");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.7853, "ATAN array literal: A2 = ATAN(1) â 0.7853");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.7853, "ATAN array literal: A3 = ATAN(-1) â -0.7853");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -6714,7 +10529,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ATAN(D1:E1)", "ATAN range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "ATAN range: G1 = ATAN(D1) = ATAN(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.7853, "ATAN range: H1 = ATAN(E1) = ATAN(1) ≈ 0.7853");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.7853, "ATAN range: H1 = ATAN(E1) = ATAN(1) â 0.7853");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -6757,8 +10572,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ACOSH({1;2;3})", "ACOSH array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "ACOSH array literal: A1 = ACOSH(1) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.3169, "ACOSH array literal: A2 = ACOSH(2) ≈ 1.3169");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.7627, "ACOSH array literal: A3 = ACOSH(3) ≈ 1.7627");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.3169, "ACOSH array literal: A2 = ACOSH(2) â 1.3169");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.7627, "ACOSH array literal: A3 = ACOSH(3) â 1.7627");
 
 		ws.getRange2("D1").setValue("1");
 		ws.getRange2("E1").setValue("2");
@@ -6772,7 +10587,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ACOSH(D1:E1)", "ACOSH range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "ACOSH range: G1 = ACOSH(D1) = ACOSH(1) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.3169, "ACOSH range: H1 = ACOSH(E1) = ACOSH(2) ≈ 1.3169");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.3169, "ACOSH range: H1 = ACOSH(E1) = ACOSH(2) â 1.3169");
 
 		ws.getRange2("J1").setValue("1");
 		ws.getRange2("J2").setValue("2");
@@ -6815,8 +10630,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ASINH({0;1;-1})", "ASINH array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "ASINH array literal: A1 = ASINH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.8813, "ASINH array literal: A2 = ASINH(1) ≈ 0.8813");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.8813, "ASINH array literal: A3 = ASINH(-1) ≈ -0.8813");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.8813, "ASINH array literal: A2 = ASINH(1) â 0.8813");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.8813, "ASINH array literal: A3 = ASINH(-1) â -0.8813");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -6830,7 +10645,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ASINH(D1:E1)", "ASINH range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "ASINH range: G1 = ASINH(D1) = ASINH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.8813, "ASINH range: H1 = ASINH(E1) = ASINH(1) ≈ 0.8813");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.8813, "ASINH range: H1 = ASINH(E1) = ASINH(1) â 0.8813");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -6873,8 +10688,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ATANH({0;0.5;-0.5})", "ATANH array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "ATANH array literal: A1 = ATANH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.5493, "ATANH array literal: A2 = ATANH(0.5) ≈ 0.5493");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.5493, "ATANH array literal: A3 = ATANH(-0.5) ≈ -0.5493");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.5493, "ATANH array literal: A2 = ATANH(0.5) â 0.5493");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.5493, "ATANH array literal: A3 = ATANH(-0.5) â -0.5493");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("0.5");
@@ -6888,7 +10703,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "ATANH(D1:E1)", "ATANH range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "ATANH range: G1 = ATANH(D1) = ATANH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.5493, "ATANH range: H1 = ATANH(E1) = ATANH(0.5) ≈ 0.5493");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.5493, "ATANH range: H1 = ATANH(E1) = ATANH(0.5) â 0.5493");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("0.5");
@@ -6931,8 +10746,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "TAN({0;1;-1})", "TAN array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "TAN array literal: A1 = TAN(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5574, "TAN array literal: A2 = TAN(1) ≈ 1.5574");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -1.5574, "TAN array literal: A3 = TAN(-1) ≈ -1.5574");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5574, "TAN array literal: A2 = TAN(1) â 1.5574");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -1.5574, "TAN array literal: A3 = TAN(-1) â -1.5574");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -6946,7 +10761,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "TAN(D1:E1)", "TAN range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "TAN range: G1 = TAN(D1) = TAN(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5574, "TAN range: H1 = TAN(E1) = TAN(1) ≈ 1.5574");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5574, "TAN range: H1 = TAN(E1) = TAN(1) â 1.5574");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -6989,8 +10804,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COSH({0;1;2})", "COSH array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 1, "COSH array literal: A1 = COSH(0) = 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5430, "COSH array literal: A2 = COSH(1) ≈ 1.5430");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.7621, "COSH array literal: A3 = COSH(2) ≈ 3.7621");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5430, "COSH array literal: A2 = COSH(1) â 1.5430");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.7621, "COSH array literal: A3 = COSH(2) â 3.7621");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -7004,7 +10819,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "COSH(D1:E1)", "COSH range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 1, "COSH range: G1 = COSH(D1) = COSH(0) = 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5430, "COSH range: H1 = COSH(E1) = COSH(1) ≈ 1.5430");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5430, "COSH range: H1 = COSH(E1) = COSH(1) â 1.5430");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -7047,8 +10862,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SINH({0;1;-1})", "SINH array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "SINH array literal: A1 = SINH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.1752, "SINH array literal: A2 = SINH(1) ≈ 1.1752");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -1.1752, "SINH array literal: A3 = SINH(-1) ≈ -1.1752");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.1752, "SINH array literal: A2 = SINH(1) â 1.1752");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -1.1752, "SINH array literal: A3 = SINH(-1) â -1.1752");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -7062,7 +10877,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "SINH(D1:E1)", "SINH range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "SINH range: G1 = SINH(D1) = SINH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.1752, "SINH range: H1 = SINH(E1) = SINH(1) ≈ 1.1752");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.1752, "SINH range: H1 = SINH(E1) = SINH(1) â 1.1752");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -7105,8 +10920,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "TANH({0;1;-1})", "TANH array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "TANH array literal: A1 = TANH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.7615, "TANH array literal: A2 = TANH(1) ≈ 0.7615");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.7615, "TANH array literal: A3 = TANH(-1) ≈ -0.7615");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.7615, "TANH array literal: A2 = TANH(1) â 0.7615");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, -0.7615, "TANH array literal: A3 = TANH(-1) â -0.7615");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -7120,7 +10935,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "TANH(D1:E1)", "TANH range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "TANH range: G1 = TANH(D1) = TANH(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.7615, "TANH range: H1 = TANH(E1) = TANH(1) ≈ 0.7615");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.7615, "TANH range: H1 = TANH(E1) = TANH(1) â 0.7615");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -7163,8 +10978,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEGREES({0;1.5708;3.1416})", "DEGREES array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "DEGREES array literal: A1 = DEGREES(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 90.0002, "DEGREES array literal: A2 = DEGREES(π/2) ≈ 90");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 180.0004, "DEGREES array literal: A3 = DEGREES(π) ≈ 180");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 90.0002, "DEGREES array literal: A2 = DEGREES(Ï/2) â 90");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 180.0004, "DEGREES array literal: A3 = DEGREES(Ï) â 180");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1.5708");
@@ -7178,7 +10993,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "DEGREES(D1:E1)", "DEGREES range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "DEGREES range: G1 = DEGREES(D1) = DEGREES(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 90.0002, "DEGREES range: H1 = DEGREES(E1) = DEGREES(π/2) ≈ 90");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 90.0002, "DEGREES range: H1 = DEGREES(E1) = DEGREES(Ï/2) â 90");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1.5708");
@@ -7221,8 +11036,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "RADIANS({0;90;180})", "RADIANS array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "RADIANS array literal: A1 = RADIANS(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5707, "RADIANS array literal: A2 = RADIANS(90) ≈ π/2");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.1415, "RADIANS array literal: A3 = RADIANS(180) ≈ π");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.5707, "RADIANS array literal: A2 = RADIANS(90) â Ï/2");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.1415, "RADIANS array literal: A3 = RADIANS(180) â Ï");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("90");
@@ -7236,7 +11051,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "RADIANS(D1:E1)", "RADIANS range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "RADIANS range: G1 = RADIANS(D1) = RADIANS(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5707, "RADIANS range: H1 = RADIANS(E1) = RADIANS(90) ≈ π/2");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 1.5707, "RADIANS range: H1 = RADIANS(E1) = RADIANS(90) â Ï/2");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("90");
@@ -7279,8 +11094,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "EXP({0;1;2})", "EXP array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 1, "EXP array literal: A1 = EXP(0) = 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 2.7182, "EXP array literal: A2 = EXP(1) ≈ e ≈ 2.7182");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 7.3890, "EXP array literal: A3 = EXP(2) ≈ 7.3890");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 2.7182, "EXP array literal: A2 = EXP(1) â e â 2.7182");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 7.3890, "EXP array literal: A3 = EXP(2) â 7.3890");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -7294,7 +11109,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "EXP(D1:E1)", "EXP range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 1, "EXP range: G1 = EXP(D1) = EXP(0) = 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 2.7182, "EXP range: H1 = EXP(E1) = EXP(1) ≈ e ≈ 2.7182");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 2.7182, "EXP range: H1 = EXP(E1) = EXP(1) â e â 2.7182");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -7626,8 +11441,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "LN({1;2.7182;7.389})", "LN array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0, "LN array literal: A1 = LN(1) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.9999, "LN array literal: A2 = LN(e) ≈ 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.9999, "LN array literal: A3 = LN(e²) ≈ 2");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.9999, "LN array literal: A2 = LN(e) â 1");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.9999, "LN array literal: A3 = LN(eÂ²) â 2");
 
 		ws.getRange2("D1").setValue("1");
 		ws.getRange2("E1").setValue("2.7182");
@@ -7641,7 +11456,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(resCell.getFormulaParsed().getFormula(), "LN(D1:E1)", "LN range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0, "LN range: G1 = LN(D1) = LN(1) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.9999, "LN range: H1 = LN(E1) = LN(e) ≈ 1");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.9999, "LN range: H1 = LN(E1) = LN(e) â 1");
 
 		ws.getRange2("J1").setValue("1");
 		ws.getRange2("J2").setValue("2.7182");
@@ -7858,8 +11673,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "SQRTPI({0;1;4})", "SQRTPI array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "SQRTPI array literal: A1 = SQRTPI(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.7724, "SQRTPI array literal: A2 = SQRTPI(1) ≈ √π ≈ 1.7724");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.5449, "SQRTPI array literal: A3 = SQRTPI(4) ≈ 2√π ≈ 3.5449");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 1.7724, "SQRTPI array literal: A2 = SQRTPI(1) â âÏ â 1.7724");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 3.5449, "SQRTPI array literal: A3 = SQRTPI(4) â 2âÏ â 3.5449");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -7915,8 +11730,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "FISHER({0;0.5;0.9})", "FISHER array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "FISHER array literal: A1 = FISHER(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.5493, "FISHER array literal: A2 = FISHER(0.5) ≈ 0.5493");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.4722, "FISHER array literal: A3 = FISHER(0.9) ≈ 1.4722");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.5493, "FISHER array literal: A2 = FISHER(0.5) â 0.5493");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.4722, "FISHER array literal: A3 = FISHER(0.9) â 1.4722");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("0.5");
@@ -7930,7 +11745,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "FISHER(D1:E1)", "FISHER range: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 0, "FISHER range: G1 = FISHER(D1) = FISHER(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.5493, "FISHER range: H1 = FISHER(E1) = FISHER(0.5) ≈ 0.5493");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.5493, "FISHER range: H1 = FISHER(E1) = FISHER(0.5) â 0.5493");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("0.5");
@@ -7973,8 +11788,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "FISHERINV({0;0.5493;1.4722})", "FISHERINV array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "FISHERINV array literal: A1 = FISHERINV(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.4999, "FISHERINV array literal: A2 = FISHERINV(0.5493) ≈ 0.5");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.8999, "FISHERINV array literal: A3 = FISHERINV(1.4722) ≈ 0.9");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.4999, "FISHERINV array literal: A2 = FISHERINV(0.5493) â 0.5");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.8999, "FISHERINV array literal: A3 = FISHERINV(1.4722) â 0.9");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("0.5493");
@@ -7988,7 +11803,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "FISHERINV(D1:E1)", "FISHERINV range: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 0, "FISHERINV range: G1 = FISHERINV(D1) = FISHERINV(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.4999, "FISHERINV range: H1 = FISHERINV(E1) = FISHERINV(0.5493) ≈ 0.5");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.4999, "FISHERINV range: H1 = FISHERINV(E1) = FISHERINV(0.5493) â 0.5");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("0.5493");
@@ -8031,8 +11846,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "GAUSS({0;1;2})", "GAUSS array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "GAUSS array literal: A1 = GAUSS(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.3413, "GAUSS array literal: A2 = GAUSS(1) ≈ 0.3413");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.4772, "GAUSS array literal: A3 = GAUSS(2) ≈ 0.4772");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.3413, "GAUSS array literal: A2 = GAUSS(1) â 0.3413");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.4772, "GAUSS array literal: A3 = GAUSS(2) â 0.4772");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -8046,7 +11861,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "GAUSS(D1:E1)", "GAUSS range: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 0, "GAUSS range: G1 = GAUSS(D1) = GAUSS(0) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.3413, "GAUSS range: H1 = GAUSS(E1) = GAUSS(1) ≈ 0.3413");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.3413, "GAUSS range: H1 = GAUSS(E1) = GAUSS(1) â 0.3413");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -8088,9 +11903,9 @@ $(function () {
 
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "PHI({0;1;2})", "PHI array literal: formula correctly parsed");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0.3989, "PHI array literal: A1 = PHI(0) ≈ 0.3989");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.2419, "PHI array literal: A2 = PHI(1) ≈ 0.2419");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.0539, "PHI array literal: A3 = PHI(2) ≈ 0.0539");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0.3989, "PHI array literal: A1 = PHI(0) â 0.3989");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.2419, "PHI array literal: A2 = PHI(1) â 0.2419");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.0539, "PHI array literal: A3 = PHI(2) â 0.0539");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -8103,8 +11918,8 @@ $(function () {
 
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "PHI(D1:E1)", "PHI range: formula correctly parsed");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0.3989, "PHI range: G1 = PHI(D1) = PHI(0) ≈ 0.3989");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.2419, "PHI range: H1 = PHI(E1) = PHI(1) ≈ 0.2419");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0.3989, "PHI range: G1 = PHI(D1) = PHI(0) â 0.3989");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.2419, "PHI range: H1 = PHI(E1) = PHI(1) â 0.2419");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -8148,7 +11963,7 @@ $(function () {
 		assert.strictEqual(getNormalizedFormula(resCell), "GAMMALN({1;2;3})", "GAMMALN array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "GAMMALN array literal: A1 = GAMMALN(1) = 0");
 		assert.strictEqual(Number(ws.getRange2("A2").getValue()), 0, "GAMMALN array literal: A2 = GAMMALN(2) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.6931, "GAMMALN array literal: A3 = GAMMALN(3) ≈ 0.6931");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.6931, "GAMMALN array literal: A3 = GAMMALN(3) â 0.6931");
 
 		ws.getRange2("D1").setValue("1");
 		ws.getRange2("E1").setValue("2");
@@ -8206,7 +12021,7 @@ $(function () {
 		assert.strictEqual(getNormalizedFormula(resCell), "GAMMALN.PRECISE({1;2;3})", "GAMMALN.PRECISE array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "GAMMALN.PRECISE array literal: A1 = GAMMALN.PRECISE(1) = 0");
 		assert.strictEqual(Number(ws.getRange2("A2").getValue()), 0, "GAMMALN.PRECISE array literal: A2 = GAMMALN.PRECISE(2) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.6931, "GAMMALN.PRECISE array literal: A3 = GAMMALN.PRECISE(3) ≈ 0.6931");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.6931, "GAMMALN.PRECISE array literal: A3 = GAMMALN.PRECISE(3) â 0.6931");
 
 		ws.getRange2("D1").setValue("1");
 		ws.getRange2("E1").setValue("2");
@@ -8263,8 +12078,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "NORMSDIST({0;1;2})", "NORMSDIST array literal: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("A1").getValue()) * 10000) / 10000, 0.5, "NORMSDIST array literal: A1 = NORMSDIST(0) = 0.5");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.8413, "NORMSDIST array literal: A2 = NORMSDIST(1) ≈ 0.8413");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.9772, "NORMSDIST array literal: A3 = NORMSDIST(2) ≈ 0.9772");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.8413, "NORMSDIST array literal: A2 = NORMSDIST(1) â 0.8413");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.9772, "NORMSDIST array literal: A3 = NORMSDIST(2) â 0.9772");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -8278,7 +12093,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "NORMSDIST(D1:E1)", "NORMSDIST range: formula correctly parsed");
 		assert.strictEqual(Math.trunc(Number(ws.getRange2("G1").getValue()) * 10000) / 10000, 0.5, "NORMSDIST range: G1 = NORMSDIST(D1) = NORMSDIST(0) = 0.5");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.8413, "NORMSDIST range: H1 = NORMSDIST(E1) = NORMSDIST(1) ≈ 0.8413");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.8413, "NORMSDIST range: H1 = NORMSDIST(E1) = NORMSDIST(1) â 0.8413");
 
 		ws.getRange2("J1").setValue("0");
 		ws.getRange2("J2").setValue("1");
@@ -8321,8 +12136,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "NORMSINV({0.5;0.8413;0.9772})", "NORMSINV array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "NORMSINV array literal: A1 = NORMSINV(0.5) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.9998, "NORMSINV array literal: A2 = NORMSINV(0.8413) ≈ 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.999, "NORMSINV array literal: A3 = NORMSINV(0.9772) ≈ 2");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.9998, "NORMSINV array literal: A2 = NORMSINV(0.8413) â 1");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.999, "NORMSINV array literal: A3 = NORMSINV(0.9772) â 2");
 
 		ws.getRange2("D1").setValue("0.5");
 		ws.getRange2("E1").setValue("0.8413");
@@ -8336,7 +12151,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "NORMSINV(D1:E1)", "NORMSINV range: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 0, "NORMSINV range: G1 = NORMSINV(D1) = NORMSINV(0.5) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.9998, "NORMSINV range: H1 = NORMSINV(E1) = NORMSINV(0.8413) ≈ 1");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.9998, "NORMSINV range: H1 = NORMSINV(E1) = NORMSINV(0.8413) â 1");
 
 		ws.getRange2("J1").setValue("0.5");
 		ws.getRange2("J2").setValue("0.8413");
@@ -8379,8 +12194,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "NORM.S.INV({0.5;0.8413;0.9772})", "NORM.S.INV array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 0, "NORM.S.INV array literal: A1 = NORM.S.INV(0.5) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.9998, "NORM.S.INV array literal: A2 = NORM.S.INV(0.8413) ≈ 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.999, "NORM.S.INV array literal: A3 = NORM.S.INV(0.9772) ≈ 2");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.9998, "NORM.S.INV array literal: A2 = NORM.S.INV(0.8413) â 1");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 1.999, "NORM.S.INV array literal: A3 = NORM.S.INV(0.9772) â 2");
 
 		ws.getRange2("D1").setValue("0.5");
 		ws.getRange2("E1").setValue("0.8413");
@@ -8394,7 +12209,7 @@ $(function () {
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "NORM.S.INV(D1:E1)", "NORM.S.INV range: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 0, "NORM.S.INV range: G1 = NORM.S.INV(D1) = NORM.S.INV(0.5) = 0");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.9998, "NORM.S.INV range: H1 = NORM.S.INV(E1) = NORM.S.INV(0.8413) ≈ 1");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("H1").getValue()) * 10000) / 10000, 0.9998, "NORM.S.INV range: H1 = NORM.S.INV(E1) = NORM.S.INV(0.8413) â 1");
 
 		ws.getRange2("J1").setValue("0.5");
 		ws.getRange2("J2").setValue("0.8413");
@@ -8437,8 +12252,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "ERFC({0;1;2})", "ERFC array literal: formula correctly parsed");
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 1, "ERFC array literal: A1 = ERFC(0) = 1");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.1572, "ERFC array literal: A2 = ERFC(1) ≈ 0.1572");
-		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.0046, "ERFC array literal: A3 = ERFC(2) ≈ 0.0046");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A2").getValue()) * 10000) / 10000, 0.1572, "ERFC array literal: A2 = ERFC(1) â 0.1572");
+		assert.strictEqual(Math.trunc(Number(ws.getRange2("A3").getValue()) * 10000) / 10000, 0.0046, "ERFC array literal: A3 = ERFC(2) â 0.0046");
 
 		ws.getRange2("D1").setValue("0");
 		ws.getRange2("E1").setValue("1");
@@ -9144,7 +12959,7 @@ $(function () {
 
 		resCell = getCell(ws.getRange2("G1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "TYPE(D1:E1)", "TYPE range: formula correctly parsed");
-		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 16, "TYPE range: G1 = TYPE(D1:E1) = 16 (error)");
+		assert.strictEqual(Number(ws.getRange2("G1").getValue()), 64, "TYPE range: G1 = TYPE(D1:E1) = 64 (array)");
 
 		ws.getRange2("J1").setValue("123");
 		ws.getRange2("J2").setValue("text");
@@ -9187,7 +13002,8 @@ $(function () {
 		resCell = getCell(ws.getRange2("A1"));
 		assert.strictEqual(getNormalizedFormula(resCell), "SEQUENCE(10)*SEQUENCE(1,10)", "Multiplication table: formula correctly parsed");
 		
-		// Проверка выборочных значений в таблице умножения 10x10
+		// ÐÑÐ¾Ð²ÐµÑÐºÐ° Ð²ÑÐ±Ð¾ÑÐ¾ÑÐ½ÑÑ Ð·Ð½Ð°ÑÐµÐ½Ð¸Ð¹ Ð² ÑÐ°Ð±Ð»Ð¸ÑÐµ ÑÐ¼Ð½Ð¾Ð¶ÐµÐ½Ð¸Ñ 10x10
+		// Check selected values in the 10x10 multiplication table
 		assert.strictEqual(Number(ws.getRange2("A1").getValue()), 1, "A1 = 1*1 = 1");
 		assert.strictEqual(Number(ws.getRange2("A10").getValue()), 10, "A10 = 10*1 = 10");
 		assert.strictEqual(Number(ws.getRange2("J1").getValue()), 10, "J1 = 1*10 = 10");
@@ -10302,6 +14118,9646 @@ $(function () {
 		assert.strictEqual(values[0].fb.t, 1, "fallback type");
 		assert.strictEqual(values[1].arrV.join(","), "2,3", "the next rich value");
 		assert.strictEqual(read.aWorksheets.length, wb.aWorksheets.length, "every sheet");
+	});
+
+	QUnit.test("Test: \"Spill changes propagate to formula dependents\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+
+		clearData(0, 0, 100, 200);
+
+		ws.getRange2("A28").setValue("2026-12-01");
+		ws.getRange2("B28").setValue("Alpha");
+		ws.getRange2("A29").setValue("2026-12-02");
+		ws.getRange2("B29").setValue("Beta");
+		ws.getRange2("C28").setValue("=DATE(YEAR(A28),MONTH(A28),DAY(A28))");
+		ws.getRange2("C29").setValue("=DATE(YEAR(A29),MONTH(A29),DAY(A29))");
+		let flags = wsView._getCellFlags(1, 15);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+		let fillRange = ws.getRange2("P2");
+		wsView.setSelection(fillRange.bbox);
+		let fragment = ws.getRange2("P2").getValueForEdit2();
+		fragment[0].setFragmentText("=UNIQUE(C28:C10000)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		for (let row = 2; row <= 28; row++) {
+			ws.getRange2("Q" + row).setValue("=MATCH(P" + row + ",$C:$C,0)");
+		}
+		ws.getRange2("I5").setValue("=DATE(2026,12,1)");
+		ws.getRange2("I2").setValue("=VLOOKUP(I5,$P:$Q,2,0)");
+		ws.getRange2("J2").setValue("=I2+23");
+		ws.getRange2("I3").setValue("=\"Feuille1!$A$\"&I2&\":$B$\"&J2");
+
+		assert.strictEqual(ws.getRange2("P2").getValue(), "46357", "initial spill P2");
+		assert.strictEqual(ws.getRange2("P3").getValue(), "46358", "initial spill P3");
+		assert.strictEqual(ws.getRange2("Q2").getValue(), "28", "initial lookup Q2");
+		assert.strictEqual(ws.getRange2("Q3").getValue(), "29", "initial lookup Q3");
+		assert.strictEqual(ws.getRange2("I2").getValue(), "28", "initial VLOOKUP row");
+		assert.strictEqual(ws.getRange2("J2").getValue(), "51", "initial dependent row");
+		assert.strictEqual(ws.getRange2("I3").getValue(), "Feuille1!$A$28:$B$51", "initial address");
+
+		ws.getRange2("A28").setValue("2026-12-03");
+
+		assert.strictEqual(ws.getRange2("I2").getValue(), "#N/A", "changed VLOOKUP result");
+		assert.strictEqual(ws.getRange2("J2").getValue(), "#N/A", "changed dependent result");
+		assert.strictEqual(ws.getRange2("I3").getValue(), "#N/A", "changed address result");
+
+		clearData(0, 0, 100, 200);
+	});
+
+	QUnit.test("Test: \"INDIRECT array refills after row deletion\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+
+		clearData(0, 0, 100, 200);
+
+		for (let row = 28; row <= 87; row++) {
+			let day = ((row - 28) % 27) + 1;
+			ws.getRange2("A" + row).setValue("=DATE(2026,12," + day + ")");
+			ws.getRange2("B" + row).setValue("Value " + (row - 27));
+			ws.getRange2("C" + row).setValue("=DATE(YEAR(A" + row + "),MONTH(A" + row + "),DAY(A" + row + "))");
+		}
+		ws.getRange2("A37").setValue("=DATE(2026,12,9)");
+		ws.getRange2("C37").setValue("=DATE(YEAR(A37),MONTH(A37),DAY(A37))");
+		ws.getRange2("A64").setValue("=DATE(2026,12,10)");
+		ws.getRange2("C64").setValue("=DATE(YEAR(A64),MONTH(A64),DAY(A64))");
+
+		let flags = wsView._getCellFlags(1, 15);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+		let fillRange = ws.getRange2("P2");
+		wsView.setSelection(fillRange.bbox);
+		let fragment = ws.getRange2("P2").getValueForEdit2();
+		fragment[0].setFragmentText("=UNIQUE(C28:C10000)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		for (let row = 2; row <= 28; row++) {
+			ws.getRange2("Q" + row).setValue("=MATCH(P" + row + ",$C:$C,0)");
+		}
+		ws.getRange2("I5").setValue("=DATE(2026,12,10)");
+		ws.getRange2("I2").setValue("=VLOOKUP(I5,$P:$Q,2,0)");
+		ws.getRange2("J2").setValue("=I2+23");
+		ws.getRange2("I3").setValue("=\"Sheet1!$A$\"&I2&\":$B$\"&J2");
+
+		assert.strictEqual(ws.getRange2("I2").getValue(), "64", "initial lookup row");
+		assert.strictEqual(ws.getRange2("J2").getValue(), "87", "initial dependent row");
+		assert.strictEqual(ws.getRange2("I3").getValue(), "Sheet1!$A$64:$B$87", "initial address");
+
+		let arrayFlags = wsView._getCellFlags(2, 0);
+		arrayFlags.ctrlKey = true;
+		arrayFlags.shiftKey = true;
+		let arrayRange = ws.getRange2("A3:B26");
+		wsView.setSelection(arrayRange.bbox);
+		let arrayFragment = ws.getRange2("A3").getValueForEdit2();
+		arrayFragment[0].setFragmentText("=INDIRECT($I$3,1)");
+		wsView._saveCellValueAfterEdit(arrayRange, arrayFragment, arrayFlags, null, null);
+
+		assert.strictEqual(ws.getRange2("A3").getValue(), "46366", "initial array A3");
+		assert.strictEqual(ws.getRange2("B26").getValue(), "Value 60", "initial array B26");
+
+		wsView.setSelection(new Asc.Range(0, 39, AscCommon.gc_nMaxCol0, 62));
+		wsView.changeWorksheet("delCell", Asc.c_oAscDeleteOptions.DeleteRows);
+
+		assert.strictEqual(ws.getRange2("I2").getValue(), "40", "row number after deletion");
+		assert.strictEqual(ws.getRange2("J2").getValue(), "63", "dependent row after deletion");
+		assert.strictEqual(ws.getRange2("I3").getValue(), "Sheet1!$A$40:$B$63", "address after deletion");
+		assert.strictEqual(ws.getRange2("A3").getValue(), "46366", "array A3 after deletion");
+		assert.strictEqual(ws.getRange2("B26").getValue(), "Value 60", "array B26 after deletion");
+
+		clearData(0, 0, 100, 200);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY basic: create, collapse head, expand head with undo/redo\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// Step 1: Add head formula =SEQUENCE(3) in A1 â spills A1:A3
+		var fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(3)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("A1").getValue(), "1", "A1=SEQUENCE(3): A1=1");
+		assert.strictEqual(ws.getRange2("A2").getValue(), "2", "A1=SEQUENCE(3): A2=2");
+		assert.strictEqual(ws.getRange2("A3").getValue(), "3", "A1=SEQUENCE(3): A3=3");
+
+		// Step 2: Add anchor formula =A1# in B1 â should spill B1:B3
+		fillRange = ws.getRange2("B1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("B1").getValueForEdit2();
+		fragment[0].setFragmentText("=A1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var checkExpandedState = function (desc) {
+			assert.strictEqual(ws.getRange2("A1").getValue(), "1", desc + ": A1=1");
+			assert.strictEqual(ws.getRange2("A2").getValue(), "2", desc + ": A2=2");
+			assert.strictEqual(ws.getRange2("A3").getValue(), "3", desc + ": A3=3");
+			assert.strictEqual(ws.getRange2("B1").getValue(), "1", desc + ": B1=1");
+			assert.strictEqual(ws.getRange2("B2").getValue(), "2", desc + ": B2=2");
+			assert.strictEqual(ws.getRange2("B3").getValue(), "3", desc + ": B3=3");
+
+			var refB1 = _getArrayFormulaRef("B1");
+			assert.ok(refB1 != null, desc + ": B1 has array ref");
+			assert.strictEqual(refB1.r1, 0, desc + ": B1 array starts at row 0");
+			assert.strictEqual(refB1.r2, 2, desc + ": B1 array ends at row 2");
+			assert.strictEqual(refB1.c1, 1, desc + ": B1 array starts at col 1");
+			assert.strictEqual(refB1.c2, 1, desc + ": B1 array ends at col 1");
+
+			var vmB1 = getCellRichValueIndex(0, 1);
+			assert.ok(!vmB1 || vmB1 === 0, desc + ": B1 has no vm (expanded)");
+		};
+
+		checkExpandedState("After creating anchor formula");
+
+		// Step 3: Collapse head formula by writing into A2
+		ws.getRange2("A2").setValue("x");
+
+		var checkBlockedState = function (desc) {
+			assert.strictEqual(ws.getRange2("A1").getValue(), "#SPILL!", desc + ": A1=#SPILL!");
+			assert.strictEqual(ws.getRange2("A2").getValue(), "x", desc + ": A2=x (blocker)");
+			assert.strictEqual(ws.getRange2("B1").getValue(), "#SPILL!", desc + ": B1=#SPILL! (anchor inherits)");
+			assert.strictEqual(ws.getRange2("B2").getValue(), "", desc + ": B2 cleared after anchor collapse");
+			assert.strictEqual(ws.getRange2("B3").getValue(), "", desc + ": B3 cleared after anchor collapse");
+
+			var vmA1 = getCellRichValueIndex(0, 0);
+			assert.ok(vmA1 > 0, desc + ": A1 has vm (collapsed)");
+
+			var vmB1 = getCellRichValueIndex(0, 1);
+			assert.ok(vmB1 > 0, desc + ": B1 has vm (collapsed)");
+		};
+
+		checkBlockedState("After blocking head via A2");
+
+		// Step 4: Expand head by removing blocker from A2
+		ws.getRange2("A2").setValue("");
+
+		checkExpandedState("After clearing A2 blocker");
+
+		// Step 5: Undo/redo of the unblocking step.
+		// skipLastUndo=true: end in expanded state so formulas leave volatileArrays before clearData.
+		checkUndoRedo(checkBlockedState, checkExpandedState, "anchor collapse/expand undo/redo", true);
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY aggregate recalculates when referenced spill resizes\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 10, 20);
+
+		ws.getRange2("A1").setValue("5");
+		ws.getRange2("A2").setValue("3");
+		ws.getRange2("A3").setValue("5");
+		let flags = wsView._getCellFlags(0, 2);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+		let fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		let fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText("=UNIQUE(A1:A3)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		fillRange = ws.getRange2("E1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("E1").getValueForEdit2();
+		fragment[0].setFragmentText("=SUM(C1#)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		fillRange = ws.getRange2("E2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("E2").getValueForEdit2();
+		fragment[0].setFragmentText("=COUNT(C1#)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("C1").getValue(), "5", "initial spill C1=5");
+		assert.strictEqual(ws.getRange2("C2").getValue(), "3", "initial spill C2=3");
+		assert.strictEqual(ws.getRange2("C3").getValue(), "", "initial spill C3 is empty");
+		assert.strictEqual(ws.getRange2("E1").getValue(), "8", "initial SUM(C1#)=8");
+		assert.strictEqual(ws.getRange2("E2").getValue(), "2", "initial COUNT(C1#)=2");
+
+		ws.getRange2("A1").setValue("7");
+
+		assert.strictEqual(ws.getRange2("C1").getValue(), "7", "grown spill C1=7");
+		assert.strictEqual(ws.getRange2("C2").getValue(), "3", "grown spill C2=3");
+		assert.strictEqual(ws.getRange2("C3").getValue(), "5", "grown spill C3=5");
+		assert.strictEqual(ws.getRange2("E1").getValue(), "15", "grown spill SUM(C1#)=15");
+		assert.strictEqual(ws.getRange2("E2").getValue(), "3", "grown spill COUNT(C1#)=3");
+
+		ws.getRange2("A3").setValue("9");
+
+		assert.strictEqual(ws.getRange2("C3").getValue(), "9", "grown spill C3=9");
+		assert.strictEqual(ws.getRange2("E1").getValue(), "19", "grown spill SUM(C1#)=19");
+		assert.strictEqual(ws.getRange2("E2").getValue(), "3", "grown spill COUNT(C1#)=3");
+
+		ws.getRange2("A3").setValue("5");
+
+		assert.strictEqual(ws.getRange2("E1").getValue(), "15", "A3 back to 5: SUM(C1#)=15");
+
+		ws.getRange2("A1").setValue("5");
+
+		assert.strictEqual(ws.getRange2("C3").getValue(), "", "shrunk spill C3 is empty");
+		assert.strictEqual(ws.getRange2("E1").getValue(), "8", "shrunk spill SUM(C1#)=8");
+		assert.strictEqual(ws.getRange2("E2").getValue(), "2", "shrunk spill COUNT(C1#)=2");
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test('Test: "ANCHORARRAY inside nested formula: SIN(SUM(A1#)) and range+# is invalid"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 10, 20);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// Step 1: head formula =SEQUENCE(4) in A1 â spills A1:A4 = {1, 2, 3, 4}
+		var fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(4)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("A1").getValue(), "1", "head SEQUENCE(4): A1=1");
+		assert.strictEqual(ws.getRange2("A2").getValue(), "2", "head SEQUENCE(4): A2=2");
+		assert.strictEqual(ws.getRange2("A3").getValue(), "3", "head SEQUENCE(4): A3=3");
+		assert.strictEqual(ws.getRange2("A4").getValue(), "4", "head SEQUENCE(4): A4=4");
+
+		// Step 2: =SIN(SUM(A1#)) in C1
+		// A1# expands to spill range A1:A4 â SUM(1+2+3+4)=10 â SIN(10)â-0.54402
+		var formula = "=SIN(SUM(A1#))";
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText(formula);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var resCell = getCell(ws.getRange2("C1"));
+		assert.strictEqual(
+			resCell.getFormulaParsed().getFormula(),
+			"SIN(SUM(_xlfn.ANCHORARRAY(A1)))",
+			"=SIN(SUM(A1#)) stored as SIN(SUM(ANCHORARRAY(A1)))"
+		);
+		assert.strictEqual(
+			ws.getRange2("C1").getValueForEdit(),
+			formula,
+			"getValueForEdit returns =SIN(SUM(A1#))"
+		);
+		checkClose(assert, ws.getRange2("C1").getValue(), Math.sin(10), "SIN(SUM(A1#)) = SIN(10)");
+
+		// Step 3: =ROUND(SIN(SUM(A1#))*100, 2) in C2 â deeper nesting
+		// same SIN(10)*100 = -54.40211...  â ROUND(..., 2) = -54.40
+		var formula2 = "=ROUND(SIN(SUM(A1#))*100,2)";
+		fillRange = ws.getRange2("C2");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C2").getValueForEdit2();
+		fragment[0].setFragmentText(formula2);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var resCell2 = getCell(ws.getRange2("C2"));
+		assert.strictEqual(
+			resCell2.getFormulaParsed().getFormula(),
+			"ROUND(SIN(SUM(_xlfn.ANCHORARRAY(A1)))*100,2)",
+			"=ROUND(SIN(SUM(A1#))*100,2) stored with ANCHORARRAY"
+		);
+		assert.strictEqual(
+			ws.getRange2("C2").getValueForEdit(),
+			formula2,
+			"getValueForEdit returns =ROUND(SIN(SUM(A1#))*100,2)"
+		);
+		checkClose(assert, ws.getRange2("C2").getValue(), Math.round(Math.sin(10) * 100 * 100) / 100, "ROUND(SIN(SUM(A1#))*100,2)");
+
+		// Step 4: =SUM(A1:A4#) â range reference + # must NOT be treated as anchorArray (our fix)
+		// MS Excel returns an error for range+# syntax
+		var formula3 = "=SUM(A1:A4#)";
+		fillRange = ws.getRange2("C3");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C3").getValueForEdit2();
+		fragment[0].setFragmentText(formula3);
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var c3Val = ws.getRange2("C3").getValue();
+		assert.ok(
+			c3Val !== String(Math.sin(10)) && parseFloat(c3Val) !== Math.sin(10),
+			"=SUM(A1:A4#) is NOT treated as anchorArray (value is not SIN(10)): got " + c3Val
+		);
+		var c3Cell = getCell(ws.getRange2("C3"));
+		var c3Formula = c3Cell && c3Cell.getFormulaParsed() && c3Cell.getFormulaParsed().getFormula();
+		assert.ok(
+			!c3Formula || c3Formula.indexOf("ANCHORARRAY") === -1,
+			"=SUM(A1:A4#) does not contain ANCHORARRAY in stored formula: " + c3Formula
+		);
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY 2D head: SEQUENCE(3,2) anchor mirrors full spill range\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// A1 = SEQUENCE(3,2) â spills A1:B3 (3 rows Ã 2 cols): 1,2,3,4,5,6
+		var fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(3,2)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("A1").getValue(), "1", "head A1=1");
+		assert.strictEqual(ws.getRange2("B1").getValue(), "2", "head B1=2");
+		assert.strictEqual(ws.getRange2("A2").getValue(), "3", "head A2=3");
+		assert.strictEqual(ws.getRange2("B2").getValue(), "4", "head B2=4");
+		assert.strictEqual(ws.getRange2("A3").getValue(), "5", "head A3=5");
+		assert.strictEqual(ws.getRange2("B3").getValue(), "6", "head B3=6");
+
+		// D1 = A1# â must spill D1:E3 mirroring the 3Ã2 shape
+		fillRange = ws.getRange2("D1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("D1").getValueForEdit2();
+		fragment[0].setFragmentText("=A1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("D1").getValue(), "1", "anchor D1=1");
+		assert.strictEqual(ws.getRange2("E1").getValue(), "2", "anchor E1=2");
+		assert.strictEqual(ws.getRange2("D2").getValue(), "3", "anchor D2=3");
+		assert.strictEqual(ws.getRange2("E2").getValue(), "4", "anchor E2=4");
+		assert.strictEqual(ws.getRange2("D3").getValue(), "5", "anchor D3=5");
+		assert.strictEqual(ws.getRange2("E3").getValue(), "6", "anchor E3=6");
+		assert.strictEqual(ws.getRange2("D4").getValue(), "", "D4 outside anchor spill: empty");
+		assert.strictEqual(ws.getRange2("F1").getValue(), "", "F1 outside anchor spill: empty");
+
+		var refD1 = _getArrayFormulaRef("D1");
+		assert.ok(refD1 != null, "D1 has array ref");
+		assert.strictEqual(refD1.r1, 0, "D1 array r1=0");
+		assert.strictEqual(refD1.c1, 3, "D1 array c1=3 (col D)");
+		assert.strictEqual(refD1.r2, 2, "D1 array r2=2");
+		assert.strictEqual(refD1.c2, 4, "D1 array c2=4 (col E)");
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY head resize: anchor re-spills when head changes size\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// Step 1: A1=SEQUENCE(3), B1=A1# â B1:B3
+		var fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(3)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		fillRange = ws.getRange2("B1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("B1").getValueForEdit2();
+		fragment[0].setFragmentText("=A1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("B1").getValue(), "1", "initial: B1=1");
+		assert.strictEqual(ws.getRange2("B3").getValue(), "3", "initial: B3=3");
+		assert.strictEqual(ws.getRange2("B4").getValue(), "", "initial: B4 empty");
+
+		var refBefore = _getArrayFormulaRef("B1");
+		assert.strictEqual(refBefore && refBefore.r2, 2, "initial: B1 array ends at row 2");
+
+		// Step 2: Grow head â SEQUENCE(3) â SEQUENCE(5); anchor must expand to B1:B5
+		fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(5)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("A5").getValue(), "5", "after grow: A5=5");
+		assert.strictEqual(ws.getRange2("B1").getValue(), "1", "after grow: B1=1");
+		assert.strictEqual(ws.getRange2("B5").getValue(), "5", "after grow: B5=5");
+		assert.strictEqual(ws.getRange2("B6").getValue(), "", "after grow: B6 empty");
+
+		var refAfterGrow = _getArrayFormulaRef("B1");
+		assert.ok(refAfterGrow != null, "B1 has array ref after grow");
+		assert.strictEqual(refAfterGrow.r2, 4, "after grow: B1 array ends at row 4");
+		assert.strictEqual(refAfterGrow.c2, 1, "after grow: B1 array col stays at 1");
+
+		// Step 3: Shrink head â SEQUENCE(5) â SEQUENCE(2); anchor must shrink, B3:B5 cleared
+		fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(2)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("B1").getValue(), "1", "after shrink: B1=1");
+		assert.strictEqual(ws.getRange2("B2").getValue(), "2", "after shrink: B2=2");
+		assert.strictEqual(ws.getRange2("B3").getValue(), "", "after shrink: B3 cleared");
+		assert.strictEqual(ws.getRange2("B5").getValue(), "", "after shrink: B5 cleared");
+
+		var refAfterShrink = _getArrayFormulaRef("B1");
+		assert.ok(refAfterShrink != null, "B1 has array ref after shrink");
+		assert.strictEqual(refAfterShrink.r2, 1, "after shrink: B1 array ends at row 1");
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY multiple anchors to same head update together\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// Step 1: A1=SEQUENCE(3), B1=A1#, D1=A1# (two independent anchors to same head)
+		var fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(3)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		fillRange = ws.getRange2("B1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("B1").getValueForEdit2();
+		fragment[0].setFragmentText("=A1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		fillRange = ws.getRange2("D1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("D1").getValueForEdit2();
+		fragment[0].setFragmentText("=A1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("B1").getValue(), "1", "initial B1=A1#: B1=1");
+		assert.strictEqual(ws.getRange2("B3").getValue(), "3", "initial B1=A1#: B3=3");
+		assert.strictEqual(ws.getRange2("D1").getValue(), "1", "initial D1=A1#: D1=1");
+		assert.strictEqual(ws.getRange2("D3").getValue(), "3", "initial D1=A1#: D3=3");
+
+		// Step 2: Block head via A2 â both anchors inherit #SPILL!
+		ws.getRange2("A2").setValue("x");
+
+		assert.strictEqual(ws.getRange2("A1").getValue(), "#SPILL!", "head A1=#SPILL! after block");
+		assert.strictEqual(ws.getRange2("B1").getValue(), "#SPILL!", "B1 anchor: #SPILL! after head block");
+		assert.strictEqual(ws.getRange2("D1").getValue(), "#SPILL!", "D1 anchor: #SPILL! after head block");
+		assert.strictEqual(ws.getRange2("B2").getValue(), "", "B2 cleared after B1 collapse");
+		assert.strictEqual(ws.getRange2("D2").getValue(), "", "D2 cleared after D1 collapse");
+
+		// Step 3: Unblock head â both anchors recover
+		ws.getRange2("A2").setValue("");
+
+		assert.strictEqual(ws.getRange2("B1").getValue(), "1", "B1 anchor recovered: B1=1");
+		assert.strictEqual(ws.getRange2("B3").getValue(), "3", "B1 anchor recovered: B3=3");
+		assert.strictEqual(ws.getRange2("D1").getValue(), "1", "D1 anchor recovered: D1=1");
+		assert.strictEqual(ws.getRange2("D3").getValue(), "3", "D1 anchor recovered: D3=3");
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY anchor itself blocked: head spills OK but anchor area blocked â #SPILL!\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// Step 1: A1=SEQUENCE(3) â spills A1:A3 OK
+		var fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(3)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		// Step 2: Place blocker at C2 â in the spill path of the anchor (C1:C3)
+		ws.getRange2("C2").setValue("x");
+
+		// Step 3: C1=A1# â anchor needs C1:C3 but C2 is occupied â anchor gets #SPILL!
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText("=A1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		// Head is unaffected
+		assert.strictEqual(ws.getRange2("A1").getValue(), "1", "head A1 still spills: A1=1");
+		assert.strictEqual(ws.getRange2("A3").getValue(), "3", "head A1 still spills: A3=3");
+
+		// Anchor is #SPILL! because C2 blocks it
+		assert.strictEqual(ws.getRange2("C1").getValue(), "#SPILL!", "C1=A1# is #SPILL! (C2 blocker)");
+		assert.strictEqual(ws.getRange2("C3").getValue(), "", "C3 empty â anchor never spilled");
+
+		var vmC1 = getCellRichValueIndex(0, 2);
+		assert.ok(vmC1 > 0, "C1 has vm (anchor collapsed due to own blocker)");
+
+		// Step 4: Remove blocker â anchor re-spills
+		ws.getRange2("C2").setValue("");
+
+		assert.strictEqual(ws.getRange2("C1").getValue(), "1", "C1 re-spilled after removing C2");
+		assert.strictEqual(ws.getRange2("C3").getValue(), "3", "C3=3 after anchor re-spill");
+
+		var refC1 = _getArrayFormulaRef("C1");
+		assert.ok(refC1 != null, "C1 has array ref after re-spill");
+		assert.strictEqual(refC1.r2, 2, "C1 array ends at row 2 (C1:C3)");
+		assert.strictEqual(refC1.c1, 2, "C1 array starts at col 2 (C)");
+
+		var vmC1After = getCellRichValueIndex(0, 2);
+		assert.ok(!vmC1After || vmC1After === 0, "C1 vm cleared after re-spill");
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY on non-spill cell returns error\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// Case 1: B1=42 (plain scalar), C1=B1# â B1 is not a spill head â error
+		ws.getRange2("B1").setValue("42");
+
+		var fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText("=B1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var c1Val = ws.getRange2("C1").getValue();
+		assert.ok(c1Val.charAt(0) === "#", "=B1# on plain scalar returns error: got " + c1Val);
+
+		// Case 2: E1 is empty, D1=E1# â no spill array at all â error
+		fillRange = ws.getRange2("D1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("D1").getValueForEdit2();
+		fragment[0].setFragmentText("=E1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var d1Val = ws.getRange2("D1").getValue();
+		assert.ok(d1Val.charAt(0) === "#", "=E1# on empty cell returns error: got " + d1Val);
+
+		// Case 3: G1 has a scalar formula (=1+1), not a dynamic array head â H1=G1# â error
+		fillRange = ws.getRange2("G1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("G1").getValueForEdit2();
+		fragment[0].setFragmentText("=1+1");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		assert.strictEqual(ws.getRange2("G1").getValue(), "2", "G1=1+1=2 (scalar formula, not a spill head)");
+
+		fillRange = ws.getRange2("H1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("H1").getValueForEdit2();
+		fragment[0].setFragmentText("=G1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var h1Val = ws.getRange2("H1").getValue();
+		assert.ok(h1Val.charAt(0) === "#", "=G1# on scalar formula cell returns error: got " + h1Val);
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY anchor formula stored/displayed as A1# (getValueForEdit roundtrip)\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		// A1=SEQUENCE(3), B1=A1#
+		var fillRange = ws.getRange2("A1");
+		wsView.setSelection(fillRange.bbox);
+		var fragment = ws.getRange2("A1").getValueForEdit2();
+		fragment[0].setFragmentText("=SEQUENCE(3)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		fillRange = ws.getRange2("B1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("B1").getValueForEdit2();
+		fragment[0].setFragmentText("=A1#");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		// Internal (XLSX) storage uses _xlfn.ANCHORARRAY(A1)
+		var b1Cell = getCell(ws.getRange2("B1"));
+		var storedFormula = b1Cell && b1Cell.getFormulaParsed() && b1Cell.getFormulaParsed().getFormula();
+		assert.strictEqual(storedFormula, "_xlfn.ANCHORARRAY(A1)", "B1 stored formula: _xlfn.ANCHORARRAY(A1)");
+
+		// UI display converts back to A1#
+		assert.strictEqual(ws.getRange2("B1").getValueForEdit(), "=A1#", "B1 getValueForEdit returns =A1#");
+
+		// Same roundtrip for a more complex anchor formula
+		fillRange = ws.getRange2("C1");
+		wsView.setSelection(fillRange.bbox);
+		fragment = ws.getRange2("C1").getValueForEdit2();
+		fragment[0].setFragmentText("=SUM(A1#)");
+		wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+
+		var c1Cell = getCell(ws.getRange2("C1"));
+		var c1Stored = c1Cell && c1Cell.getFormulaParsed() && c1Cell.getFormulaParsed().getFormula();
+		assert.strictEqual(c1Stored, "SUM(_xlfn.ANCHORARRAY(A1))", "C1 stored: SUM(_xlfn.ANCHORARRAY(A1))");
+		assert.strictEqual(ws.getRange2("C1").getValueForEdit(), "=SUM(A1#)", "C1 getValueForEdit returns =SUM(A1#)");
+
+		// SUM(A1#) = SUM(1+2+3) = 6
+		assert.strictEqual(ws.getRange2("C1").getValue(), "6", "C1=SUM(A1#)=6");
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY complex nested expressions + undo/redo of head resize\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		var enterAt = function (cell, formula) {
+			var r = ws.getRange2(cell);
+			wsView.setSelection(r.bbox);
+			var frag = r.getValueForEdit2();
+			frag[0].setFragmentText(formula);
+			wsView._saveCellValueAfterEdit(r, frag, flags, null, null);
+		};
+
+		// A1=SEQUENCE(4) â head
+		// B1=A1#        â direct mirror (spills B1:B4)
+		// C1=SORT(A1#,1,-1) â reverse-sorted anchor (spills C1:C4)
+		// D1=SUM(A1#)   â scalar: sum via anchor
+		// E1=MAX(A1#)   â scalar: max via anchor
+		enterAt("A1", "=SEQUENCE(4)");
+		enterAt("B1", "=A1#");
+		enterAt("C1", "=SORT(A1#,1,-1)");
+		enterAt("D1", "=SUM(A1#)");
+		enterAt("E1", "=MAX(A1#)");
+
+		var checkState4 = function (desc) {
+			// head A1:A4 = {1,2,3,4}
+			assert.strictEqual(ws.getRange2("A1").getValue(), "1", desc + ": A1=1");
+			assert.strictEqual(ws.getRange2("A4").getValue(), "4", desc + ": A4=4");
+			assert.strictEqual(ws.getRange2("A5").getValue(), "", desc + ": A5 empty");
+			// B1=A1# mirrors {1,2,3,4}
+			assert.strictEqual(ws.getRange2("B1").getValue(), "1", desc + ": B1=1");
+			assert.strictEqual(ws.getRange2("B4").getValue(), "4", desc + ": B4=4");
+			assert.strictEqual(ws.getRange2("B5").getValue(), "", desc + ": B5 empty");
+			var refB = _getArrayFormulaRef("B1");
+			assert.ok(refB != null, desc + ": B1 has array ref");
+			assert.strictEqual(refB.r2, 3, desc + ": B1 ref r2=3 (B1:B4)");
+			assert.strictEqual(refB.c1, 1, desc + ": B1 ref c1=1");
+			assert.strictEqual(refB.c2, 1, desc + ": B1 ref c2=1");
+			// C1=SORT(A1#,1,-1) â {4,3,2,1}
+			assert.strictEqual(ws.getRange2("C1").getValue(), "4", desc + ": C1=4");
+			assert.strictEqual(ws.getRange2("C2").getValue(), "3", desc + ": C2=3");
+			assert.strictEqual(ws.getRange2("C3").getValue(), "2", desc + ": C3=2");
+			assert.strictEqual(ws.getRange2("C4").getValue(), "1", desc + ": C4=1");
+			assert.strictEqual(ws.getRange2("C5").getValue(), "", desc + ": C5 empty");
+			var refC = _getArrayFormulaRef("C1");
+			assert.ok(refC != null, desc + ": C1 has array ref");
+			assert.strictEqual(refC.r2, 3, desc + ": C1 ref r2=3 (C1:C4)");
+			assert.strictEqual(refC.c1, 2, desc + ": C1 ref c1=2");
+			// D1=SUM(A1#)=10, E1=MAX(A1#)=4
+			assert.strictEqual(ws.getRange2("D1").getValue(), "10", desc + ": D1=SUM(A1#)=10");
+			assert.strictEqual(ws.getRange2("E1").getValue(), "4", desc + ": E1=MAX(A1#)=4");
+		};
+
+		checkState4("initial SEQUENCE(4)");
+
+		// Resize head: SEQUENCE(4) â SEQUENCE(3)
+		enterAt("A1", "=SEQUENCE(3)");
+
+		var checkState3 = function (desc) {
+			// head A1:A3 = {1,2,3}, A4 cleared
+			assert.strictEqual(ws.getRange2("A1").getValue(), "1", desc + ": A1=1");
+			assert.strictEqual(ws.getRange2("A3").getValue(), "3", desc + ": A3=3");
+			assert.strictEqual(ws.getRange2("A4").getValue(), "", desc + ": A4 cleared");
+			// B1=A1# mirrors {1,2,3}, B4 cleared
+			assert.strictEqual(ws.getRange2("B1").getValue(), "1", desc + ": B1=1");
+			assert.strictEqual(ws.getRange2("B3").getValue(), "3", desc + ": B3=3");
+			assert.strictEqual(ws.getRange2("B4").getValue(), "", desc + ": B4 cleared");
+			var refB = _getArrayFormulaRef("B1");
+			assert.ok(refB != null, desc + ": B1 has array ref");
+			assert.strictEqual(refB.r2, 2, desc + ": B1 ref r2=2 (B1:B3)");
+			// C1=SORT(A1#,1,-1) â {3,2,1}, C4 cleared
+			assert.strictEqual(ws.getRange2("C1").getValue(), "3", desc + ": C1=3");
+			assert.strictEqual(ws.getRange2("C2").getValue(), "2", desc + ": C2=2");
+			assert.strictEqual(ws.getRange2("C3").getValue(), "1", desc + ": C3=1");
+			assert.strictEqual(ws.getRange2("C4").getValue(), "", desc + ": C4 cleared");
+			var refC = _getArrayFormulaRef("C1");
+			assert.ok(refC != null, desc + ": C1 has array ref");
+			assert.strictEqual(refC.r2, 2, desc + ": C1 ref r2=2 (C1:C3)");
+			// D1=SUM(A1#)=6, E1=MAX(A1#)=3
+			assert.strictEqual(ws.getRange2("D1").getValue(), "6", desc + ": D1=SUM(A1#)=6");
+			assert.strictEqual(ws.getRange2("E1").getValue(), "3", desc + ": E1=MAX(A1#)=3");
+		};
+
+		checkState3("after SEQUENCE(3)");
+
+		// fBefore=checkState4 (SEQUENCE(4)), fAfter=checkState3 (SEQUENCE(3))
+		// End in SEQUENCE(3) state (skipLastUndo) so all formulas are expanded before clearData
+		checkUndoRedo(checkState4, checkState3, "multiple anchors head resize", true);
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"ANCHORARRAY cascade chain (A1âB1âC1) with nested scalar formulas + block/unblock undo/redo\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 100, 200);
+
+		var flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+
+		var enterAt = function (cell, formula) {
+			var r = ws.getRange2(cell);
+			wsView.setSelection(r.bbox);
+			var frag = r.getValueForEdit2();
+			frag[0].setFragmentText(formula);
+			wsView._saveCellValueAfterEdit(r, frag, flags, null, null);
+		};
+
+		// A1=SEQUENCE(3) â head
+		// B1=A1#         â first link (spills B1:B3)
+		// C1=B1#         â anchor of anchor (spills C1:C3)
+		// D1=SUM(A1#)+SUM(B1#)+SUM(C1#) â scalar combining all three chain levels
+		// E1=SUM(C1#)    â scalar from chain end, to verify the tail is navigable
+		enterAt("A1", "=SEQUENCE(3)");
+		enterAt("B1", "=A1#");
+		enterAt("C1", "=B1#");
+		enterAt("D1", "=SUM(A1#)+SUM(B1#)+SUM(C1#)");
+		enterAt("E1", "=SUM(C1#)");
+
+		var checkExpandedState = function (desc) {
+			// A1:A3={1,2,3}
+			assert.strictEqual(ws.getRange2("A1").getValue(), "1", desc + ": A1=1");
+			assert.strictEqual(ws.getRange2("A2").getValue(), "2", desc + ": A2=2");
+			assert.strictEqual(ws.getRange2("A3").getValue(), "3", desc + ": A3=3");
+			// B1=A1# â B1:B3={1,2,3}
+			assert.strictEqual(ws.getRange2("B1").getValue(), "1", desc + ": B1=1");
+			assert.strictEqual(ws.getRange2("B2").getValue(), "2", desc + ": B2=2");
+			assert.strictEqual(ws.getRange2("B3").getValue(), "3", desc + ": B3=3");
+			var refB = _getArrayFormulaRef("B1");
+			assert.ok(refB != null, desc + ": B1 has array ref");
+			assert.strictEqual(refB.r2, 2, desc + ": B1 ref r2=2");
+			assert.strictEqual(refB.c1, 1, desc + ": B1 ref c1=1");
+			// C1=B1# â C1:C3={1,2,3}
+			assert.strictEqual(ws.getRange2("C1").getValue(), "1", desc + ": C1=1");
+			assert.strictEqual(ws.getRange2("C2").getValue(), "2", desc + ": C2=2");
+			assert.strictEqual(ws.getRange2("C3").getValue(), "3", desc + ": C3=3");
+			var refC = _getArrayFormulaRef("C1");
+			assert.ok(refC != null, desc + ": C1 has array ref");
+			assert.strictEqual(refC.r2, 2, desc + ": C1 ref r2=2");
+			assert.strictEqual(refC.c1, 2, desc + ": C1 ref c1=2");
+			// D1=SUM(A1#)+SUM(B1#)+SUM(C1#)=6+6+6=18
+			assert.strictEqual(ws.getRange2("D1").getValue(), "18", desc + ": D1=18");
+			// E1=SUM(C1#)=6
+			assert.strictEqual(ws.getRange2("E1").getValue(), "6", desc + ": E1=SUM(C1#)=6");
+			// All vm cleared (expanded state)
+			var vmA1 = getCellRichValueIndex(0, 0);
+			assert.ok(!vmA1 || vmA1 === 0, desc + ": A1 no vm");
+			var vmB1 = getCellRichValueIndex(0, 1);
+			assert.ok(!vmB1 || vmB1 === 0, desc + ": B1 no vm");
+			var vmC1 = getCellRichValueIndex(0, 2);
+			assert.ok(!vmC1 || vmC1 === 0, desc + ": C1 no vm");
+		};
+
+		checkExpandedState("initial");
+
+		// Block head via A2="x" â cascade: A1, B1, C1 all collapse
+		ws.getRange2("A2").setValue("x");
+
+		var checkBlockedState = function (desc) {
+			assert.strictEqual(ws.getRange2("A1").getValue(), "#SPILL!", desc + ": A1=#SPILL!");
+			assert.strictEqual(ws.getRange2("A2").getValue(), "x", desc + ": A2=x");
+			// B1=A1# inherits error; spill cells cleared
+			assert.strictEqual(ws.getRange2("B1").getValue(), "#SPILL!", desc + ": B1=#SPILL!");
+			assert.strictEqual(ws.getRange2("B2").getValue(), "", desc + ": B2 cleared");
+			assert.strictEqual(ws.getRange2("B3").getValue(), "", desc + ": B3 cleared");
+			// C1=B1# inherits error from B1; spill cells cleared
+			assert.strictEqual(ws.getRange2("C1").getValue(), "#SPILL!", desc + ": C1=#SPILL!");
+			assert.strictEqual(ws.getRange2("C2").getValue(), "", desc + ": C2 cleared");
+			assert.strictEqual(ws.getRange2("C3").getValue(), "", desc + ": C3 cleared");
+			// D1 and E1: all their anchor args evaluate to #SPILL! â propagate
+			assert.strictEqual(ws.getRange2("D1").getValue(), "#SPILL!", desc + ": D1=#SPILL!");
+			assert.strictEqual(ws.getRange2("E1").getValue(), "#SPILL!", desc + ": E1=#SPILL!");
+			// vm set for collapsed dynamic array heads
+			var vmA1 = getCellRichValueIndex(0, 0);
+			assert.ok(vmA1 > 0, desc + ": A1 has vm");
+			var vmB1 = getCellRichValueIndex(0, 1);
+			assert.ok(vmB1 > 0, desc + ": B1 has vm");
+			var vmC1 = getCellRichValueIndex(0, 2);
+			assert.ok(vmC1 > 0, desc + ": C1 has vm");
+		};
+
+		checkBlockedState("after block");
+
+		// Unblock: clear A2 â full cascade re-spill
+		ws.getRange2("A2").setValue("");
+
+		checkExpandedState("after unblock");
+
+		// Undo the unblock (re-blocks), then redo
+		// skipLastUndo=true: end in expanded state for clean clearData
+		checkUndoRedo(checkBlockedState, checkExpandedState, "cascade chain block/unblock", true);
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	QUnit.test("Test: \"Legacy argument context like Excel\"", function (assert) {
+		// Values computed by desktop Excel for legacy (non dynamic-array) formulas:
+		// [formula, value in row 2 (inside the data rows 1-5), value in row 10 (outside)]
+		const rows = [
+			["=SUM(LARGE(Data!$A$1:$A$5,{1,2}))", 18, 18],
+			["=SUM(SMALL(Data!$A$1:$A$5,{1,2,3}))", 10, 10],
+			["=AVERAGE(LARGE(Data!$A$1:$A$5,{1,2}))", 9, 9],
+			["=SUM(LARGE(Data!$A$1:$A$5,{1;2}))", 18, 18],
+			["=LARGE(Data!$A$1:$A$5,{1,2})", 11, 11],
+			["=SUM(LARGE((Data!$A$1:$A$5*1),{1,2}))", "#NUM!", "#VALUE!"],
+			["=SUM(LARGE(3,{1,2}))", "#NUM!", "#NUM!"],
+			["=SUM(COUNTIF(Data!$A$1:$A$5,{2,3}))", 2, 2],
+			["=SUM(SUMIF(Data!$A$1:$A$5,{2,3},Data!$B$1:$B$5))", 5, 5],
+			["=SUM(SUMIFS(Data!$B$1:$B$5,Data!$A$1:$A$5,{2,3}))", 5, 5],
+			["=SUM(COUNTIF(Data!$A$1:$A$5,\">\"&{2,3}))", 7, 7],
+			["=SUM(COUNTIF(Data!$A$1:$A$5,Data!$A$1:$A$5))", 1, 0],
+			["=SUM(PERCENTILE(Data!$A$1:$A$5,{0,1}))", 13, 13],
+			["=SUM(MID(\"1234\",{1,2,3},1)*1)", 6, 6],
+			["=SUM(ABS({-1,2}))", 3, 3],
+			["=SUM(ROUND({1.4,2.6},0))", 4, 4],
+			["=SUM(LEN({\"a\",\"bb\"}))", 3, 3],
+			["=SUM(DATE(2020,{1,2},1))", 87693, 87693],
+			["=SUM(MOD({3,4},2))", 1, 1],
+			["=VLOOKUP(9,CHOOSE({1,2},Data!$B$1:$B$5,Data!$A$1:$A$5),2,FALSE)", 5, 5],
+			["=VLOOKUP(5,CHOOSE({1,2},Data!$A$1:$A$5,Data!$B$1:$B$5),2,FALSE)", 9, 9],
+			["=SUM(VLOOKUP(5,Data!$A$1:$B$5,{1,2},FALSE))", 5, 5],
+			["=VLOOKUP(5,Data!$A$1:$B$5,{1,2},FALSE)", 5, 5],
+			["=SUM(CHOOSE({1,2},3,4))", 7, 7],
+			["=MAX(Data!$A$1:$A$5*{1;1;1;1;1})", 3, "#VALUE!"],
+			["=IF({1,0},5,6)", 5, 5],
+			["=SUM(IF({1,0},5,6))", 11, 11],
+			["=SUM(IF(Data!$A$1:$A$5>4,{1,2},0))", 0, "#VALUE!"],
+			["=SUM(IFERROR(1/{0,2},5))", 5, 5],
+			["=SUM(IFERROR(1/{0,2},Data!$A$1:$A$5))", 3, "#VALUE!"],
+			["=COUNT(SEARCH({\"a\",\"b\"},\"abc\"))", 2, 2],
+			["=SUM(--ISNUMBER(SEARCH({\"a\",\"z\"},\"abc\")))", 1, 1],
+			["=SUMPRODUCT(--ISNUMBER(SEARCH({\"a\",\"z\"},\"abc\")))", 1, 1],
+			["=LOOKUP(5,{1,5,9},{\"x\",\"y\",\"z\"})", "y", "y"],
+			["=LOOKUP(Data!$A$1:$A$5,{1,3,9},{\"x\",\"y\",\"z\"})", "y", "#VALUE!"],
+			["=MATCH(5,{1,5,9},0)", 2, 2],
+			["=MATCH({5,7},Data!$A$1:$A$5,0)", 3, 3],
+			["=SUM(MATCH({5,7},Data!$A$1:$A$5,0))", 7, 7],
+			["=SUM(TRANSPOSE({1,2}))", 3, 3],
+			["=SUM(MMULT({1,2},{3;4}))", 11, 11],
+			["=SUM(FREQUENCY(Data!$A$1:$A$5,{3,6}))", 5, 5],
+			["=SUM({1,2}+{3;4})", 20, 20],
+			["=SUM({1,2}*Data!$A$1:$A$5)", 9, "#VALUE!"],
+			["=SUM(POWER({1,2},2))", 5, 5],
+			["=SUM(LARGE(Data!$A$1:$A$5,{1,2})*Data!$A$1:$A$5)", 54, "#VALUE!"],
+			["=SUM(LARGE(Data!$A$1:$A$5,{1,2})*{1,10})", 81, 81],
+			["=SUM(ABS(LARGE(Data!$A$1:$A$5,{1,2})))", 18, 18],
+			["=SUM(LARGE(Data!$A$1:$A$5,ABS({1,2})))", 18, 18],
+			["=SUM(LARGE(INDEX((Data!$A$1:$A$5*1),0),{1,2}))", 18, 18],
+			["=STDEV(LARGE(Data!$A$1:$A$5,{1,2,3}))", 3.0550504633038926, 3.0550504633038926],
+			["=MEDIAN(SMALL(Data!$A$1:$A$5,{1,2,3}))", 3, 3],
+			["=SUMX2MY2(Data!$A$1:$A$5,(Data!$A$1:$A$5*1))", 0, 0],
+			["=SUM((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=AVERAGE((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=MAX((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=MIN((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=COUNT((Data!$A$1:$A$5*1))", 1, 0],
+			["=COUNTA((Data!$A$1:$A$5*1))", 1, 1],
+			["=PRODUCT((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=VAR((Data!$A$1:$A$5*1))", "#DIV/0!", "#VALUE!"],
+			["=SUMSQ((Data!$A$1:$A$5*1))", 9, "#VALUE!"],
+			["=AND((Data!$A$1:$A$5*1))", "TRUE", "#VALUE!"],
+			["=OR((Data!$A$1:$A$5*1))", "TRUE", "#VALUE!"],
+			["=MEDIAN((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=DEVSQ((Data!$A$1:$A$5*1))", 0, "#VALUE!"],
+			["=GEOMEAN((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=HARMEAN((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=KURT((Data!$A$1:$A$5*1))", "#DIV/0!", "#VALUE!"],
+			["=SKEW((Data!$A$1:$A$5*1))", "#DIV/0!", "#VALUE!"],
+			["=SUMPRODUCT((Data!$A$1:$A$5*1))", 28, 28],
+			["=SUMPRODUCT((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 501, 501],
+			["=SUMPRODUCT((Data!$A$1:$A$5*1),Data!$B$1:$B$5)", 501, 501],
+			["=MODE((Data!$A$1:$A$5*1))", "#N/A", "#N/A"],
+			["=LARGE((Data!$A$1:$A$5*1),2)", "#NUM!", "#VALUE!"],
+			["=SMALL((Data!$A$1:$A$5*1),2)", "#NUM!", "#VALUE!"],
+			["=TRIMMEAN((Data!$A$1:$A$5*1),0.4)", 3, "#VALUE!"],
+			["=ZTEST((Data!$A$1:$A$5*1),4)", "#DIV/0!", "#VALUE!"],
+			["=CORREL((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.9978800386966428, 0.9978800386966428],
+			["=COVAR((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 33, 33],
+			["=PEARSON((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.9978800386966428, 0.9978800386966428],
+			["=RSQ((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.9957645716292133, 0.9957645716292133],
+			["=SLOPE((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.3089887640449438, 0.3089887640449438],
+			["=INTERCEPT((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 1.892134831460674, 1.892134831460674],
+			["=STEYX((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.2688580372515525, 0.2688580372515525],
+			["=FORECAST(6,(Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 3.746067415730337, 3.746067415730337],
+			["=CHITEST((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.0004721058581274686, 0.0004721058581274686],
+			["=FTEST((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.04324962655753184, 0.04324962655753184],
+			["=TTEST((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1),2,2)", 0.2707116375129223, 0.2707116375129223],
+			["=SUMX2MY2((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", -1046, -1046],
+			["=SUMX2PY2((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 1462, 1462],
+			["=SUMXMY2((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 460, 460],
+			["=LINEST((Data!$B$1:$B$5*1),(Data!$A$1:$A$5*1))", 3.2226562500000004, 3.2226562500000004],
+			["=LINEST(Data!$B$1:$B$5,(Data!$A$1:$A$5*1))", 3.2226562500000004, 3.2226562500000004],
+			["=LINEST(Data!$B$1:$B$5,Data!$A$1:$A$5^{1,2})", 0.07241438429557244, 0.07241438429557244],
+			["=INDEX(LINEST(Data!$B$1:$B$5,(Data!$A$1:$A$5*1)),1)", 3.2226562500000004, 3.2226562500000004],
+			["=INDEX(LINEST(Data!$B$1:$B$5,Data!$A$1:$A$5^{1,2}),1)", 0.07241438429557244, 0.07241438429557244],
+			["=LOGEST((Data!$B$1:$B$5*1),(Data!$A$1:$A$5*1))", 1.4026825679645172, 1.4026825679645172],
+			["=TREND((Data!$B$1:$B$5*1),(Data!$A$1:$A$5*1))", 0.3984375000000009, 0.3984375000000009],
+			["=TREND(Data!$B$1:$B$5,(Data!$A$1:$A$5*1),6)", 13.289062500000004, 13.289062500000004],
+			["=GROWTH((Data!$B$1:$B$5*1),(Data!$A$1:$A$5*1))", 2.081876238838983, 2.081876238838983],
+			["=FREQUENCY((Data!$A$1:$A$5*1),5)", 3, 3],
+			["=MMULT((Data!$D$1:$E$2*1),(Data!$D$1:$E$2*1))", 7, 7],
+			["=MDETERM((Data!$D$1:$E$2*1))", -2, -2],
+			["=MINVERSE((Data!$D$1:$E$2*1))", -1.9999999999999998, -1.9999999999999998],
+			["=INDEX((Data!$A$1:$A$5*1),3)", 5, 5],
+			["=MATCH(5,(Data!$A$1:$A$5*1),0)", "#N/A", "#VALUE!"],
+			["=LOOKUP(5,(Data!$A$1:$A$5*1))", 5, 5],
+			["=LOOKUP(5,(Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 9, 9],
+			["=LOOKUP(2,1/(Data!$A$1:$A$5=5),Data!$B$1:$B$5)", 9, 9],
+			["=CHOOSE(1,(Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=IF(TRUE,(Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=IF((Data!$A$1:$A$5*1)>4,1,0)", 0, "#VALUE!"],
+			["=SUM(IF((Data!$A$1:$A$5*1)>4,1,0))", 0, "#VALUE!"],
+			["=SUMPRODUCT(IF((Data!$A$1:$A$5*1)>4,1,0))", 0, "#VALUE!"],
+			["=ROWS((Data!$A$1:$A$5*1))", 5, 5],
+			["=COLUMNS((Data!$D$1:$E$2*1))", 2, 2],
+			["=IRR((Data!$A$1:$A$5*1)-6)", -0.08617500202346895, -0.08617500202346895],
+			["=MIRR((Data!$A$1:$A$5*1)-6,0.1,0.1)", -0.05203511037122033, -0.05203511037122033],
+			["=FVSCHEDULE(1,(Data!$A$1:$A$5*1)/100)", 1.03, "#VALUE!"],
+			["=SERIESSUM(2,1,1,(Data!$A$1:$A$5*1))", 6, "#VALUE!"],
+			["=NETWORKDAYS(1,30,(Data!$A$1:$A$5*1))", 20, "#VALUE!"],
+			["=WORKDAY(1,3,(Data!$A$1:$A$5*1))", 5, "#VALUE!"],
+			["=N((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=TYPE((Data!$A$1:$A$5*1))", 1, 16],
+			["=ABS((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=ISNUMBER(MATCH(5,(Data!$A$1:$A$5*1),0))", "FALSE", "FALSE"],
+			["=CONCATENATE((Data!$A$1:$A$5*1))", "3", "#VALUE!"],
+			["=_xlfn.AGGREGATE(14,6,(Data!$A$1:$A$5*1),1)", 11, 11],
+			["=_xlfn.AGGREGATE(9,6,(Data!$A$1:$A$5*1))", "#VALUE!", "#VALUE!"],
+			["=SUM(SUMPRODUCT((Data!$A$1:$A$5*1)),(Data!$A$1:$A$5*1))", 31, "#VALUE!"],
+			["=SUMPRODUCT(ABS((Data!$A$1:$A$5*1)))", 28, 28],
+			["=SUMPRODUCT(SUM((Data!$A$1:$A$5*1)))", 28, 28],
+			["=SUMPRODUCT(MAX((Data!$A$1:$A$5*1)))", 11, 11],
+			["=MAX(INDEX((Data!$A$1:$A$5*1),0))", 11, 11],
+			["=SUM(INDEX((Data!$A$1:$A$5*1),0))", 28, 28],
+			["=SUMPRODUCT((Data!$A$1:$A$5>2)*(Data!$B$1:$B$5<20)*Data!$A$1:$A$5)", 15, 15],
+			["=SUMPRODUCT(--(Data!$A$1:$A$5>2))", 4, 4],
+			["=SUMPRODUCT(-(Data!$A$1:$A$5*1))", -28, -28],
+			["=SUM(-Data!$A$1:$A$5)", -3, "#VALUE!"],
+			["=SUMPRODUCT(LARGE((Data!$A$1:$A$5*1),{1,2}))", 18, 18],
+			["=SUM(LARGE((Data!$A$1:$A$5*1),{1,2}))", "#NUM!", "#VALUE!"],
+			["=IFERROR((Data!$A$1:$A$5*1),0)", 3, 0],
+			["=SUM(IFERROR((Data!$A$1:$A$5*1),0))", 3, 0],
+			["=STDEVP((Data!$A$1:$A$5*1))", 0, "#VALUE!"],
+			["=VARP((Data!$A$1:$A$5*1))", 0, "#VALUE!"],
+			["=CONFIDENCE(0.05,(Data!$A$1:$A$5*1),5)", 2.629567621729744, "#VALUE!"],
+			["=_xlfn.TEXTJOIN(\",\",TRUE,(Data!$A$1:$A$5*1))", "3", "#VALUE!"],
+			["=_xlfn.CONCAT((Data!$A$1:$A$5*1))", "3", "#VALUE!"],
+			["=SUM((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=AVERAGE((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=MAX((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=MIN((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=COUNT((Data!$A$1:$A$5^1))", 1, 0],
+			["=COUNTA((Data!$A$1:$A$5^1))", 1, 1],
+			["=PRODUCT((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=VAR((Data!$A$1:$A$5^1))", "#DIV/0!", "#VALUE!"],
+			["=SUMSQ((Data!$A$1:$A$5^1))", 9, "#VALUE!"],
+			["=AND((Data!$A$1:$A$5^1))", "TRUE", "#VALUE!"],
+			["=OR((Data!$A$1:$A$5^1))", "TRUE", "#VALUE!"],
+			["=MEDIAN((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=DEVSQ((Data!$A$1:$A$5^1))", 0, "#VALUE!"],
+			["=GEOMEAN((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=HARMEAN((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=KURT((Data!$A$1:$A$5^1))", "#DIV/0!", "#VALUE!"],
+			["=SKEW((Data!$A$1:$A$5^1))", "#DIV/0!", "#VALUE!"],
+			["=SUMPRODUCT((Data!$A$1:$A$5^1))", 28, 28],
+			["=SUMPRODUCT((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 501, 501],
+			["=SUMPRODUCT((Data!$A$1:$A$5^1),Data!$B$1:$B$5)", 501, 501],
+			["=MODE((Data!$A$1:$A$5^1))", "#N/A", "#N/A"],
+			["=LARGE((Data!$A$1:$A$5^1),2)", "#NUM!", "#VALUE!"],
+			["=SMALL((Data!$A$1:$A$5^1),2)", "#NUM!", "#VALUE!"],
+			["=TRIMMEAN((Data!$A$1:$A$5^1),0.4)", 3, "#VALUE!"],
+			["=ZTEST((Data!$A$1:$A$5^1),4)", "#DIV/0!", "#VALUE!"],
+			["=CORREL((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.9978800386966428, 0.9978800386966428],
+			["=COVAR((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 33, 33],
+			["=PEARSON((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.9978800386966428, 0.9978800386966428],
+			["=RSQ((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.9957645716292133, 0.9957645716292133],
+			["=SLOPE((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.3089887640449438, 0.3089887640449438],
+			["=INTERCEPT((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 1.892134831460674, 1.892134831460674],
+			["=STEYX((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.2688580372515525, 0.2688580372515525],
+			["=FORECAST(6,(Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 3.746067415730337, 3.746067415730337],
+			["=CHITEST((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.0004721058581274686, 0.0004721058581274686],
+			["=FTEST((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.04324962655753184, 0.04324962655753184],
+			["=TTEST((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1),2,2)", 0.2707116375129223, 0.2707116375129223],
+			["=SUMX2MY2((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", -1046, -1046],
+			["=SUMX2PY2((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 1462, 1462],
+			["=SUMXMY2((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 460, 460],
+			["=LINEST((Data!$B$1:$B$5^1),(Data!$A$1:$A$5^1))", 3.2226562500000004, 3.2226562500000004],
+			["=LINEST(Data!$B$1:$B$5,(Data!$A$1:$A$5^1))", 3.2226562500000004, 3.2226562500000004],
+			["=INDEX(LINEST(Data!$B$1:$B$5,(Data!$A$1:$A$5^1)),1)", 3.2226562500000004, 3.2226562500000004],
+			["=LOGEST((Data!$B$1:$B$5^1),(Data!$A$1:$A$5^1))", 1.4026825679645172, 1.4026825679645172],
+			["=TREND((Data!$B$1:$B$5^1),(Data!$A$1:$A$5^1))", 0.3984375000000009, 0.3984375000000009],
+			["=TREND(Data!$B$1:$B$5,(Data!$A$1:$A$5^1),6)", 13.289062500000004, 13.289062500000004],
+			["=GROWTH((Data!$B$1:$B$5^1),(Data!$A$1:$A$5^1))", 2.081876238838983, 2.081876238838983],
+			["=FREQUENCY((Data!$A$1:$A$5^1),5)", 3, 3],
+			["=MMULT((Data!$D$1:$E$2^1),(Data!$D$1:$E$2^1))", 7, 7],
+			["=MDETERM((Data!$D$1:$E$2^1))", -2, -2],
+			["=MINVERSE((Data!$D$1:$E$2^1))", -1.9999999999999998, -1.9999999999999998],
+			["=INDEX((Data!$A$1:$A$5^1),3)", 5, 5],
+			["=MATCH(5,(Data!$A$1:$A$5^1),0)", "#N/A", "#VALUE!"],
+			["=LOOKUP(5,(Data!$A$1:$A$5^1))", 5, 5],
+			["=LOOKUP(5,(Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 9, 9],
+			["=CHOOSE(1,(Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=IF(TRUE,(Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=IF((Data!$A$1:$A$5^1)>4,1,0)", 0, "#VALUE!"],
+			["=SUM(IF((Data!$A$1:$A$5^1)>4,1,0))", 0, "#VALUE!"],
+			["=SUMPRODUCT(IF((Data!$A$1:$A$5^1)>4,1,0))", 0, "#VALUE!"],
+			["=ROWS((Data!$A$1:$A$5^1))", 5, 5],
+			["=COLUMNS((Data!$D$1:$E$2^1))", 2, 2],
+			["=IRR((Data!$A$1:$A$5^1)-6)", -0.08617500202346895, -0.08617500202346895],
+			["=MIRR((Data!$A$1:$A$5^1)-6,0.1,0.1)", -0.05203511037122033, -0.05203511037122033],
+			["=FVSCHEDULE(1,(Data!$A$1:$A$5^1)/100)", 1.03, "#VALUE!"],
+			["=SERIESSUM(2,1,1,(Data!$A$1:$A$5^1))", 6, "#VALUE!"],
+			["=NETWORKDAYS(1,30,(Data!$A$1:$A$5^1))", 20, "#VALUE!"],
+			["=WORKDAY(1,3,(Data!$A$1:$A$5^1))", 5, "#VALUE!"],
+			["=N((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=TYPE((Data!$A$1:$A$5^1))", 1, 16],
+			["=ABS((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=ISNUMBER(MATCH(5,(Data!$A$1:$A$5^1),0))", "FALSE", "FALSE"],
+			["=CONCATENATE((Data!$A$1:$A$5^1))", "3", "#VALUE!"],
+			["=_xlfn.AGGREGATE(14,6,(Data!$A$1:$A$5^1),1)", 11, 11],
+			["=_xlfn.AGGREGATE(9,6,(Data!$A$1:$A$5^1))", "#VALUE!", "#VALUE!"],
+			["=SUM(SUMPRODUCT((Data!$A$1:$A$5^1)),(Data!$A$1:$A$5^1))", 31, "#VALUE!"],
+			["=SUMPRODUCT(ABS((Data!$A$1:$A$5^1)))", 28, 28],
+			["=SUMPRODUCT(SUM((Data!$A$1:$A$5^1)))", 28, 28],
+			["=SUMPRODUCT(MAX((Data!$A$1:$A$5^1)))", 11, 11],
+			["=MAX(INDEX((Data!$A$1:$A$5^1),0))", 11, 11],
+			["=SUM(INDEX((Data!$A$1:$A$5^1),0))", 28, 28],
+			["=SUMPRODUCT(-(Data!$A$1:$A$5^1))", -28, -28],
+			["=SUMPRODUCT(LARGE((Data!$A$1:$A$5^1),{1,2}))", 18, 18],
+			["=SUM(LARGE((Data!$A$1:$A$5^1),{1,2}))", "#NUM!", "#VALUE!"],
+			["=IFERROR((Data!$A$1:$A$5^1),0)", 3, 0],
+			["=SUM(IFERROR((Data!$A$1:$A$5^1),0))", 3, 0],
+			["=STDEVP((Data!$A$1:$A$5^1))", 0, "#VALUE!"],
+			["=VARP((Data!$A$1:$A$5^1))", 0, "#VALUE!"],
+			["=CONFIDENCE(0.05,(Data!$A$1:$A$5^1),5)", 2.629567621729744, "#VALUE!"],
+			["=_xlfn.TEXTJOIN(\",\",TRUE,(Data!$A$1:$A$5^1))", "3", "#VALUE!"],
+			["=_xlfn.CONCAT((Data!$A$1:$A$5^1))", "3", "#VALUE!"],
+			["=SUMPRODUCT(CHOOSE(1,(Data!$A$1:$A$5*1)))", 3, "#VALUE!"],
+			["=SUMPRODUCT(INDEX((Data!$A$1:$A$5*1),0))", 28, 28],
+			["=SUMPRODUCT(IFERROR((Data!$A$1:$A$5*1),0))", 3, 0],
+			["=SUMPRODUCT(SUM(IF((Data!$A$1:$A$5*1)>4,1,0)))", 0, "#VALUE!"],
+			["=SUMPRODUCT(IF((Data!$A$1:$A$5*1)>4,(Data!$A$1:$A$5*1),0)*(Data!$A$1:$A$5*1))", 0, "#VALUE!"],
+			["=SUMPRODUCT(IF(TRUE,ABS((Data!$A$1:$A$5*1))))", 3, "#VALUE!"],
+			["=SUMPRODUCT(N((Data!$A$1:$A$5*1)))", 28, 28],
+			["=SUMPRODUCT(MATCH((Data!$A$1:$A$5*1),Data!$A$1:$A$5,0))", 15, 15],
+			["=SUMPRODUCT(MATCH(5,(Data!$A$1:$A$5*1),0))", 3, 3],
+			["=SUMPRODUCT(VLOOKUP((Data!$A$1:$A$5*1),Data!$A$1:$B$5,2,FALSE))", 4, "#VALUE!"],
+			["=SUMPRODUCT(LARGE((Data!$A$1:$A$5*1),1))", 11, 11],
+			["=SUMPRODUCT(AND((Data!$A$1:$A$5*1))*1)", 1, 1],
+			["=SUMPRODUCT(LEN((Data!$A$1:$A$5*1)))", 6, 6],
+			["=SUMPRODUCT(MOD((Data!$A$1:$A$5*1),2))", 4, 4],
+			["=SUMPRODUCT(--ISNUMBER((Data!$A$1:$A$5*1)))", 5, 5],
+			["=SUMPRODUCT(LOOKUP((Data!$A$1:$A$5*1),Data!$A$1:$A$5,Data!$B$1:$B$5))", 60, 60],
+			["=SUMPRODUCT(COUNTIF(Data!$A$1:$A$5,(Data!$A$1:$A$5*1)))", 5, 5],
+			["=SUMPRODUCT(1/COUNTIF(Data!$A$1:$A$5,Data!$A$1:$A$5))", 5, 5],
+			["=SUMPRODUCT(ROW(Data!$A$1:$A$5)*(Data!$A$1:$A$5*1))", 106, 106],
+			["=SUMPRODUCT(MAX((Data!$A$1:$A$5*1))*(Data!$A$1:$A$5*1))", 308, 308],
+			["=SUMPRODUCT(((Data!$A$1:$A$5*1)>2)*IF(TRUE,(Data!$A$1:$A$5*1)))", 12, "#VALUE!"],
+			["=LINEST(Data!$B$1:$B$5,IF(TRUE,(Data!$A$1:$A$5*1)))", "#REF!", "#VALUE!"],
+			["=CORREL(ABS((Data!$A$1:$A$5*1)),(Data!$B$1:$B$5*1))", 0.9978800386966428, 0.9978800386966428],
+			["=INDEX(ABS((Data!$A$1:$A$5*1)),3)", 5, 5],
+			["=ROWS(ABS((Data!$A$1:$A$5*1)))", 5, 5],
+			["=SUM(INDEX(ABS((Data!$A$1:$A$5*1)),0))", 28, 28],
+			["=MAX(INDEX((Data!$A$1:$A$5>2)*Data!$B$1:$B$5,0))", 30, 30],
+			["=MATCH(1,INDEX((Data!$A$1:$A$5=5)*(Data!$B$1:$B$5=9),0),0)", 3, 3],
+			["=INDEX(Data!$B$1:$B$5,MATCH(1,INDEX((Data!$A$1:$A$5=5)*(Data!$B$1:$B$5=9),0),0))", 9, 9],
+			["=INDEX(Data!$B$1:$B$5,MATCH(5,(Data!$A$1:$A$5*1),0))", "#N/A", "#VALUE!"],
+			["=INDEX(Data!$A$1:$A$5,(Data!$A$1:$A$5*1)-1)", 3, "#VALUE!"],
+			["=INDEX((Data!$D$1:$E$2*1),(Data!$A$1:$A$5*1)-1,1)", 3, "#VALUE!"],
+			["=FORECAST((Data!$A$1:$A$5*1),Data!$A$1:$A$5,Data!$B$1:$B$5)", 2.8191011235955052, "#VALUE!"],
+			["=LOOKUP((Data!$A$1:$A$5*1),Data!$A$1:$A$5)", 3, "#VALUE!"],
+			["=LOOKUP((Data!$A$1:$A$5*1),Data!$A$1:$A$5,Data!$B$1:$B$5)", 4, "#VALUE!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5*1)-1,2)", 0.2707116375129223, "#VALUE!"],
+			["=TREND(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5*1))", 2.5101123595505626, 2.5101123595505626],
+			["=TREND(Data!$A$1:$A$5,Data!$B$1:$B$5,6,(Data!$A$1:$A$5*1))", 3.7460674157303373, "#VALUE!"],
+			["=GROWTH(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5*1))", 2.6986382485793308, 2.6986382485793308],
+			["=LINEST(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5*1))", 0.30898876404494374, "#VALUE!"],
+			["=LOGEST(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5*1))", 1.0572015043775753, "#VALUE!"],
+			["=FREQUENCY(Data!$A$1:$A$5,(Data!$A$1:$A$5*1))", 1, 1],
+			["=MIRR(Data!$A$1:$A$5-6,(Data!$A$1:$A$5*1)/100,0.1)", -0.06126522086546071, "#VALUE!"],
+			["=IRR(Data!$A$1:$A$5-6,(Data!$A$1:$A$5*1)/100)", -0.08617500202346251, "#VALUE!"],
+			["=MATCH((Data!$A$1:$A$5*1),Data!$A$1:$A$5,0)", 2, "#VALUE!"],
+			["=VLOOKUP((Data!$A$1:$A$5*1),Data!$A$1:$B$5,2,FALSE)", 4, "#VALUE!"],
+			["=_xlfn.AGGREGATE(14,(Data!$A$1:$A$5*1)+3,Data!$A$1:$A$5,1)", 11, "#VALUE!"],
+			["=_xlfn.AGGREGATE(14,6,Data!$A$1:$A$5,(Data!$A$1:$A$5*1)-2)", 11, "#VALUE!"],
+			["=_xlfn.AGGREGATE(15,6,Data!$A$1:$A$5/(Data!$A$1:$A$5>2),1)", 3, 3],
+			["=SUMPRODUCT(Data!$A$1:$A$5,(Data!$A$1:$A$5*1))", 208, 208],
+			["=LARGE(Data!$A$1:$A$5,(Data!$A$1:$A$5*1)-2)", 11, "#VALUE!"],
+			["=COUNTIF(Data!$A$1:$A$5,(Data!$A$1:$A$5*1))", 1, 0],
+			["=SUM(COUNTIF(Data!$A$1:$A$5,(Data!$A$1:$A$5*1)))", 1, 0],
+			["=_xlfn.COVARIANCE.P((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 33, 33],
+			["=_xlfn.COVARIANCE.S((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 41.25, 41.25],
+			["=_xlfn.CHISQ.TEST((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.0004721058581274686, 0.0004721058581274686],
+			["=_xlfn.F.TEST((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 0.04324962655753184, 0.04324962655753184],
+			["=_xlfn.T.TEST((Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1),2,2)", 0.2707116375129223, 0.2707116375129223],
+			["=_xlfn.Z.TEST((Data!$A$1:$A$5*1),4)", "#DIV/0!", "#VALUE!"],
+			["=_xlfn.MODE.SNGL((Data!$A$1:$A$5*1))", "#N/A", "#N/A"],
+			["=_xlfn.MODE.MULT((Data!$A$1:$A$5*1))", "#N/A", "#N/A"],
+			["=_xlfn.FORECAST.LINEAR(6,(Data!$A$1:$A$5*1),(Data!$B$1:$B$5*1))", 3.746067415730337, 3.746067415730337],
+			["=_xlfn.STDEV.P((Data!$A$1:$A$5*1))", 0, "#VALUE!"],
+			["=_xlfn.VAR.S((Data!$A$1:$A$5*1))", "#DIV/0!", "#VALUE!"],
+			["=_xlfn.SKEW.P((Data!$A$1:$A$5*1))", "#DIV/0!", "#VALUE!"],
+			["=MULTINOMIAL((Data!$A$1:$A$5*1))", 1, "#VALUE!"],
+			["=GCD((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=LCM((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=IMSUM((Data!$A$1:$A$5*1))", "3", "#VALUE!"],
+			["=IMPRODUCT((Data!$A$1:$A$5*1))", "3", "#VALUE!"],
+			["=TRANSPOSE((Data!$A$1:$A$5*1))", 3, "#VALUE!"],
+			["=SUMPRODUCT(TRANSPOSE((Data!$A$1:$A$5*1)))", 3, "#VALUE!"],
+			["=SUM(MMULT((Data!$D$1:$E$2*1),(Data!$D$1:$E$2*1)))", 54, 54],
+			["=SUM(FREQUENCY((Data!$A$1:$A$5*1),(Data!$A$1:$A$5*1)))", 5, 5],
+			["=SUM(TRANSPOSE((Data!$A$1:$A$5*1)))", 3, "#VALUE!"],
+			["=ISERROR((Data!$A$1:$A$5*1))", "FALSE", "TRUE"],
+			["=ISNUMBER((Data!$A$1:$A$5*1))", "TRUE", "FALSE"],
+			["=LEN((Data!$A$1:$A$5*1))", 1, "#VALUE!"],
+			["=LEN(Data!$A$1:$A$5&Data!$B$1:$B$5)", 2, "#VALUE!"],
+			["=MATCH(\"59\",Data!$A$1:$A$5&Data!$B$1:$B$5,0)", "#N/A", "#VALUE!"],
+			["=SUM(Data!$A$1:$A$5%)", 0.03, "#VALUE!"],
+			["=SUMPRODUCT(Data!$A$1:$A$5%)", 0.28, 0.28],
+			["=SUM(--(Data!$A$1:$A$5>2))", 1, "#VALUE!"],
+			["=SUM((Data!$A$1:$A$5>2)*(Data!$B$1:$B$5>2))", 1, "#VALUE!"],
+			["=COUNT(1/(Data!$A$1:$A$5>2))", 1, 0],
+			["=SUM(Data!$A$1:$A$5/Data!$B$1:$B$5)", 0.75, "#VALUE!"],
+			["=SUM(Data!$A$1:$A$5-Data!$B$1:$B$5)", -1, "#VALUE!"],
+			["=SUM(Data!$A$1:$A$5=Data!$B$1:$B$5)", 0, "#VALUE!"],
+			["=SUMPRODUCT(Data!$A$1:$A$5^2)", 208, 208],
+			["=SUM(Data!$A$1:$A$5^2)", 9, "#VALUE!"],
+			["=SUM(2^Data!$A$1:$A$5)", 8, "#VALUE!"],
+			["=SQRT(SUM(Data!$A$1:$A$5^2))", 3, "#VALUE!"],
+			["=SUM(SQRT(Data!$A$1:$A$5))", 1.7320508075688772, "#VALUE!"],
+			["=SUM(POWER(Data!$A$1:$A$5,2))", 9, "#VALUE!"],
+			["=SUMPRODUCT(POWER(Data!$A$1:$A$5,2))", 208, 208],
+			["=MAX(Data!$A$1:$A$5^2)", 9, "#VALUE!"],
+			["=SUM({1,2}*Data!$A$1:$A$5)", 9, "#VALUE!"],
+			["=SUM({1;2}^2)", 5, 5],
+			["=SUM(Data!$A$1:$A$5^{1,2})", 12, "#VALUE!"],
+			["=SUMPRODUCT(Data!$A$1:$A$5^{1,2})", 236, 236],
+			["=SUMPRODUCT(CHOOSE(1,(Data!$A$1:$A$5^1)))", 3, "#VALUE!"],
+			["=SUMPRODUCT(INDEX((Data!$A$1:$A$5^1),0))", 28, 28],
+			["=SUMPRODUCT(IFERROR((Data!$A$1:$A$5^1),0))", 3, 0],
+			["=SUMPRODUCT(SUM(IF((Data!$A$1:$A$5^1)>4,1,0)))", 0, "#VALUE!"],
+			["=SUMPRODUCT(IF((Data!$A$1:$A$5^1)>4,(Data!$A$1:$A$5^1),0)*(Data!$A$1:$A$5^1))", 0, "#VALUE!"],
+			["=SUMPRODUCT(IF(TRUE,ABS((Data!$A$1:$A$5^1))))", 3, "#VALUE!"],
+			["=SUMPRODUCT(N((Data!$A$1:$A$5^1)))", 28, 28],
+			["=SUMPRODUCT(MATCH((Data!$A$1:$A$5^1),Data!$A$1:$A$5,0))", 15, 15],
+			["=SUMPRODUCT(MATCH(5,(Data!$A$1:$A$5^1),0))", 3, 3],
+			["=SUMPRODUCT(VLOOKUP((Data!$A$1:$A$5^1),Data!$A$1:$B$5,2,FALSE))", 4, "#VALUE!"],
+			["=SUMPRODUCT(LARGE((Data!$A$1:$A$5^1),1))", 11, 11],
+			["=SUMPRODUCT(AND((Data!$A$1:$A$5^1))*1)", 1, 1],
+			["=SUMPRODUCT(LEN((Data!$A$1:$A$5^1)))", 6, 6],
+			["=SUMPRODUCT(MOD((Data!$A$1:$A$5^1),2))", 4, 4],
+			["=SUMPRODUCT(--ISNUMBER((Data!$A$1:$A$5^1)))", 5, 5],
+			["=SUMPRODUCT(LOOKUP((Data!$A$1:$A$5^1),Data!$A$1:$A$5,Data!$B$1:$B$5))", 60, 60],
+			["=SUMPRODUCT(COUNTIF(Data!$A$1:$A$5,(Data!$A$1:$A$5^1)))", 5, 5],
+			["=SUMPRODUCT(ROW(Data!$A$1:$A$5)*(Data!$A$1:$A$5^1))", 106, 106],
+			["=SUMPRODUCT(MAX((Data!$A$1:$A$5^1))*(Data!$A$1:$A$5^1))", 308, 308],
+			["=SUMPRODUCT(((Data!$A$1:$A$5^1)>2)*IF(TRUE,(Data!$A$1:$A$5^1)))", 12, "#VALUE!"],
+			["=LINEST(Data!$B$1:$B$5,IF(TRUE,(Data!$A$1:$A$5^1)))", "#REF!", "#VALUE!"],
+			["=CORREL(ABS((Data!$A$1:$A$5^1)),(Data!$B$1:$B$5^1))", 0.9978800386966428, 0.9978800386966428],
+			["=INDEX(ABS((Data!$A$1:$A$5^1)),3)", 5, 5],
+			["=ROWS(ABS((Data!$A$1:$A$5^1)))", 5, 5],
+			["=SUM(INDEX(ABS((Data!$A$1:$A$5^1)),0))", 28, 28],
+			["=INDEX(Data!$B$1:$B$5,MATCH(5,(Data!$A$1:$A$5^1),0))", "#N/A", "#VALUE!"],
+			["=INDEX(Data!$A$1:$A$5,(Data!$A$1:$A$5^1)-1)", 3, "#VALUE!"],
+			["=INDEX((Data!$D$1:$E$2^1),(Data!$A$1:$A$5^1)-1,1)", 3, "#VALUE!"],
+			["=FORECAST((Data!$A$1:$A$5^1),Data!$A$1:$A$5,Data!$B$1:$B$5)", 2.8191011235955052, "#VALUE!"],
+			["=LOOKUP((Data!$A$1:$A$5^1),Data!$A$1:$A$5)", 3, "#VALUE!"],
+			["=LOOKUP((Data!$A$1:$A$5^1),Data!$A$1:$A$5,Data!$B$1:$B$5)", 4, "#VALUE!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5^1)-1,2)", 0.2707116375129223, "#VALUE!"],
+			["=TREND(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5^1))", 2.5101123595505626, 2.5101123595505626],
+			["=TREND(Data!$A$1:$A$5,Data!$B$1:$B$5,6,(Data!$A$1:$A$5^1))", 3.7460674157303373, "#VALUE!"],
+			["=GROWTH(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5^1))", 2.6986382485793308, 2.6986382485793308],
+			["=LINEST(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5^1))", 0.30898876404494374, "#VALUE!"],
+			["=LOGEST(Data!$A$1:$A$5,Data!$B$1:$B$5,(Data!$A$1:$A$5^1))", 1.0572015043775753, "#VALUE!"],
+			["=FREQUENCY(Data!$A$1:$A$5,(Data!$A$1:$A$5^1))", 1, 1],
+			["=MIRR(Data!$A$1:$A$5-6,(Data!$A$1:$A$5^1)/100,0.1)", -0.06126522086546071, "#VALUE!"],
+			["=IRR(Data!$A$1:$A$5-6,(Data!$A$1:$A$5^1)/100)", -0.08617500202346251, "#VALUE!"],
+			["=MATCH((Data!$A$1:$A$5^1),Data!$A$1:$A$5,0)", 2, "#VALUE!"],
+			["=VLOOKUP((Data!$A$1:$A$5^1),Data!$A$1:$B$5,2,FALSE)", 4, "#VALUE!"],
+			["=_xlfn.AGGREGATE(14,(Data!$A$1:$A$5^1)+3,Data!$A$1:$A$5,1)", 11, "#VALUE!"],
+			["=_xlfn.AGGREGATE(14,6,Data!$A$1:$A$5,(Data!$A$1:$A$5^1)-2)", 11, "#VALUE!"],
+			["=SUMPRODUCT(Data!$A$1:$A$5,(Data!$A$1:$A$5^1))", 208, 208],
+			["=LARGE(Data!$A$1:$A$5,(Data!$A$1:$A$5^1)-2)", 11, "#VALUE!"],
+			["=COUNTIF(Data!$A$1:$A$5,(Data!$A$1:$A$5^1))", 1, 0],
+			["=SUM(COUNTIF(Data!$A$1:$A$5,(Data!$A$1:$A$5^1)))", 1, 0],
+			["=_xlfn.COVARIANCE.P((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 33, 33],
+			["=_xlfn.COVARIANCE.S((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 41.25, 41.25],
+			["=_xlfn.CHISQ.TEST((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.0004721058581274686, 0.0004721058581274686],
+			["=_xlfn.F.TEST((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 0.04324962655753184, 0.04324962655753184],
+			["=_xlfn.T.TEST((Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1),2,2)", 0.2707116375129223, 0.2707116375129223],
+			["=_xlfn.Z.TEST((Data!$A$1:$A$5^1),4)", "#DIV/0!", "#VALUE!"],
+			["=_xlfn.MODE.SNGL((Data!$A$1:$A$5^1))", "#N/A", "#N/A"],
+			["=_xlfn.MODE.MULT((Data!$A$1:$A$5^1))", "#N/A", "#N/A"],
+			["=_xlfn.FORECAST.LINEAR(6,(Data!$A$1:$A$5^1),(Data!$B$1:$B$5^1))", 3.746067415730337, 3.746067415730337],
+			["=_xlfn.STDEV.P((Data!$A$1:$A$5^1))", 0, "#VALUE!"],
+			["=_xlfn.VAR.S((Data!$A$1:$A$5^1))", "#DIV/0!", "#VALUE!"],
+			["=_xlfn.SKEW.P((Data!$A$1:$A$5^1))", "#DIV/0!", "#VALUE!"],
+			["=MULTINOMIAL((Data!$A$1:$A$5^1))", 1, "#VALUE!"],
+			["=GCD((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=LCM((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=IMSUM((Data!$A$1:$A$5^1))", "3", "#VALUE!"],
+			["=IMPRODUCT((Data!$A$1:$A$5^1))", "3", "#VALUE!"],
+			["=TRANSPOSE((Data!$A$1:$A$5^1))", 3, "#VALUE!"],
+			["=SUMPRODUCT(TRANSPOSE((Data!$A$1:$A$5^1)))", 3, "#VALUE!"],
+			["=SUM(MMULT((Data!$D$1:$E$2^1),(Data!$D$1:$E$2^1)))", 54, 54],
+			["=SUM(FREQUENCY((Data!$A$1:$A$5^1),(Data!$A$1:$A$5^1)))", 5, 5],
+			["=SUM(TRANSPOSE((Data!$A$1:$A$5^1)))", 3, "#VALUE!"],
+			["=ISERROR((Data!$A$1:$A$5^1))", "FALSE", "TRUE"],
+			["=ISNUMBER((Data!$A$1:$A$5^1))", "TRUE", "FALSE"],
+			["=LEN((Data!$A$1:$A$5^1))", 1, "#VALUE!"]
+		];
+		const data = [["A", [2, 3, 5, 7, 11]], ["B", [1, 4, 9, 16, 30]], ["D", [1, 3]], ["E", [2, 4]]];
+		data.forEach(function (column) {
+			column[1].forEach(function (value, index) {
+				ws.getRange2(column[0] + (index + 1)).setValue(String(value));
+			});
+		});
+		const calculateLegacy = function (formula, row) {
+			const parent = new AscCommonExcel.CCellWithFormula(ws, row - 1, 10);
+			const parsed = new AscCommonExcel.parserFormula(formula.substring(1), parent, ws);
+			parsed.legacyImplicit = true;
+			if (!parsed.parse()) {
+				return "PARSE ERROR";
+			}
+			let value = parsed.calculate(null, new Asc.Range(10, row - 1, 10, row - 1));
+			if (value.type === AscCommonExcel.cElementType.array) {
+				value = value.getElementRowCol(0, 0);
+			} else if (value.type === AscCommonExcel.cElementType.cellsRange || value.type === AscCommonExcel.cElementType.cellsRange3D) {
+				value = value.getValueByRowCol(0, 0);
+			} else if (value.type === AscCommonExcel.cElementType.cell || value.type === AscCommonExcel.cElementType.cell3D) {
+				value = value.getValue();
+			}
+			return value.type === AscCommonExcel.cElementType.bool ? (value.toBool() ? "TRUE" : "FALSE") : value.getValue();
+		};
+		const isSame = function (actual, expected) {
+			return typeof expected === "number" ?
+				typeof actual === "number" && Math.abs(actual - expected) <= 1e-6 * Math.max(1, Math.abs(expected)) :
+				String(actual) === expected;
+		};
+		rows.forEach(function (row) {
+			["", ws.getName() + "!"].forEach(function (prefix) {
+				const formula = row[0].replace(/Data!/g, prefix);
+				const actual = [calculateLegacy(formula, 2), calculateLegacy(formula, 10)];
+				assert.ok(isSame(actual[0], row[1]) && isSame(actual[1], row[2]),
+					formula + " expected " + row[1] + " / " + row[2] + ", got " + actual[0] + " / " + actual[1]);
+			});
+		});
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	// Values computed by desktop Excel. Data columns: A numbers; B has #DIV/0! in row 3; C has the text "a" in row 3;
+	// D has TRUE in row 3; E is empty; F has the text "3" in row 3; G numbers. Every formula is in row 20.
+	const checkArgumentValues = function (assert, rows) {
+		const columns = {A: [2, 3, 5, 7, 11], B: [2, 3, "=1/0", 7, 11], C: [2, 3, "a", 7, 11], D: [2, 3, "TRUE", 7, 11], F: [2, 3, "'3", 7, 11], G: [1, 4, 9, 16, 30]};
+		Object.keys(columns).forEach(function (column) {
+			columns[column].forEach(function (value, index) {
+				ws.getRange2(column + (index + 1)).setValue(String(value));
+			});
+		});
+		rows.forEach(function (row) {
+			const formula = row[0].replace(/Data!/g, "");
+			const parsed = new AscCommonExcel.parserFormula(formula.substring(1), new AscCommonExcel.CCellWithFormula(ws, 19, 10), ws);
+			parsed.legacyImplicit = true;
+			let actual = "PARSE ERROR";
+			if (parsed.parse()) {
+				let value = parsed.calculate(null, new Asc.Range(10, 19, 10, 19));
+				if (value.type === AscCommonExcel.cElementType.array) {
+					value = value.getElementRowCol(0, 0);
+				} else if (value.type === AscCommonExcel.cElementType.cellsRange) {
+					value = value.getValueByRowCol(0, 0);
+				} else if (value.type === AscCommonExcel.cElementType.cell) {
+					value = value.getValue();
+				}
+				actual = value.type === AscCommonExcel.cElementType.bool ? (value.toBool() ? "TRUE" : "FALSE") : value.getValue();
+			}
+			const same = typeof row[1] === "number" ?
+				typeof actual === "number" && Math.abs(actual - row[1]) <= 1e-6 * Math.max(1, Math.abs(row[1])) : String(actual) === String(row[1]);
+			assert.ok(same, formula + " expected " + row[1] + ", got " + actual);
+		});
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	};
+
+	QUnit.test("Test: \"Argument values like Excel: descriptive\"", function (assert) {
+		checkArgumentValues(assert, [
+			["=SUM(3)", 3],
+			["=SUM(1/0)", "#DIV/0!"],
+			["=SUM(1,1/0)", "#DIV/0!"],
+			["=SUM(\"a\")", "#VALUE!"],
+			["=SUM(TRUE)", 1],
+			["=SUM(\"3\")", 3],
+			["=SUM(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SUM(Data!$C$1:$C$5)", 23],
+			["=SUM(Data!$D$1:$D$5)", 23],
+			["=SUM(Data!$E$1:$E$5)", 0],
+			["=SUM(Data!$E$1)", 0],
+			["=SUM(Data!$F$1:$F$5)", 23],
+			["=SUM(2,,5)", 7],
+			["=SUM({2,3,\"a\",TRUE})", 5],
+			["=AVERAGE(3)", 3],
+			["=AVERAGE(1/0)", "#DIV/0!"],
+			["=AVERAGE(1,1/0)", "#DIV/0!"],
+			["=AVERAGE(\"a\")", "#VALUE!"],
+			["=AVERAGE(TRUE)", 1],
+			["=AVERAGE(\"3\")", 3],
+			["=AVERAGE(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=AVERAGE(Data!$C$1:$C$5)", 5.75],
+			["=AVERAGE(Data!$D$1:$D$5)", 5.75],
+			["=AVERAGE(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=AVERAGE(Data!$E$1)", "#DIV/0!"],
+			["=AVERAGE(Data!$F$1:$F$5)", 5.75],
+			["=AVERAGE(2,,5)", 2.3333333333333335],
+			["=AVERAGE({2,3,\"a\",TRUE})", 2.5],
+			["=AVERAGEA(3)", 3],
+			["=AVERAGEA(1/0)", "#DIV/0!"],
+			["=AVERAGEA(1,1/0)", "#DIV/0!"],
+			["=AVERAGEA(\"a\")", "#VALUE!"],
+			["=AVERAGEA(TRUE)", 1],
+			["=AVERAGEA(\"3\")", 3],
+			["=AVERAGEA(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=AVERAGEA(Data!$C$1:$C$5)", 4.6],
+			["=AVERAGEA(Data!$D$1:$D$5)", 4.8],
+			["=AVERAGEA(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=AVERAGEA(Data!$E$1)", "#DIV/0!"],
+			["=AVERAGEA(Data!$F$1:$F$5)", 4.6],
+			["=AVERAGEA(2,,5)", 2.3333333333333335],
+			["=AVERAGEA({2,3,\"a\",TRUE})", 1.6666666666666667],
+			["=MAX(3)", 3],
+			["=MAX(1/0)", "#DIV/0!"],
+			["=MAX(1,1/0)", "#DIV/0!"],
+			["=MAX(\"a\")", "#VALUE!"],
+			["=MAX(TRUE)", 1],
+			["=MAX(\"3\")", 3],
+			["=MAX(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MAX(Data!$C$1:$C$5)", 11],
+			["=MAX(Data!$D$1:$D$5)", 11],
+			["=MAX(Data!$E$1:$E$5)", 0],
+			["=MAX(Data!$E$1)", 0],
+			["=MAX(Data!$F$1:$F$5)", 11],
+			["=MAX(2,,5)", 5],
+			["=MAX({2,3,\"a\",TRUE})", 3],
+			["=MAXA(3)", 3],
+			["=MAXA(1/0)", "#DIV/0!"],
+			["=MAXA(1,1/0)", "#DIV/0!"],
+			["=MAXA(\"a\")", "#VALUE!"],
+			["=MAXA(TRUE)", 1],
+			["=MAXA(\"3\")", 3],
+			["=MAXA(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MAXA(Data!$C$1:$C$5)", 11],
+			["=MAXA(Data!$D$1:$D$5)", 11],
+			["=MAXA(Data!$E$1:$E$5)", 0],
+			["=MAXA(Data!$E$1)", 0],
+			["=MAXA(Data!$F$1:$F$5)", 11],
+			["=MAXA(2,,5)", 5],
+			["=MAXA({2,3,\"a\",TRUE})", 3],
+			["=MIN(3)", 3],
+			["=MIN(1/0)", "#DIV/0!"],
+			["=MIN(1,1/0)", "#DIV/0!"],
+			["=MIN(\"a\")", "#VALUE!"],
+			["=MIN(TRUE)", 1],
+			["=MIN(\"3\")", 3],
+			["=MIN(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MIN(Data!$C$1:$C$5)", 2],
+			["=MIN(Data!$D$1:$D$5)", 2],
+			["=MIN(Data!$E$1:$E$5)", 0],
+			["=MIN(Data!$E$1)", 0],
+			["=MIN(Data!$F$1:$F$5)", 2],
+			["=MIN(2,,5)", 0],
+			["=MIN({2,3,\"a\",TRUE})", 2],
+			["=MINA(3)", 3],
+			["=MINA(1/0)", "#DIV/0!"],
+			["=MINA(1,1/0)", "#DIV/0!"],
+			["=MINA(\"a\")", "#VALUE!"],
+			["=MINA(TRUE)", 1],
+			["=MINA(\"3\")", 3],
+			["=MINA(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MINA(Data!$C$1:$C$5)", 0],
+			["=MINA(Data!$D$1:$D$5)", 1],
+			["=MINA(Data!$E$1:$E$5)", 0],
+			["=MINA(Data!$E$1)", 0],
+			["=MINA(Data!$F$1:$F$5)", 0],
+			["=MINA(2,,5)", 0],
+			["=MINA({2,3,\"a\",TRUE})", 2],
+			["=COUNT(3)", 1],
+			["=COUNT(1/0)", 0],
+			["=COUNT(1,1/0)", 1],
+			["=COUNT(\"a\")", 0],
+			["=COUNT(TRUE)", 1],
+			["=COUNT(\"3\")", 1],
+			["=COUNT(Data!$B$1:$B$5)", 4],
+			["=COUNT(Data!$C$1:$C$5)", 4],
+			["=COUNT(Data!$D$1:$D$5)", 4],
+			["=COUNT(Data!$E$1:$E$5)", 0],
+			["=COUNT(Data!$E$1)", 0],
+			["=COUNT(Data!$F$1:$F$5)", 4],
+			["=COUNT(2,,5)", 3],
+			["=COUNT({2,3,\"a\",TRUE})", 2],
+			["=COUNTA(3)", 1],
+			["=COUNTA(1/0)", 1],
+			["=COUNTA(1,1/0)", 2],
+			["=COUNTA(\"a\")", 1],
+			["=COUNTA(TRUE)", 1],
+			["=COUNTA(\"3\")", 1],
+			["=COUNTA(Data!$B$1:$B$5)", 5],
+			["=COUNTA(Data!$C$1:$C$5)", 5],
+			["=COUNTA(Data!$D$1:$D$5)", 5],
+			["=COUNTA(Data!$E$1:$E$5)", 0],
+			["=COUNTA(Data!$E$1)", 0],
+			["=COUNTA(Data!$F$1:$F$5)", 5],
+			["=COUNTA(2,,5)", 3],
+			["=COUNTA({2,3,\"a\",TRUE})", 4],
+			["=STDEV(3)", "#DIV/0!"],
+			["=STDEV(1/0)", "#DIV/0!"],
+			["=STDEV(1,1/0)", "#DIV/0!"],
+			["=STDEV(\"a\")", "#VALUE!"],
+			["=STDEV(TRUE)", "#DIV/0!"],
+			["=STDEV(\"3\")", "#DIV/0!"],
+			["=STDEV(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=STDEV(Data!$C$1:$C$5)", 4.112987559751022],
+			["=STDEV(Data!$D$1:$D$5)", 4.112987559751022],
+			["=STDEV(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=STDEV(Data!$E$1)", "#DIV/0!"],
+			["=STDEV(Data!$F$1:$F$5)", 4.112987559751022],
+			["=STDEV(2,,5)", 2.5166114784235836],
+			["=STDEV({2,3,\"a\",TRUE})", 0.7071067811865476],
+			["=STDEVA(3)", "#DIV/0!"],
+			["=STDEVA(1/0)", "#DIV/0!"],
+			["=STDEVA(1,1/0)", "#DIV/0!"],
+			["=STDEVA(\"a\")", "#VALUE!"],
+			["=STDEVA(TRUE)", "#DIV/0!"],
+			["=STDEVA(\"3\")", "#DIV/0!"],
+			["=STDEVA(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=STDEVA(Data!$C$1:$C$5)", 4.39317652729776],
+			["=STDEVA(Data!$D$1:$D$5)", 4.147288270665544],
+			["=STDEVA(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=STDEVA(Data!$E$1)", "#DIV/0!"],
+			["=STDEVA(Data!$F$1:$F$5)", 4.39317652729776],
+			["=STDEVA(2,,5)", 2.5166114784235836],
+			["=STDEVA({2,3,\"a\",TRUE})", 0.7071067811865476],
+			["=STDEVP(3)", 0],
+			["=STDEVP(1/0)", "#DIV/0!"],
+			["=STDEVP(1,1/0)", "#DIV/0!"],
+			["=STDEVP(\"a\")", "#VALUE!"],
+			["=STDEVP(TRUE)", 0],
+			["=STDEVP(\"3\")", 0],
+			["=STDEVP(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=STDEVP(Data!$C$1:$C$5)", 3.5619517121937516],
+			["=STDEVP(Data!$D$1:$D$5)", 3.5619517121937516],
+			["=STDEVP(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=STDEVP(Data!$E$1)", "#DIV/0!"],
+			["=STDEVP(Data!$F$1:$F$5)", 3.5619517121937516],
+			["=STDEVP(2,,5)", 2.0548046676563256],
+			["=STDEVP({2,3,\"a\",TRUE})", 0.5],
+			["=STDEVPA(3)", 0],
+			["=STDEVPA(1/0)", "#DIV/0!"],
+			["=STDEVPA(1,1/0)", "#DIV/0!"],
+			["=STDEVPA(\"a\")", "#VALUE!"],
+			["=STDEVPA(TRUE)", 0],
+			["=STDEVPA(\"3\")", 0],
+			["=STDEVPA(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=STDEVPA(Data!$C$1:$C$5)", 3.9293765408777],
+			["=STDEVPA(Data!$D$1:$D$5)", 3.7094473981982814],
+			["=STDEVPA(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=STDEVPA(Data!$E$1)", "#DIV/0!"],
+			["=STDEVPA(Data!$F$1:$F$5)", 3.9293765408777],
+			["=STDEVPA(2,,5)", 2.0548046676563256],
+			["=STDEVPA({2,3,\"a\",TRUE})", 0.5],
+			["=VAR(3)", "#DIV/0!"],
+			["=VAR(1/0)", "#DIV/0!"],
+			["=VAR(1,1/0)", "#DIV/0!"],
+			["=VAR(\"a\")", "#VALUE!"],
+			["=VAR(TRUE)", "#DIV/0!"],
+			["=VAR(\"3\")", "#DIV/0!"],
+			["=VAR(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=VAR(Data!$C$1:$C$5)", 16.916666666666668],
+			["=VAR(Data!$D$1:$D$5)", 16.916666666666668],
+			["=VAR(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=VAR(Data!$E$1)", "#DIV/0!"],
+			["=VAR(Data!$F$1:$F$5)", 16.916666666666668],
+			["=VAR(2,,5)", 6.333333333333334],
+			["=VAR({2,3,\"a\",TRUE})", 0.5],
+			["=VARA(3)", "#DIV/0!"],
+			["=VARA(1/0)", "#DIV/0!"],
+			["=VARA(1,1/0)", "#DIV/0!"],
+			["=VARA(\"a\")", "#VALUE!"],
+			["=VARA(TRUE)", "#DIV/0!"],
+			["=VARA(\"3\")", "#DIV/0!"],
+			["=VARA(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=VARA(Data!$C$1:$C$5)", 19.3],
+			["=VARA(Data!$D$1:$D$5)", 17.2],
+			["=VARA(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=VARA(Data!$E$1)", "#DIV/0!"],
+			["=VARA(Data!$F$1:$F$5)", 19.3],
+			["=VARA(2,,5)", 6.333333333333334],
+			["=VARA({2,3,\"a\",TRUE})", 0.5],
+			["=VARP(3)", 0],
+			["=VARP(1/0)", "#DIV/0!"],
+			["=VARP(1,1/0)", "#DIV/0!"],
+			["=VARP(\"a\")", "#VALUE!"],
+			["=VARP(TRUE)", 0],
+			["=VARP(\"3\")", 0],
+			["=VARP(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=VARP(Data!$C$1:$C$5)", 12.6875],
+			["=VARP(Data!$D$1:$D$5)", 12.6875],
+			["=VARP(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=VARP(Data!$E$1)", "#DIV/0!"],
+			["=VARP(Data!$F$1:$F$5)", 12.6875],
+			["=VARP(2,,5)", 4.222222222222222],
+			["=VARP({2,3,\"a\",TRUE})", 0.25],
+			["=VARPA(3)", 0],
+			["=VARPA(1/0)", "#DIV/0!"],
+			["=VARPA(1,1/0)", "#DIV/0!"],
+			["=VARPA(\"a\")", "#VALUE!"],
+			["=VARPA(TRUE)", 0],
+			["=VARPA(\"3\")", 0],
+			["=VARPA(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=VARPA(Data!$C$1:$C$5)", 15.44],
+			["=VARPA(Data!$D$1:$D$5)", 13.76],
+			["=VARPA(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=VARPA(Data!$E$1)", "#DIV/0!"],
+			["=VARPA(Data!$F$1:$F$5)", 15.44],
+			["=VARPA(2,,5)", 4.222222222222222],
+			["=VARPA({2,3,\"a\",TRUE})", 0.25],
+			["=SUMSQ(3)", 9],
+			["=SUMSQ(1/0)", "#DIV/0!"],
+			["=SUMSQ(1,1/0)", "#DIV/0!"],
+			["=SUMSQ(\"a\")", "#VALUE!"],
+			["=SUMSQ(TRUE)", 1],
+			["=SUMSQ(\"3\")", 9],
+			["=SUMSQ(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SUMSQ(Data!$C$1:$C$5)", 183],
+			["=SUMSQ(Data!$D$1:$D$5)", 183],
+			["=SUMSQ(Data!$E$1:$E$5)", 0],
+			["=SUMSQ(Data!$E$1)", 0],
+			["=SUMSQ(Data!$F$1:$F$5)", 183],
+			["=SUMSQ(2,,5)", 29],
+			["=SUMSQ({2,3,\"a\",TRUE})", 13],
+			["=MEDIAN(3)", 3],
+			["=MEDIAN(1/0)", "#DIV/0!"],
+			["=MEDIAN(1,1/0)", "#DIV/0!"],
+			["=MEDIAN(\"a\")", "#VALUE!"],
+			["=MEDIAN(TRUE)", 1],
+			["=MEDIAN(\"3\")", 3],
+			["=MEDIAN(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MEDIAN(Data!$C$1:$C$5)", 5],
+			["=MEDIAN(Data!$D$1:$D$5)", 5],
+			["=MEDIAN(Data!$E$1:$E$5)", "#NUM!"],
+			["=MEDIAN(Data!$E$1)", "#NUM!"],
+			["=MEDIAN(Data!$F$1:$F$5)", 5],
+			["=MEDIAN(2,,5)", 2],
+			["=MEDIAN({2,3,\"a\",TRUE})", 2.5],
+			["=DEVSQ(3)", 0],
+			["=DEVSQ(1/0)", "#DIV/0!"],
+			["=DEVSQ(1,1/0)", "#DIV/0!"],
+			["=DEVSQ(\"a\")", "#VALUE!"],
+			["=DEVSQ(TRUE)", 0],
+			["=DEVSQ(\"3\")", 0],
+			["=DEVSQ(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=DEVSQ(Data!$C$1:$C$5)", 50.75],
+			["=DEVSQ(Data!$D$1:$D$5)", 50.75],
+			["=DEVSQ(Data!$E$1:$E$5)", "#NUM!"],
+			["=DEVSQ(Data!$E$1)", "#NUM!"],
+			["=DEVSQ(Data!$F$1:$F$5)", 50.75],
+			["=DEVSQ(2,,5)", 12.666666666666668],
+			["=DEVSQ({2,3,\"a\",TRUE})", 0.5],
+			["=AVEDEV(3)", 0],
+			["=AVEDEV(1/0)", "#DIV/0!"],
+			["=AVEDEV(1,1/0)", "#DIV/0!"],
+			["=AVEDEV(\"a\")", "#VALUE!"],
+			["=AVEDEV(TRUE)", 0],
+			["=AVEDEV(\"3\")", 0],
+			["=AVEDEV(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=AVEDEV(Data!$C$1:$C$5)", 3.25],
+			["=AVEDEV(Data!$D$1:$D$5)", 3.25],
+			["=AVEDEV(Data!$E$1:$E$5)", "#NUM!"],
+			["=AVEDEV(Data!$E$1)", "#NUM!"],
+			["=AVEDEV(Data!$F$1:$F$5)", 3.25],
+			["=AVEDEV(2,,5)", 1.777777777777778],
+			["=AVEDEV({2,3,\"a\",TRUE})", 0.5],
+			["=GEOMEAN(3)", 3],
+			["=GEOMEAN(1/0)", "#DIV/0!"],
+			["=GEOMEAN(1,1/0)", "#DIV/0!"],
+			["=GEOMEAN(\"a\")", "#VALUE!"],
+			["=GEOMEAN(TRUE)", 1],
+			["=GEOMEAN(\"3\")", 3],
+			["=GEOMEAN(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=GEOMEAN(Data!$C$1:$C$5)", 4.6361821858297025],
+			["=GEOMEAN(Data!$D$1:$D$5)", 4.6361821858297025],
+			["=GEOMEAN(Data!$E$1:$E$5)", "#NUM!"],
+			["=GEOMEAN(Data!$E$1)", "#NUM!"],
+			["=GEOMEAN(Data!$F$1:$F$5)", 4.6361821858297025],
+			["=GEOMEAN(2,,5)", "#NUM!"],
+			["=GEOMEAN({2,3,\"a\",TRUE})", 2.449489742783178],
+			["=HARMEAN(3)", 3],
+			["=HARMEAN(1/0)", "#DIV/0!"],
+			["=HARMEAN(1,1/0)", "#DIV/0!"],
+			["=HARMEAN(\"a\")", "#VALUE!"],
+			["=HARMEAN(TRUE)", 1],
+			["=HARMEAN(\"3\")", 3],
+			["=HARMEAN(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=HARMEAN(Data!$C$1:$C$5)", 3.7484787018255585],
+			["=HARMEAN(Data!$D$1:$D$5)", 3.7484787018255585],
+			["=HARMEAN(Data!$E$1:$E$5)", "#N/A"],
+			["=HARMEAN(Data!$E$1)", "#N/A"],
+			["=HARMEAN(Data!$F$1:$F$5)", 3.7484787018255585],
+			["=HARMEAN(2,,5)", "#NUM!"],
+			["=HARMEAN({2,3,\"a\",TRUE})", 2.4000000000000004],
+			["=KURT(3)", "#DIV/0!"],
+			["=KURT(1/0)", "#DIV/0!"],
+			["=KURT(1,1/0)", "#DIV/0!"],
+			["=KURT(\"a\")", "#VALUE!"],
+			["=KURT(TRUE)", "#DIV/0!"],
+			["=KURT(\"3\")", "#DIV/0!"],
+			["=KURT(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=KURT(Data!$C$1:$C$5)", -1.6531340241209396],
+			["=KURT(Data!$D$1:$D$5)", -1.6531340241209396],
+			["=KURT(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=KURT(Data!$E$1)", "#DIV/0!"],
+			["=KURT(Data!$F$1:$F$5)", -1.6531340241209396],
+			["=KURT(2,,5)", "#DIV/0!"],
+			["=KURT({2,3,\"a\",TRUE})", "#DIV/0!"],
+			["=SKEW(3)", "#DIV/0!"],
+			["=SKEW(1/0)", "#DIV/0!"],
+			["=SKEW(1,1/0)", "#DIV/0!"],
+			["=SKEW(\"a\")", "#VALUE!"],
+			["=SKEW(TRUE)", "#DIV/0!"],
+			["=SKEW(\"3\")", "#DIV/0!"],
+			["=SKEW(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SKEW(Data!$C$1:$C$5)", 0.7006521068080321],
+			["=SKEW(Data!$D$1:$D$5)", 0.7006521068080321],
+			["=SKEW(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=SKEW(Data!$E$1)", "#DIV/0!"],
+			["=SKEW(Data!$F$1:$F$5)", 0.7006521068080321],
+			["=SKEW(2,,5)", 0.585582726281387],
+			["=SKEW({2,3,\"a\",TRUE})", "#DIV/0!"],
+			["=MODE(3)", "#N/A"],
+			["=MODE(1/0)", "#DIV/0!"],
+			["=MODE(1,1/0)", "#DIV/0!"],
+			["=MODE(\"a\")", "#N/A"],
+			["=MODE(TRUE)", "#N/A"],
+			["=MODE(\"3\")", "#N/A"],
+			["=MODE(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MODE(Data!$C$1:$C$5)", "#N/A"],
+			["=MODE(Data!$D$1:$D$5)", "#N/A"],
+			["=MODE(Data!$E$1:$E$5)", "#N/A"],
+			["=MODE(Data!$E$1)", "#VALUE!"],
+			["=MODE(Data!$F$1:$F$5)", "#N/A"],
+			["=MODE(2,,5)", "#VALUE!"],
+			["=MODE({2,3,\"a\",TRUE})", "#N/A"],
+			["=_xlfn.STDEV.S(3)", "#DIV/0!"],
+			["=_xlfn.STDEV.S(1/0)", "#DIV/0!"],
+			["=_xlfn.STDEV.S(1,1/0)", "#DIV/0!"],
+			["=_xlfn.STDEV.S(\"a\")", "#VALUE!"],
+			["=_xlfn.STDEV.S(TRUE)", "#DIV/0!"],
+			["=_xlfn.STDEV.S(\"3\")", "#DIV/0!"],
+			["=_xlfn.STDEV.S(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.STDEV.S(Data!$C$1:$C$5)", 4.112987559751022],
+			["=_xlfn.STDEV.S(Data!$D$1:$D$5)", 4.112987559751022],
+			["=_xlfn.STDEV.S(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.STDEV.S(Data!$E$1)", "#DIV/0!"],
+			["=_xlfn.STDEV.S(Data!$F$1:$F$5)", 4.112987559751022],
+			["=_xlfn.STDEV.S(2,,5)", 2.5166114784235836],
+			["=_xlfn.STDEV.S({2,3,\"a\",TRUE})", 0.7071067811865476],
+			["=_xlfn.STDEV.P(3)", 0],
+			["=_xlfn.STDEV.P(1/0)", "#DIV/0!"],
+			["=_xlfn.STDEV.P(1,1/0)", "#DIV/0!"],
+			["=_xlfn.STDEV.P(\"a\")", "#VALUE!"],
+			["=_xlfn.STDEV.P(TRUE)", 0],
+			["=_xlfn.STDEV.P(\"3\")", 0],
+			["=_xlfn.STDEV.P(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.STDEV.P(Data!$C$1:$C$5)", 3.5619517121937516],
+			["=_xlfn.STDEV.P(Data!$D$1:$D$5)", 3.5619517121937516],
+			["=_xlfn.STDEV.P(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.STDEV.P(Data!$E$1)", "#DIV/0!"],
+			["=_xlfn.STDEV.P(Data!$F$1:$F$5)", 3.5619517121937516],
+			["=_xlfn.STDEV.P(2,,5)", 2.0548046676563256],
+			["=_xlfn.STDEV.P({2,3,\"a\",TRUE})", 0.5],
+			["=_xlfn.VAR.S(3)", "#DIV/0!"],
+			["=_xlfn.VAR.S(1/0)", "#DIV/0!"],
+			["=_xlfn.VAR.S(1,1/0)", "#DIV/0!"],
+			["=_xlfn.VAR.S(\"a\")", "#VALUE!"],
+			["=_xlfn.VAR.S(TRUE)", "#DIV/0!"],
+			["=_xlfn.VAR.S(\"3\")", "#DIV/0!"],
+			["=_xlfn.VAR.S(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.VAR.S(Data!$C$1:$C$5)", 16.916666666666668],
+			["=_xlfn.VAR.S(Data!$D$1:$D$5)", 16.916666666666668],
+			["=_xlfn.VAR.S(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.VAR.S(Data!$E$1)", "#DIV/0!"],
+			["=_xlfn.VAR.S(Data!$F$1:$F$5)", 16.916666666666668],
+			["=_xlfn.VAR.S(2,,5)", 6.333333333333334],
+			["=_xlfn.VAR.S({2,3,\"a\",TRUE})", 0.5],
+			["=_xlfn.VAR.P(3)", 0],
+			["=_xlfn.VAR.P(1/0)", "#DIV/0!"],
+			["=_xlfn.VAR.P(1,1/0)", "#DIV/0!"],
+			["=_xlfn.VAR.P(\"a\")", "#VALUE!"],
+			["=_xlfn.VAR.P(TRUE)", 0],
+			["=_xlfn.VAR.P(\"3\")", 0],
+			["=_xlfn.VAR.P(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.VAR.P(Data!$C$1:$C$5)", 12.6875],
+			["=_xlfn.VAR.P(Data!$D$1:$D$5)", 12.6875],
+			["=_xlfn.VAR.P(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.VAR.P(Data!$E$1)", "#DIV/0!"],
+			["=_xlfn.VAR.P(Data!$F$1:$F$5)", 12.6875],
+			["=_xlfn.VAR.P(2,,5)", 4.222222222222222],
+			["=_xlfn.VAR.P({2,3,\"a\",TRUE})", 0.25],
+			["=_xlfn.SKEW.P(3)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(1/0)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(1,1/0)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(\"a\")", "#VALUE!"],
+			["=_xlfn.SKEW.P(TRUE)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(\"3\")", "#DIV/0!"],
+			["=_xlfn.SKEW.P(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(Data!$C$1:$C$5)", 0.40452168247389547],
+			["=_xlfn.SKEW.P(Data!$D$1:$D$5)", 0.40452168247389547],
+			["=_xlfn.SKEW.P(Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(Data!$E$1)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(Data!$F$1:$F$5)", 0.40452168247389547],
+			["=_xlfn.SKEW.P(2,,5)", 0.23906314692954464],
+			["=_xlfn.SKEW.P({2,3,\"a\",TRUE})", "#DIV/0!"],
+			["=_xlfn.MODE.SNGL(3)", "#N/A"],
+			["=_xlfn.MODE.SNGL(1/0)", "#DIV/0!"],
+			["=_xlfn.MODE.SNGL(1,1/0)", "#DIV/0!"],
+			["=_xlfn.MODE.SNGL(\"a\")", "#N/A"],
+			["=_xlfn.MODE.SNGL(TRUE)", "#N/A"],
+			["=_xlfn.MODE.SNGL(\"3\")", "#N/A"],
+			["=_xlfn.MODE.SNGL(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.MODE.SNGL(Data!$C$1:$C$5)", "#N/A"],
+			["=_xlfn.MODE.SNGL(Data!$D$1:$D$5)", "#N/A"],
+			["=_xlfn.MODE.SNGL(Data!$E$1:$E$5)", "#N/A"],
+			["=_xlfn.MODE.SNGL(Data!$E$1)", "#VALUE!"],
+			["=_xlfn.MODE.SNGL(Data!$F$1:$F$5)", "#N/A"],
+			["=_xlfn.MODE.SNGL(2,,5)", "#VALUE!"],
+			["=_xlfn.MODE.SNGL({2,3,\"a\",TRUE})", "#N/A"]
+		]);
+	});
+
+	QUnit.test("Test: \"Argument values like Excel: paired and ranked\"", function (assert) {
+		checkArgumentValues(assert, [
+			["=LARGE(3,1)", 3],
+			["=LARGE(1/0,1)", "#DIV/0!"],
+			["=LARGE(\"a\",1)", "#VALUE!"],
+			["=LARGE(TRUE,1)", 1],
+			["=LARGE(\"3\",1)", 3],
+			["=LARGE(Data!$B$1:$B$5,1)", "#DIV/0!"],
+			["=LARGE(Data!$C$1:$C$5,1)", 11],
+			["=LARGE(Data!$D$1:$D$5,1)", 11],
+			["=LARGE(Data!$E$1:$E$5,1)", "#NUM!"],
+			["=LARGE(Data!$E$1,1)", "#NUM!"],
+			["=LARGE(Data!$F$1:$F$5,1)", 11],
+			["=SMALL(3,1)", 3],
+			["=SMALL(1/0,1)", "#DIV/0!"],
+			["=SMALL(\"a\",1)", "#VALUE!"],
+			["=SMALL(TRUE,1)", 1],
+			["=SMALL(\"3\",1)", 3],
+			["=SMALL(Data!$B$1:$B$5,1)", "#DIV/0!"],
+			["=SMALL(Data!$C$1:$C$5,1)", 2],
+			["=SMALL(Data!$D$1:$D$5,1)", 2],
+			["=SMALL(Data!$E$1:$E$5,1)", "#NUM!"],
+			["=SMALL(Data!$E$1,1)", "#NUM!"],
+			["=SMALL(Data!$F$1:$F$5,1)", 2],
+			["=PERCENTILE(3,0.5)", 3],
+			["=PERCENTILE(1/0,0.5)", "#DIV/0!"],
+			["=PERCENTILE(\"a\",0.5)", "#VALUE!"],
+			["=PERCENTILE(TRUE,0.5)", 1],
+			["=PERCENTILE(\"3\",0.5)", 3],
+			["=PERCENTILE(Data!$B$1:$B$5,0.5)", "#DIV/0!"],
+			["=PERCENTILE(Data!$C$1:$C$5,0.5)", 5],
+			["=PERCENTILE(Data!$D$1:$D$5,0.5)", 5],
+			["=PERCENTILE(Data!$E$1:$E$5,0.5)", "#NUM!"],
+			["=PERCENTILE(Data!$E$1,0.5)", "#NUM!"],
+			["=PERCENTILE(Data!$F$1:$F$5,0.5)", 5],
+			["=_xlfn.PERCENTILE.INC(3,0.5)", 3],
+			["=_xlfn.PERCENTILE.INC(1/0,0.5)", "#DIV/0!"],
+			["=_xlfn.PERCENTILE.INC(\"a\",0.5)", "#VALUE!"],
+			["=_xlfn.PERCENTILE.INC(TRUE,0.5)", 1],
+			["=_xlfn.PERCENTILE.INC(\"3\",0.5)", 3],
+			["=_xlfn.PERCENTILE.INC(Data!$B$1:$B$5,0.5)", "#DIV/0!"],
+			["=_xlfn.PERCENTILE.INC(Data!$C$1:$C$5,0.5)", 5],
+			["=_xlfn.PERCENTILE.INC(Data!$D$1:$D$5,0.5)", 5],
+			["=_xlfn.PERCENTILE.INC(Data!$E$1:$E$5,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.INC(Data!$E$1,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.INC(Data!$F$1:$F$5,0.5)", 5],
+			["=_xlfn.PERCENTILE.EXC(3,0.5)", 3],
+			["=_xlfn.PERCENTILE.EXC(1/0,0.5)", "#DIV/0!"],
+			["=_xlfn.PERCENTILE.EXC(\"a\",0.5)", "#VALUE!"],
+			["=_xlfn.PERCENTILE.EXC(TRUE,0.5)", 1],
+			["=_xlfn.PERCENTILE.EXC(\"3\",0.5)", 3],
+			["=_xlfn.PERCENTILE.EXC(Data!$B$1:$B$5,0.5)", "#DIV/0!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$C$1:$C$5,0.5)", 5],
+			["=_xlfn.PERCENTILE.EXC(Data!$D$1:$D$5,0.5)", 5],
+			["=_xlfn.PERCENTILE.EXC(Data!$E$1:$E$5,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$E$1,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$F$1:$F$5,0.5)", 5],
+			["=QUARTILE(3,1)", 3],
+			["=QUARTILE(1/0,1)", "#DIV/0!"],
+			["=QUARTILE(\"a\",1)", "#VALUE!"],
+			["=QUARTILE(TRUE,1)", 1],
+			["=QUARTILE(\"3\",1)", 3],
+			["=QUARTILE(Data!$B$1:$B$5,1)", "#DIV/0!"],
+			["=QUARTILE(Data!$C$1:$C$5,1)", 2.75],
+			["=QUARTILE(Data!$D$1:$D$5,1)", 2.75],
+			["=QUARTILE(Data!$E$1:$E$5,1)", "#NUM!"],
+			["=QUARTILE(Data!$E$1,1)", "#NUM!"],
+			["=QUARTILE(Data!$F$1:$F$5,1)", 2.75],
+			["=_xlfn.QUARTILE.INC(3,1)", 3],
+			["=_xlfn.QUARTILE.INC(1/0,1)", "#DIV/0!"],
+			["=_xlfn.QUARTILE.INC(\"a\",1)", "#VALUE!"],
+			["=_xlfn.QUARTILE.INC(TRUE,1)", 1],
+			["=_xlfn.QUARTILE.INC(\"3\",1)", 3],
+			["=_xlfn.QUARTILE.INC(Data!$B$1:$B$5,1)", "#DIV/0!"],
+			["=_xlfn.QUARTILE.INC(Data!$C$1:$C$5,1)", 2.75],
+			["=_xlfn.QUARTILE.INC(Data!$D$1:$D$5,1)", 2.75],
+			["=_xlfn.QUARTILE.INC(Data!$E$1:$E$5,1)", "#NUM!"],
+			["=_xlfn.QUARTILE.INC(Data!$E$1,1)", "#NUM!"],
+			["=_xlfn.QUARTILE.INC(Data!$F$1:$F$5,1)", 2.75],
+			["=_xlfn.QUARTILE.EXC(3,1)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(1/0,1)", "#DIV/0!"],
+			["=_xlfn.QUARTILE.EXC(\"a\",1)", "#VALUE!"],
+			["=_xlfn.QUARTILE.EXC(TRUE,1)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(\"3\",1)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$B$1:$B$5,1)", "#DIV/0!"],
+			["=_xlfn.QUARTILE.EXC(Data!$C$1:$C$5,1)", 2.25],
+			["=_xlfn.QUARTILE.EXC(Data!$D$1:$D$5,1)", 2.25],
+			["=_xlfn.QUARTILE.EXC(Data!$E$1:$E$5,1)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$E$1,1)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$F$1:$F$5,1)", 2.25],
+			["=PERCENTRANK(3,3)", 1],
+			["=PERCENTRANK(1/0,3)", "#DIV/0!"],
+			["=PERCENTRANK(\"a\",3)", "#VALUE!"],
+			["=PERCENTRANK(TRUE,3)", "#N/A"],
+			["=PERCENTRANK(\"3\",3)", 1],
+			["=PERCENTRANK(Data!$B$1:$B$5,3)", "#DIV/0!"],
+			["=PERCENTRANK(Data!$C$1:$C$5,3)", 0.333],
+			["=PERCENTRANK(Data!$D$1:$D$5,3)", 0.333],
+			["=PERCENTRANK(Data!$E$1:$E$5,3)", "#N/A"],
+			["=PERCENTRANK(Data!$E$1,3)", "#N/A"],
+			["=PERCENTRANK(Data!$F$1:$F$5,3)", 0.333],
+			["=_xlfn.PERCENTRANK.INC(3,3)", 1],
+			["=_xlfn.PERCENTRANK.INC(1/0,3)", "#DIV/0!"],
+			["=_xlfn.PERCENTRANK.INC(\"a\",3)", "#VALUE!"],
+			["=_xlfn.PERCENTRANK.INC(TRUE,3)", "#N/A"],
+			["=_xlfn.PERCENTRANK.INC(\"3\",3)", 1],
+			["=_xlfn.PERCENTRANK.INC(Data!$B$1:$B$5,3)", "#DIV/0!"],
+			["=_xlfn.PERCENTRANK.INC(Data!$C$1:$C$5,3)", 0.333],
+			["=_xlfn.PERCENTRANK.INC(Data!$D$1:$D$5,3)", 0.333],
+			["=_xlfn.PERCENTRANK.INC(Data!$E$1:$E$5,3)", "#N/A"],
+			["=_xlfn.PERCENTRANK.INC(Data!$E$1,3)", "#N/A"],
+			["=_xlfn.PERCENTRANK.INC(Data!$F$1:$F$5,3)", 0.333],
+			["=_xlfn.PERCENTRANK.EXC(3,3)", 1],
+			["=_xlfn.PERCENTRANK.EXC(1/0,3)", "#DIV/0!"],
+			["=_xlfn.PERCENTRANK.EXC(\"a\",3)", "#VALUE!"],
+			["=_xlfn.PERCENTRANK.EXC(TRUE,3)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(\"3\",3)", 1],
+			["=_xlfn.PERCENTRANK.EXC(Data!$B$1:$B$5,3)", "#DIV/0!"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$C$1:$C$5,3)", 0.4],
+			["=_xlfn.PERCENTRANK.EXC(Data!$D$1:$D$5,3)", 0.4],
+			["=_xlfn.PERCENTRANK.EXC(Data!$E$1:$E$5,3)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$E$1,3)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$F$1:$F$5,3)", 0.4],
+			["=TRIMMEAN(3,0.4)", 3],
+			["=TRIMMEAN(1/0,0.4)", "#DIV/0!"],
+			["=TRIMMEAN(\"a\",0.4)", "#VALUE!"],
+			["=TRIMMEAN(TRUE,0.4)", 1],
+			["=TRIMMEAN(\"3\",0.4)", 3],
+			["=TRIMMEAN(Data!$B$1:$B$5,0.4)", "#DIV/0!"],
+			["=TRIMMEAN(Data!$C$1:$C$5,0.4)", 5.75],
+			["=TRIMMEAN(Data!$D$1:$D$5,0.4)", 5.75],
+			["=TRIMMEAN(Data!$E$1:$E$5,0.4)", "#NUM!"],
+			["=TRIMMEAN(Data!$E$1,0.4)", "#NUM!"],
+			["=TRIMMEAN(Data!$F$1:$F$5,0.4)", 5.75],
+			["=ZTEST(3,4)", "#DIV/0!"],
+			["=ZTEST(1/0,4)", "#DIV/0!"],
+			["=ZTEST(\"a\",4)", "#VALUE!"],
+			["=ZTEST(TRUE,4)", "#DIV/0!"],
+			["=ZTEST(\"3\",4)", "#DIV/0!"],
+			["=ZTEST(Data!$B$1:$B$5,4)", "#DIV/0!"],
+			["=ZTEST(Data!$C$1:$C$5,4)", 0.1973949689734642],
+			["=ZTEST(Data!$D$1:$D$5,4)", 0.1973949689734642],
+			["=ZTEST(Data!$E$1:$E$5,4)", "#N/A"],
+			["=ZTEST(Data!$E$1,4)", "#N/A"],
+			["=ZTEST(Data!$F$1:$F$5,4)", 0.1973949689734642],
+			["=CORREL(3,Data!$G$1:$G$5)", "#N/A"],
+			["=CORREL(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=CORREL(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=CORREL(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=CORREL(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=CORREL(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=CORREL(Data!$C$1:$C$5,Data!$G$1:$G$5)", 0.999208116678579],
+			["=CORREL(Data!$D$1:$D$5,Data!$G$1:$G$5)", 0.999208116678579],
+			["=CORREL(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=CORREL(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=CORREL(Data!$F$1:$F$5,Data!$G$1:$G$5)", 0.999208116678579],
+			["=COVAR(3,Data!$G$1:$G$5)", "#N/A"],
+			["=COVAR(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=COVAR(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=COVAR(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=COVAR(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=COVAR(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=COVAR(Data!$C$1:$C$5,Data!$G$1:$G$5)", 40.6875],
+			["=COVAR(Data!$D$1:$D$5,Data!$G$1:$G$5)", 40.6875],
+			["=COVAR(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=COVAR(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=COVAR(Data!$F$1:$F$5,Data!$G$1:$G$5)", 40.6875],
+			["=SLOPE(3,Data!$G$1:$G$5)", "#N/A"],
+			["=SLOPE(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SLOPE(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=SLOPE(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=SLOPE(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=SLOPE(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SLOPE(Data!$C$1:$C$5,Data!$G$1:$G$5)", 0.3113342898134864],
+			["=SLOPE(Data!$D$1:$D$5,Data!$G$1:$G$5)", 0.3113342898134864],
+			["=SLOPE(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SLOPE(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SLOPE(Data!$F$1:$F$5,Data!$G$1:$G$5)", 0.3113342898134864],
+			["=INTERCEPT(3,Data!$G$1:$G$5)", "#N/A"],
+			["=INTERCEPT(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=INTERCEPT(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=INTERCEPT(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=INTERCEPT(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=INTERCEPT(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=INTERCEPT(Data!$C$1:$C$5,Data!$G$1:$G$5)", 1.7804878048780486],
+			["=INTERCEPT(Data!$D$1:$D$5,Data!$G$1:$G$5)", 1.7804878048780486],
+			["=INTERCEPT(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=INTERCEPT(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=INTERCEPT(Data!$F$1:$F$5,Data!$G$1:$G$5)", 1.7804878048780486],
+			["=RSQ(3,Data!$G$1:$G$5)", "#N/A"],
+			["=RSQ(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=RSQ(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=RSQ(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=RSQ(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=RSQ(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=RSQ(Data!$C$1:$C$5,Data!$G$1:$G$5)", 0.998416860436353],
+			["=RSQ(Data!$D$1:$D$5,Data!$G$1:$G$5)", 0.998416860436353],
+			["=RSQ(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=RSQ(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=RSQ(Data!$F$1:$F$5,Data!$G$1:$G$5)", 0.998416860436353],
+			["=STEYX(3,Data!$G$1:$G$5)", "#N/A"],
+			["=STEYX(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=STEYX(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=STEYX(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=STEYX(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=STEYX(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=STEYX(Data!$C$1:$C$5,Data!$G$1:$G$5)", 0.20042995391793517],
+			["=STEYX(Data!$D$1:$D$5,Data!$G$1:$G$5)", 0.20042995391793517],
+			["=STEYX(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=STEYX(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=STEYX(Data!$F$1:$F$5,Data!$G$1:$G$5)", 0.20042995391793517],
+			["=FORECAST(6,3,Data!$G$1:$G$5)", "#N/A"],
+			["=FORECAST(6,1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FORECAST(6,\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=FORECAST(6,TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=FORECAST(6,\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=FORECAST(6,Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FORECAST(6,Data!$C$1:$C$5,Data!$G$1:$G$5)", 3.648493543758967],
+			["=FORECAST(6,Data!$D$1:$D$5,Data!$G$1:$G$5)", 3.648493543758967],
+			["=FORECAST(6,Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FORECAST(6,Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=FORECAST(6,Data!$F$1:$F$5,Data!$G$1:$G$5)", 3.648493543758967],
+			["=SUMX2MY2(3,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2MY2(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2MY2(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2MY2(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2MY2(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2MY2(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$C$1:$C$5,Data!$G$1:$G$5)", -990],
+			["=SUMX2MY2(Data!$D$1:$D$5,Data!$G$1:$G$5)", -990],
+			["=SUMX2MY2(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMX2MY2(Data!$F$1:$F$5,Data!$G$1:$G$5)", -990],
+			["=SUMX2PY2(3,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2PY2(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2PY2(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2PY2(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2PY2(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2PY2(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$C$1:$C$5,Data!$G$1:$G$5)", 1356],
+			["=SUMX2PY2(Data!$D$1:$D$5,Data!$G$1:$G$5)", 1356],
+			["=SUMX2PY2(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMX2PY2(Data!$F$1:$F$5,Data!$G$1:$G$5)", 1356],
+			["=SUMXMY2(3,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMXMY2(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMXMY2(\"a\",Data!$G$1:$G$5)", "#N/A"],
+			["=SUMXMY2(TRUE,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMXMY2(\"3\",Data!$G$1:$G$5)", "#N/A"],
+			["=SUMXMY2(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMXMY2(Data!$C$1:$C$5,Data!$G$1:$G$5)", 444],
+			["=SUMXMY2(Data!$D$1:$D$5,Data!$G$1:$G$5)", 444],
+			["=SUMXMY2(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMXMY2(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMXMY2(Data!$F$1:$F$5,Data!$G$1:$G$5)", 444],
+			["=TTEST(3,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(1/0,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(\"a\",Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(TRUE,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(\"3\",Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$B$1:$B$5,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$C$1:$C$5,Data!$G$1:$G$5,2,2)", 0.3419525038227274],
+			["=TTEST(Data!$D$1:$D$5,Data!$G$1:$G$5,2,2)", 0.3419525038227274],
+			["=TTEST(Data!$E$1:$E$5,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$E$1,Data!$G$1:$G$5,2,2)", "#VALUE!"],
+			["=TTEST(Data!$F$1:$F$5,Data!$G$1:$G$5,2,2)", 0.3419525038227274],
+			["=FTEST(3,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(\"a\",Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(TRUE,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(\"3\",Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(Data!$C$1:$C$5,Data!$G$1:$G$5)", 0.12118346792400064],
+			["=FTEST(Data!$D$1:$D$5,Data!$G$1:$G$5)", 0.12118346792400064],
+			["=FTEST(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=FTEST(Data!$F$1:$F$5,Data!$G$1:$G$5)", 0.12118346792400064],
+			["=LARGE(Data!$A$1:$A$5,3)", 5],
+			["=LARGE(Data!$A$1:$A$5,1/0)", "#DIV/0!"],
+			["=LARGE(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,TRUE)", 11],
+			["=LARGE(Data!$A$1:$A$5,\"3\")", 5],
+			["=LARGE(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$C$1:$C$5)", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$D$1:$D$5)", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$E$1)", "#NUM!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$F$1:$F$5)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,3)", 5],
+			["=SMALL(Data!$A$1:$A$5,1/0)", "#DIV/0!"],
+			["=SMALL(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,TRUE)", 2],
+			["=SMALL(Data!$A$1:$A$5,\"3\")", 5],
+			["=SMALL(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$C$1:$C$5)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$D$1:$D$5)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$E$1)", "#NUM!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$F$1:$F$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,3)", "#NUM!"],
+			["=PERCENTILE(Data!$A$1:$A$5,1/0)", "#DIV/0!"],
+			["=PERCENTILE(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,TRUE)", 11],
+			["=PERCENTILE(Data!$A$1:$A$5,\"3\")", "#NUM!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$C$1:$C$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$D$1:$D$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$E$1)", 2],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$F$1:$F$5)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,3)", 7],
+			["=QUARTILE(Data!$A$1:$A$5,1/0)", "#DIV/0!"],
+			["=QUARTILE(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,TRUE)", 3],
+			["=QUARTILE(Data!$A$1:$A$5,\"3\")", 7],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$C$1:$C$5)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$D$1:$D$5)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$E$1)", 2],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$F$1:$F$5)", "#VALUE!"]
+		]);
+	});
+
+	QUnit.test("Test: \"Argument values like Excel: single cells\"", function (assert) {
+		checkArgumentValues(assert, [
+			["=STDEVP(Data!$A$1,Data!$A$2)", 0.5],
+			["=STDEVP(Data!$C$3,Data!$A$1)", 0],
+			["=STDEVP(Data!$E$1,Data!$A$1)", 0],
+			["=STDEVP(Data!$A$1:$A$5,Data!$G$1:$G$5)", 8.292164976651152],
+			["=STDEVP(Data!$C$1:$C$5,4)", 3.2619012860600183],
+			["=STDEVP(,,)", 0],
+			["=STDEVP({\"a\"})", "#DIV/0!"],
+			["=STDEVP({TRUE})", "#DIV/0!"],
+			["=STDEVP({\"3\",4})", 0],
+			["=STDEVP({2,3;4,5})", 1.118033988749895],
+			["=STDEVP(\"\")", "#VALUE!"],
+			["=STDEVP(\" 3 \")", 0],
+			["=STDEVP(\"1/1/2000\")", 0],
+			["=STDEVP(\"50%\")", 0],
+			["=STDEVPA(Data!$A$1)", 0],
+			["=STDEVPA(Data!$C$3)", 0],
+			["=STDEVPA(Data!$D$3)", 0],
+			["=STDEVPA(Data!$F$3)", 0],
+			["=STDEVPA(Data!$E$1)", "#DIV/0!"],
+			["=STDEVPA(Data!$B$3)", "#DIV/0!"],
+			["=AVERAGEA(Data!$A$1:$A$5,Data!$G$1:$G$5)", 8.8],
+			["=AVERAGEA(Data!$C$1:$C$5,4)", 4.5],
+			["=AVERAGEA(Data!$E$1:$E$5,4)", 4],
+			["=AVERAGEA(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=AVERAGEA(Data!$A$1:$A$5,)", 4.666666666666667],
+			["=AVERAGEA(,,)", 0],
+			["=AVERAGEA({\"a\"})", 0],
+			["=AVERAGEA({TRUE})", "#DIV/0!"],
+			["=AVERAGEA({\"3\",4})", 2],
+			["=AVERAGEA({2,3;4,5})", 3.5],
+			["=AVERAGEA(\"\")", "#VALUE!"],
+			["=AVERAGEA(\" 3 \")", 3],
+			["=AVERAGEA(\"1/1/2000\")", 36526],
+			["=AVERAGEA(\"50%\")", 0.5],
+			["=MAX(Data!$A$1)", 2],
+			["=MAX(Data!$C$3)", 0],
+			["=MAX(Data!$D$3)", 0],
+			["=MAX(Data!$F$3)", 0],
+			["=MAX(Data!$E$1)", 0],
+			["=MAX(Data!$B$3)", "#DIV/0!"],
+			["=SUM(Data!$A$1:$A$5,Data!$G$1:$G$5)", 88],
+			["=SUM(Data!$C$1:$C$5,4)", 27],
+			["=SUM(Data!$E$1:$E$5,4)", 4],
+			["=SUM(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=SUM(Data!$A$1:$A$5,)", 28],
+			["=SUM(,,)", 0],
+			["=SUM({\"a\"})", 0],
+			["=SUM({TRUE})", 0],
+			["=SUM({\"3\",4})", 4],
+			["=SUM({2,3;4,5})", 14],
+			["=SUM(\"\")", "#VALUE!"],
+			["=SUM(\" 3 \")", 3],
+			["=SUM(\"1/1/2000\")", 36526],
+			["=SUM(\"50%\")", 0.5],
+			["=COUNT(Data!$A$1)", 1],
+			["=COUNT(Data!$C$3)", 0],
+			["=COUNT(Data!$D$3)", 0],
+			["=COUNT(Data!$F$3)", 0],
+			["=COUNT(Data!$E$1)", 0],
+			["=COUNT(Data!$B$3)", 0],
+			["=STDEV(Data!$A$1:$A$5,Data!$G$1:$G$5)", 8.740709353364863],
+			["=STDEV(Data!$C$1:$C$5,4)", 3.6469165057620936],
+			["=STDEV(Data!$E$1:$E$5,4)", "#DIV/0!"],
+			["=STDEV(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=STDEV(Data!$A$1:$A$5,)", 3.9327683210007005],
+			["=STDEV(,,)", 0],
+			["=STDEV({\"a\"})", "#DIV/0!"],
+			["=STDEV({TRUE})", "#DIV/0!"],
+			["=STDEV({\"3\",4})", "#DIV/0!"],
+			["=STDEV({2,3;4,5})", 1.2909944487358056],
+			["=STDEV(\"\")", "#VALUE!"],
+			["=STDEV(\" 3 \")", "#DIV/0!"],
+			["=STDEV(\"1/1/2000\")", "#DIV/0!"],
+			["=STDEV(\"50%\")", "#DIV/0!"],
+			["=STDEVA(Data!$A$1)", "#DIV/0!"],
+			["=STDEVA(Data!$C$3)", "#DIV/0!"],
+			["=STDEVA(Data!$D$3)", "#DIV/0!"],
+			["=STDEVA(Data!$F$3)", "#DIV/0!"],
+			["=STDEVA(Data!$E$1)", "#DIV/0!"],
+			["=STDEVA(Data!$B$3)", "#DIV/0!"],
+			["=VARA(Data!$A$1:$A$5,Data!$G$1:$G$5)", 76.4],
+			["=VARA(Data!$C$1:$C$5,4)", 15.5],
+			["=VARA(Data!$E$1:$E$5,4)", "#DIV/0!"],
+			["=VARA(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=VARA(Data!$A$1:$A$5,)", 15.466666666666669],
+			["=VARA(,,)", 0],
+			["=VARA({\"a\"})", "#DIV/0!"],
+			["=VARA({TRUE})", "#DIV/0!"],
+			["=VARA({\"3\",4})", "#DIV/0!"],
+			["=VARA({2,3;4,5})", 1.6666666666666667],
+			["=VARA(\"\")", "#VALUE!"],
+			["=VARA(\" 3 \")", "#DIV/0!"],
+			["=VARA(\"1/1/2000\")", "#DIV/0!"],
+			["=VARA(\"50%\")", "#DIV/0!"],
+			["=VARP(Data!$A$1)", 0],
+			["=VARP(Data!$C$3)", "#DIV/0!"],
+			["=VARP(Data!$D$3)", "#DIV/0!"],
+			["=VARP(Data!$F$3)", "#DIV/0!"],
+			["=VARP(Data!$E$1)", "#DIV/0!"],
+			["=VARP(Data!$B$3)", "#DIV/0!"],
+			["=AVEDEV(Data!$A$1:$A$5,Data!$G$1:$G$5)", 6.160000000000001],
+			["=AVEDEV(Data!$C$1:$C$5,4)", 2.88],
+			["=AVEDEV(Data!$E$1:$E$5,4)", 0],
+			["=AVEDEV(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=AVEDEV(Data!$A$1:$A$5,)", 3],
+			["=AVEDEV(,,)", 0],
+			["=AVEDEV({\"a\"})", "#NUM!"],
+			["=AVEDEV({TRUE})", "#NUM!"],
+			["=AVEDEV({\"3\",4})", 0],
+			["=AVEDEV({2,3;4,5})", 1],
+			["=AVEDEV(\"\")", "#VALUE!"],
+			["=AVEDEV(\" 3 \")", 0],
+			["=AVEDEV(\"1/1/2000\")", 0],
+			["=AVEDEV(\"50%\")", 0],
+			["=GEOMEAN(Data!$A$1)", 2],
+			["=GEOMEAN(Data!$C$3)", "#NUM!"],
+			["=GEOMEAN(Data!$D$3)", "#NUM!"],
+			["=GEOMEAN(Data!$F$3)", "#NUM!"],
+			["=GEOMEAN(Data!$E$1)", "#NUM!"],
+			["=GEOMEAN(Data!$B$3)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(Data!$A$1:$A$5,Data!$G$1:$G$5)", 1.5357965706049614],
+			["=_xlfn.SKEW.P(Data!$C$1:$C$5,4)", 0.7136388703178395],
+			["=_xlfn.SKEW.P(Data!$E$1:$E$5,4)", "#DIV/0!"],
+			["=_xlfn.SKEW.P(Data!$A$1:$A$5,\"a\")", "#VALUE!"],
+			["=_xlfn.SKEW.P(Data!$A$1:$A$5,)", 0.5098617690464741],
+			["=_xlfn.SKEW.P(,,)", "#DIV/0!"],
+			["=_xlfn.SKEW.P({\"a\"})", "#DIV/0!"],
+			["=_xlfn.SKEW.P({TRUE})", "#DIV/0!"],
+			["=_xlfn.SKEW.P({\"3\",4})", "#DIV/0!"],
+			["=_xlfn.SKEW.P({2,3;4,5})", 0],
+			["=_xlfn.SKEW.P(\"\")", "#VALUE!"],
+			["=_xlfn.SKEW.P(\" 3 \")", "#DIV/0!"],
+			["=_xlfn.SKEW.P(\"1/1/2000\")", "#DIV/0!"],
+			["=_xlfn.SKEW.P(\"50%\")", "#DIV/0!"],
+			["=MODE(Data!$A$1)", "#N/A"],
+			["=MODE(Data!$C$3)", "#N/A"],
+			["=MODE(Data!$D$3)", "#N/A"],
+			["=MODE(Data!$F$3)", "#N/A"],
+			["=MODE(Data!$E$1)", "#VALUE!"],
+			["=MODE(Data!$B$3)", "#DIV/0!"],
+			["=LARGE(Data!$A$1,1)", 2],
+			["=LARGE(Data!$C$3,1)", "#NUM!"],
+			["=LARGE(Data!$D$3,1)", "#NUM!"],
+			["=LARGE(Data!$F$3,1)", "#NUM!"],
+			["=LARGE(Data!$E$1,1)", "#NUM!"],
+			["=LARGE(Data!$B$3,1)", "#DIV/0!"],
+			["=LARGE(,1)", 0],
+			["=LARGE({\"a\"},1)", "#NUM!"],
+			["=LARGE({TRUE},1)", "#NUM!"],
+			["=LARGE({2,\"a\",5},1)", 5],
+			["=LARGE(\"\",1)", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,1)", 11],
+			["=LARGE(Data!$E$1:$E$5,1)", "#NUM!"],
+			["=SMALL(Data!$A$1,1)", 2],
+			["=SMALL(Data!$C$3,1)", "#NUM!"],
+			["=SMALL(Data!$D$3,1)", "#NUM!"],
+			["=SMALL(Data!$F$3,1)", "#NUM!"],
+			["=SMALL(Data!$E$1,1)", "#NUM!"],
+			["=SMALL(Data!$B$3,1)", "#DIV/0!"],
+			["=SMALL(,1)", 0],
+			["=SMALL({\"a\"},1)", "#NUM!"],
+			["=SMALL({TRUE},1)", "#NUM!"],
+			["=SMALL({2,\"a\",5},1)", 2],
+			["=SMALL(\"\",1)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,1)", 2],
+			["=SMALL(Data!$E$1:$E$5,1)", "#NUM!"],
+			["=PERCENTILE(Data!$A$1,0.5)", 2],
+			["=PERCENTILE(Data!$C$3,0.5)", "#NUM!"],
+			["=PERCENTILE(Data!$D$3,0.5)", "#NUM!"],
+			["=PERCENTILE(Data!$F$3,0.5)", "#NUM!"],
+			["=PERCENTILE(Data!$E$1,0.5)", "#NUM!"],
+			["=PERCENTILE(Data!$B$3,0.5)", "#DIV/0!"],
+			["=PERCENTILE(,0.5)", 0],
+			["=PERCENTILE({\"a\"},0.5)", "#NUM!"],
+			["=PERCENTILE({TRUE},0.5)", "#NUM!"],
+			["=PERCENTILE({2,\"a\",5},0.5)", 3.5],
+			["=PERCENTILE(\"\",0.5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,0.5)", 5],
+			["=PERCENTILE(Data!$E$1:$E$5,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$A$1,0.5)", 2],
+			["=_xlfn.PERCENTILE.EXC(Data!$C$3,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$D$3,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$F$3,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$E$1,0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$B$3,0.5)", "#DIV/0!"],
+			["=_xlfn.PERCENTILE.EXC(,0.5)", 0],
+			["=_xlfn.PERCENTILE.EXC({\"a\"},0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC({TRUE},0.5)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC({2,\"a\",5},0.5)", 3.5],
+			["=_xlfn.PERCENTILE.EXC(\"\",0.5)", "#VALUE!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$A$1:$A$5,0.5)", 5],
+			["=_xlfn.PERCENTILE.EXC(Data!$E$1:$E$5,0.5)", "#NUM!"],
+			["=QUARTILE(Data!$A$1,2)", 2],
+			["=QUARTILE(Data!$C$3,2)", "#NUM!"],
+			["=QUARTILE(Data!$D$3,2)", "#NUM!"],
+			["=QUARTILE(Data!$F$3,2)", "#NUM!"],
+			["=QUARTILE(Data!$E$1,2)", "#NUM!"],
+			["=QUARTILE(Data!$B$3,2)", "#DIV/0!"],
+			["=QUARTILE(,2)", 0],
+			["=QUARTILE({\"a\"},2)", "#NUM!"],
+			["=QUARTILE({TRUE},2)", "#NUM!"],
+			["=QUARTILE({2,\"a\",5},2)", 3.5],
+			["=QUARTILE(\"\",2)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,2)", 5],
+			["=QUARTILE(Data!$E$1:$E$5,2)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$A$1,2)", 2],
+			["=_xlfn.QUARTILE.EXC(Data!$C$3,2)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$D$3,2)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$F$3,2)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$E$1,2)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC(Data!$B$3,2)", "#DIV/0!"],
+			["=_xlfn.QUARTILE.EXC(,2)", 0],
+			["=_xlfn.QUARTILE.EXC({\"a\"},2)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC({TRUE},2)", "#NUM!"],
+			["=_xlfn.QUARTILE.EXC({2,\"a\",5},2)", 3.5],
+			["=_xlfn.QUARTILE.EXC(\"\",2)", "#VALUE!"],
+			["=_xlfn.QUARTILE.EXC(Data!$A$1:$A$5,2)", 5],
+			["=_xlfn.QUARTILE.EXC(Data!$E$1:$E$5,2)", "#NUM!"],
+			["=PERCENTRANK(Data!$A$1,2)", 1],
+			["=PERCENTRANK(Data!$C$3,2)", "#N/A"],
+			["=PERCENTRANK(Data!$D$3,2)", "#N/A"],
+			["=PERCENTRANK(Data!$F$3,2)", "#N/A"],
+			["=PERCENTRANK(Data!$E$1,2)", "#N/A"],
+			["=PERCENTRANK(Data!$B$3,2)", "#DIV/0!"],
+			["=PERCENTRANK(,2)", "#N/A"],
+			["=PERCENTRANK({\"a\"},2)", "#N/A"],
+			["=PERCENTRANK({TRUE},2)", "#N/A"],
+			["=PERCENTRANK({2,\"a\",5},2)", 0],
+			["=PERCENTRANK(\"\",2)", "#VALUE!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,2)", 0],
+			["=PERCENTRANK(Data!$E$1:$E$5,2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$A$1,2)", 1],
+			["=_xlfn.PERCENTRANK.EXC(Data!$C$3,2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$D$3,2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$F$3,2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$E$1,2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$B$3,2)", "#DIV/0!"],
+			["=_xlfn.PERCENTRANK.EXC(,2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC({\"a\"},2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC({TRUE},2)", "#N/A"],
+			["=_xlfn.PERCENTRANK.EXC({2,\"a\",5},2)", 0.333],
+			["=_xlfn.PERCENTRANK.EXC(\"\",2)", "#VALUE!"],
+			["=_xlfn.PERCENTRANK.EXC(Data!$A$1:$A$5,2)", 0.166],
+			["=_xlfn.PERCENTRANK.EXC(Data!$E$1:$E$5,2)", "#N/A"],
+			["=TRIMMEAN(Data!$A$1,0.4)", 2],
+			["=TRIMMEAN(Data!$C$3,0.4)", "#NUM!"],
+			["=TRIMMEAN(Data!$D$3,0.4)", "#NUM!"],
+			["=TRIMMEAN(Data!$F$3,0.4)", "#NUM!"],
+			["=TRIMMEAN(Data!$E$1,0.4)", "#NUM!"],
+			["=TRIMMEAN(Data!$B$3,0.4)", "#DIV/0!"],
+			["=TRIMMEAN(,0.4)", 0],
+			["=TRIMMEAN({\"a\"},0.4)", "#NUM!"],
+			["=TRIMMEAN({TRUE},0.4)", "#NUM!"],
+			["=TRIMMEAN({2,\"a\",5},0.4)", 3.5],
+			["=TRIMMEAN(\"\",0.4)", "#VALUE!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,0.4)", 5],
+			["=TRIMMEAN(Data!$E$1:$E$5,0.4)", "#NUM!"],
+			["=ZTEST(Data!$A$1,1)", "#DIV/0!"],
+			["=ZTEST(Data!$C$3,1)", "#N/A"],
+			["=ZTEST(Data!$D$3,1)", "#N/A"],
+			["=ZTEST(Data!$F$3,1)", "#N/A"],
+			["=ZTEST(Data!$E$1,1)", "#N/A"],
+			["=ZTEST(Data!$B$3,1)", "#DIV/0!"],
+			["=ZTEST(,1)", "#DIV/0!"],
+			["=ZTEST({\"a\"},1)", "#N/A"],
+			["=ZTEST({TRUE},1)", "#N/A"],
+			["=ZTEST({2,\"a\",5},1)", 0.047790352272814675],
+			["=ZTEST(\"\",1)", "#VALUE!"],
+			["=ZTEST(Data!$A$1:$A$5,1)", 0.0020201374899460013],
+			["=ZTEST(Data!$E$1:$E$5,1)", "#N/A"],
+			["=LARGE(Data!$A$1:$A$5,Data!$A$1)", 7],
+			["=LARGE(Data!$A$1:$A$5,Data!$C$3)", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$D$3)", 11],
+			["=LARGE(Data!$A$1:$A$5,Data!$F$3)", 5],
+			["=LARGE(Data!$A$1:$A$5,Data!$E$1)", "#NUM!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$B$3)", "#DIV/0!"],
+			["=LARGE(Data!$A$1:$A$5,)", "#NUM!"],
+			["=LARGE(Data!$A$1:$A$5,{\"a\"})", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,{TRUE})", 11],
+			["=LARGE(Data!$A$1:$A$5,{2,\"a\",5})", 7],
+			["=LARGE(Data!$A$1:$A$5,\"\")", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=LARGE(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$A$1)", 3],
+			["=SMALL(Data!$A$1:$A$5,Data!$C$3)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$D$3)", 2],
+			["=SMALL(Data!$A$1:$A$5,Data!$F$3)", 5],
+			["=SMALL(Data!$A$1:$A$5,Data!$E$1)", "#NUM!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$B$3)", "#DIV/0!"],
+			["=SMALL(Data!$A$1:$A$5,)", "#NUM!"],
+			["=SMALL(Data!$A$1:$A$5,{\"a\"})", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,{TRUE})", 2],
+			["=SMALL(Data!$A$1:$A$5,{2,\"a\",5})", 3],
+			["=SMALL(Data!$A$1:$A$5,\"\")", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=SMALL(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$A$1)", "#NUM!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$C$3)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$D$3)", 11],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$F$3)", "#NUM!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$E$1)", 2],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$B$3)", "#DIV/0!"],
+			["=PERCENTILE(Data!$A$1:$A$5,)", 2],
+			["=PERCENTILE(Data!$A$1:$A$5,{\"a\"})", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,{TRUE})", 11],
+			["=PERCENTILE(Data!$A$1:$A$5,{2,\"a\",5})", "#NUM!"],
+			["=PERCENTILE(Data!$A$1:$A$5,\"\")", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$A$1)", 5],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$C$3)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$D$3)", 3],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$F$3)", 7],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$E$1)", 2],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$B$3)", "#DIV/0!"],
+			["=QUARTILE(Data!$A$1:$A$5,)", 2],
+			["=QUARTILE(Data!$A$1:$A$5,{\"a\"})", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,{TRUE})", 3],
+			["=QUARTILE(Data!$A$1:$A$5,{2,\"a\",5})", 5],
+			["=QUARTILE(Data!$A$1:$A$5,\"\")", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=QUARTILE(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$A$1)", 0],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$C$3)", "#VALUE!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$D$3)", "#N/A"],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$F$3)", 0.25],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$E$1)", "#N/A"],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$B$3)", "#DIV/0!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,)", "#N/A"],
+			["=PERCENTRANK(Data!$A$1:$A$5,{\"a\"})", "#VALUE!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,{TRUE})", "#N/A"],
+			["=PERCENTRANK(Data!$A$1:$A$5,{2,\"a\",5})", 0],
+			["=PERCENTRANK(Data!$A$1:$A$5,\"\")", "#VALUE!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$A$1)", "#NUM!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$C$3)", "#VALUE!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$D$3)", "#NUM!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$F$3)", "#NUM!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$E$1)", 5.6],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$B$3)", "#DIV/0!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,)", 5.6],
+			["=TRIMMEAN(Data!$A$1:$A$5,{\"a\"})", "#VALUE!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,{TRUE})", "#NUM!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,{2,\"a\",5})", "#NUM!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,\"\")", "#VALUE!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=ZTEST(Data!$A$1:$A$5,Data!$A$1)", 0.012224472655044696],
+			["=ZTEST(Data!$A$1:$A$5,Data!$C$3)", "#VALUE!"],
+			["=ZTEST(Data!$A$1:$A$5,Data!$D$3)", 0.0020201374899460013],
+			["=ZTEST(Data!$A$1:$A$5,Data!$F$3)", 0.05208127941521953],
+			["=ZTEST(Data!$A$1:$A$5,Data!$E$1)", 0.00023262907903552504],
+			["=ZTEST(Data!$A$1:$A$5,Data!$B$3)", "#DIV/0!"],
+			["=ZTEST(Data!$A$1:$A$5,)", 0.00023262907903552504],
+			["=ZTEST(Data!$A$1:$A$5,{\"a\"})", "#VALUE!"],
+			["=ZTEST(Data!$A$1:$A$5,{TRUE})", 0.0020201374899460013],
+			["=ZTEST(Data!$A$1:$A$5,{2,\"a\",5})", 0.012224472655044696],
+			["=ZTEST(Data!$A$1:$A$5,\"\")", "#VALUE!"],
+			["=ZTEST(Data!$A$1:$A$5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=ZTEST(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#VALUE!"],
+			["=PERCENTILE(Data!$A$1:$A$5,1.5)", "#NUM!"],
+			["=PERCENTILE(Data!$A$1:$A$5,-1)", "#NUM!"],
+			["=_xlfn.PERCENTILE.EXC(Data!$A$1:$A$5,0)", "#NUM!"],
+			["=QUARTILE(Data!$A$1:$A$5,5)", "#NUM!"],
+			["=QUARTILE(Data!$A$1:$A$5,1.9)", 3],
+			["=LARGE(Data!$A$1:$A$5,0)", "#NUM!"],
+			["=LARGE(Data!$A$1:$A$5,6)", "#NUM!"],
+			["=LARGE(Data!$A$1:$A$5,1.2)", 7],
+			["=SMALL(Data!$A$1:$A$5,1.2)", 2],
+			["=SMALL(Data!$A$1:$A$5,0)", "#NUM!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,4,1)", 0.3],
+			["=PERCENTRANK(Data!$A$1:$A$5,4,0)", "#NUM!"],
+			["=PERCENTRANK(Data!$A$1:$A$5,100)", "#N/A"],
+			["=TRIMMEAN(Data!$A$1:$A$5,1)", "#NUM!"],
+			["=TRIMMEAN(Data!$A$1:$A$5,-0.1)", "#NUM!"],
+			["=ZTEST(Data!$A$1:$A$5,4,2)", 0.036819135060151366],
+			["=ZTEST(Data!$A$1:$A$5,4,0)", "#NUM!"]
+		]);
+	});
+
+	QUnit.test("Test: \"Argument values like Excel: pairs\"", function (assert) {
+		checkArgumentValues(assert, [
+			["=CORREL(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=CORREL(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=CORREL(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=CORREL(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=CORREL(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=CORREL(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=CORREL(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=CORREL(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=CORREL(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=CORREL(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=CORREL(,)", "#VALUE!"],
+			["=CORREL(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=CORREL(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=CORREL(3,5)", "#DIV/0!"],
+			["=CORREL(\"a\",\"b\")", "#DIV/0!"],
+			["=CORREL(TRUE,TRUE)", "#DIV/0!"],
+			["=CORREL(\"3\",5)", "#DIV/0!"],
+			["=CORREL(1/0,1/0)", "#DIV/0!"],
+			["=CORREL(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=CORREL(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=CORREL(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=CORREL(Data!$A$1:$A$2,Data!$G$1:$G$2)", 1],
+			["=CORREL(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=CORREL(Data!$A$1:$A$5,{1,4,9,16,30})", 0.9978800386966428],
+			["=CORREL({2,3,5},{1,4,9})", 0.9989061072386721],
+			["=CORREL({2,3,5},{1;4;9})", 0.9989061072386721],
+			["=CORREL({2,\"a\",5},{1,4,9})", 1],
+			["=CORREL({2,TRUE,5},{1,4,9})", 1],
+			["=CORREL(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=CORREL(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=CORREL(Data!$C$1:$C$5,Data!$C$1:$C$5)", 1.0000000000000002],
+			["=CORREL({3},{5})", "#DIV/0!"],
+			["=CORREL(Data!$A$1,3)", "#DIV/0!"],
+			["=CORREL(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=PEARSON(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=PEARSON(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=PEARSON(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=PEARSON(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=PEARSON(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=PEARSON(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=PEARSON(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=PEARSON(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=PEARSON(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=PEARSON(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=PEARSON(,)", "#VALUE!"],
+			["=PEARSON(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=PEARSON(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=PEARSON(3,5)", "#DIV/0!"],
+			["=PEARSON(\"a\",\"b\")", "#DIV/0!"],
+			["=PEARSON(TRUE,TRUE)", "#DIV/0!"],
+			["=PEARSON(\"3\",5)", "#DIV/0!"],
+			["=PEARSON(1/0,1/0)", "#DIV/0!"],
+			["=PEARSON(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=PEARSON(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=PEARSON(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=PEARSON(Data!$A$1:$A$2,Data!$G$1:$G$2)", 1],
+			["=PEARSON(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=PEARSON(Data!$A$1:$A$5,{1,4,9,16,30})", 0.9978800386966428],
+			["=PEARSON({2,3,5},{1,4,9})", 0.9989061072386721],
+			["=PEARSON({2,3,5},{1;4;9})", 0.9989061072386721],
+			["=PEARSON({2,\"a\",5},{1,4,9})", 1],
+			["=PEARSON({2,TRUE,5},{1,4,9})", 1],
+			["=PEARSON(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=PEARSON(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=PEARSON(Data!$C$1:$C$5,Data!$C$1:$C$5)", 1.0000000000000002],
+			["=PEARSON({3},{5})", "#DIV/0!"],
+			["=PEARSON(Data!$A$1,3)", "#DIV/0!"],
+			["=PEARSON(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=COVAR(Data!$A$1,Data!$A$2)", 0],
+			["=COVAR(Data!$A$1,Data!$A$1)", 0],
+			["=COVAR(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=COVAR(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=COVAR(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=COVAR(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=COVAR(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=COVAR(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=COVAR(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=COVAR(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=COVAR(,)", "#VALUE!"],
+			["=COVAR(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=COVAR(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=COVAR(3,5)", 0],
+			["=COVAR(\"a\",\"b\")", "#DIV/0!"],
+			["=COVAR(TRUE,TRUE)", "#DIV/0!"],
+			["=COVAR(\"3\",5)", "#DIV/0!"],
+			["=COVAR(1/0,1/0)", "#DIV/0!"],
+			["=COVAR(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=COVAR(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=COVAR(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=COVAR(Data!$A$1:$A$2,Data!$G$1:$G$2)", 0.75],
+			["=COVAR(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=COVAR(Data!$A$1:$A$5,{1,4,9,16,30})", 33],
+			["=COVAR({2,3,5},{1,4,9})", 4.111111111111112],
+			["=COVAR({2,3,5},{1;4;9})", 4.111111111111112],
+			["=COVAR({2,\"a\",5},{1,4,9})", 6],
+			["=COVAR({2,TRUE,5},{1,4,9})", 6],
+			["=COVAR(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=COVAR(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=COVAR(Data!$C$1:$C$5,Data!$C$1:$C$5)", 12.6875],
+			["=COVAR({3},{5})", 0],
+			["=COVAR(Data!$A$1,3)", 0],
+			["=COVAR(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$A$1,Data!$A$2)", 0],
+			["=_xlfn.COVARIANCE.P(Data!$A$1,Data!$A$1)", 0],
+			["=_xlfn.COVARIANCE.P(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.P(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.P(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(,)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.P(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.P(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.P(3,5)", 0],
+			["=_xlfn.COVARIANCE.P(\"a\",\"b\")", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(TRUE,TRUE)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(\"3\",5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(1/0,1/0)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=_xlfn.COVARIANCE.P(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=_xlfn.COVARIANCE.P(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=_xlfn.COVARIANCE.P(Data!$A$1:$A$2,Data!$G$1:$G$2)", 0.75],
+			["=_xlfn.COVARIANCE.P(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=_xlfn.COVARIANCE.P(Data!$A$1:$A$5,{1,4,9,16,30})", 33],
+			["=_xlfn.COVARIANCE.P({2,3,5},{1,4,9})", 4.111111111111112],
+			["=_xlfn.COVARIANCE.P({2,3,5},{1;4;9})", 4.111111111111112],
+			["=_xlfn.COVARIANCE.P({2,\"a\",5},{1,4,9})", 6],
+			["=_xlfn.COVARIANCE.P({2,TRUE,5},{1,4,9})", 6],
+			["=_xlfn.COVARIANCE.P(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.P(Data!$C$1:$C$5,Data!$C$1:$C$5)", 12.6875],
+			["=_xlfn.COVARIANCE.P({3},{5})", 0],
+			["=_xlfn.COVARIANCE.P(Data!$A$1,3)", 0],
+			["=_xlfn.COVARIANCE.P(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.S(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.S(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(,)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.S(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=_xlfn.COVARIANCE.S(3,5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(\"a\",\"b\")", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(TRUE,TRUE)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(\"3\",5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(1/0,1/0)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=_xlfn.COVARIANCE.S(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1:$A$2,Data!$G$1:$G$2)", 1.5],
+			["=_xlfn.COVARIANCE.S(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1:$A$5,{1,4,9,16,30})", 41.25],
+			["=_xlfn.COVARIANCE.S({2,3,5},{1,4,9})", 6.166666666666667],
+			["=_xlfn.COVARIANCE.S({2,3,5},{1;4;9})", 6.166666666666667],
+			["=_xlfn.COVARIANCE.S({2,\"a\",5},{1,4,9})", 12],
+			["=_xlfn.COVARIANCE.S({2,TRUE,5},{1,4,9})", 12],
+			["=_xlfn.COVARIANCE.S(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$C$1:$C$5,Data!$C$1:$C$5)", 16.916666666666668],
+			["=_xlfn.COVARIANCE.S({3},{5})", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1,3)", "#DIV/0!"],
+			["=_xlfn.COVARIANCE.S(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SLOPE(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=SLOPE(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=SLOPE(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=SLOPE(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=SLOPE(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=SLOPE(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=SLOPE(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=SLOPE(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=SLOPE(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=SLOPE(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=SLOPE(,)", "#VALUE!"],
+			["=SLOPE(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SLOPE(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=SLOPE(3,5)", "#DIV/0!"],
+			["=SLOPE(\"a\",\"b\")", "#DIV/0!"],
+			["=SLOPE(TRUE,TRUE)", "#DIV/0!"],
+			["=SLOPE(\"3\",5)", "#DIV/0!"],
+			["=SLOPE(1/0,1/0)", "#DIV/0!"],
+			["=SLOPE(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=SLOPE(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=SLOPE(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=SLOPE(Data!$A$1:$A$2,Data!$G$1:$G$2)", 0.3333333333333333],
+			["=SLOPE(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=SLOPE(Data!$A$1:$A$5,{1,4,9,16,30})", 0.3089887640449438],
+			["=SLOPE({2,3,5},{1,4,9})", 0.3775510204081633],
+			["=SLOPE({2,3,5},{1;4;9})", 0.3775510204081633],
+			["=SLOPE({2,\"a\",5},{1,4,9})", 0.375],
+			["=SLOPE({2,TRUE,5},{1,4,9})", 0.375],
+			["=SLOPE(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=SLOPE(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SLOPE(Data!$C$1:$C$5,Data!$C$1:$C$5)", 1],
+			["=SLOPE({3},{5})", "#DIV/0!"],
+			["=SLOPE(Data!$A$1,3)", "#DIV/0!"],
+			["=SLOPE(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=INTERCEPT(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=INTERCEPT(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=INTERCEPT(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=INTERCEPT(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=INTERCEPT(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=INTERCEPT(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=INTERCEPT(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=INTERCEPT(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=INTERCEPT(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=INTERCEPT(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=INTERCEPT(,)", "#VALUE!"],
+			["=INTERCEPT(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=INTERCEPT(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=INTERCEPT(3,5)", "#DIV/0!"],
+			["=INTERCEPT(\"a\",\"b\")", "#DIV/0!"],
+			["=INTERCEPT(TRUE,TRUE)", "#DIV/0!"],
+			["=INTERCEPT(\"3\",5)", "#DIV/0!"],
+			["=INTERCEPT(1/0,1/0)", "#DIV/0!"],
+			["=INTERCEPT(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=INTERCEPT(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=INTERCEPT(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=INTERCEPT(Data!$A$1:$A$2,Data!$G$1:$G$2)", 1.6666666666666667],
+			["=INTERCEPT(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=INTERCEPT(Data!$A$1:$A$5,{1,4,9,16,30})", 1.892134831460674],
+			["=INTERCEPT({2,3,5},{1,4,9})", 1.5714285714285714],
+			["=INTERCEPT({2,3,5},{1;4;9})", 1.5714285714285714],
+			["=INTERCEPT({2,\"a\",5},{1,4,9})", 1.625],
+			["=INTERCEPT({2,TRUE,5},{1,4,9})", 1.625],
+			["=INTERCEPT(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=INTERCEPT(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=INTERCEPT(Data!$C$1:$C$5,Data!$C$1:$C$5)", 0],
+			["=INTERCEPT({3},{5})", "#DIV/0!"],
+			["=INTERCEPT(Data!$A$1,3)", "#DIV/0!"],
+			["=INTERCEPT(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=RSQ(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=RSQ(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=RSQ(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=RSQ(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=RSQ(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=RSQ(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=RSQ(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=RSQ(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=RSQ(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=RSQ(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=RSQ(,)", "#VALUE!"],
+			["=RSQ(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=RSQ(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=RSQ(3,5)", "#DIV/0!"],
+			["=RSQ(\"a\",\"b\")", "#DIV/0!"],
+			["=RSQ(TRUE,TRUE)", "#DIV/0!"],
+			["=RSQ(\"3\",5)", "#DIV/0!"],
+			["=RSQ(1/0,1/0)", "#DIV/0!"],
+			["=RSQ(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=RSQ(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=RSQ(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=RSQ(Data!$A$1:$A$2,Data!$G$1:$G$2)", 1],
+			["=RSQ(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=RSQ(Data!$A$1:$A$5,{1,4,9,16,30})", 0.9957645716292133],
+			["=RSQ({2,3,5},{1,4,9})", 0.9978134110787173],
+			["=RSQ({2,3,5},{1;4;9})", 0.9978134110787173],
+			["=RSQ({2,\"a\",5},{1,4,9})", 1],
+			["=RSQ({2,TRUE,5},{1,4,9})", 1],
+			["=RSQ(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=RSQ(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=RSQ(Data!$C$1:$C$5,Data!$C$1:$C$5)", 1],
+			["=RSQ({3},{5})", "#DIV/0!"],
+			["=RSQ(Data!$A$1,3)", "#DIV/0!"],
+			["=RSQ(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=STEYX(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=STEYX(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=STEYX(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=STEYX(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=STEYX(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=STEYX(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=STEYX(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=STEYX(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=STEYX(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=STEYX(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=STEYX(,)", "#VALUE!"],
+			["=STEYX(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=STEYX(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=STEYX(3,5)", "#DIV/0!"],
+			["=STEYX(\"a\",\"b\")", "#DIV/0!"],
+			["=STEYX(TRUE,TRUE)", "#DIV/0!"],
+			["=STEYX(\"3\",5)", "#DIV/0!"],
+			["=STEYX(1/0,1/0)", "#DIV/0!"],
+			["=STEYX(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=STEYX(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=STEYX(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=STEYX(Data!$A$1:$A$2,Data!$G$1:$G$2)", "#DIV/0!"],
+			["=STEYX(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=STEYX(Data!$A$1:$A$5,{1,4,9,16,30})", 0.2688580372515525],
+			["=STEYX({2,3,5},{1,4,9})", 0.10101525445521399],
+			["=STEYX({2,3,5},{1;4;9})", 0.10101525445521399],
+			["=STEYX({2,\"a\",5},{1,4,9})", "#DIV/0!"],
+			["=STEYX({2,TRUE,5},{1,4,9})", "#DIV/0!"],
+			["=STEYX(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=STEYX(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=STEYX(Data!$C$1:$C$5,Data!$C$1:$C$5)", 0],
+			["=STEYX({3},{5})", "#DIV/0!"],
+			["=STEYX(Data!$A$1,3)", "#DIV/0!"],
+			["=STEYX(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=FORECAST(6,Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=FORECAST(6,Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=FORECAST(6,Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=FORECAST(6,Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=FORECAST(6,Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=FORECAST(6,Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=FORECAST(6,Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=FORECAST(6,Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=FORECAST(6,Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=FORECAST(6,Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=FORECAST(6,,)", "#VALUE!"],
+			["=FORECAST(6,,Data!$G$1:$G$5)", "#VALUE!"],
+			["=FORECAST(6,Data!$A$1:$A$5,)", "#VALUE!"],
+			["=FORECAST(6,3,5)", "#DIV/0!"],
+			["=FORECAST(6,\"a\",\"b\")", "#DIV/0!"],
+			["=FORECAST(6,TRUE,TRUE)", "#DIV/0!"],
+			["=FORECAST(6,\"3\",5)", "#DIV/0!"],
+			["=FORECAST(6,1/0,1/0)", "#DIV/0!"],
+			["=FORECAST(6,Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=FORECAST(6,Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=FORECAST(6,Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=FORECAST(6,Data!$A$1:$A$2,Data!$G$1:$G$2)", 3.666666666666667],
+			["=FORECAST(6,Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=FORECAST(6,Data!$A$1:$A$5,{1,4,9,16,30})", 3.746067415730337],
+			["=FORECAST(6,{2,3,5},{1,4,9})", 3.836734693877551],
+			["=FORECAST(6,{2,3,5},{1;4;9})", 3.836734693877551],
+			["=FORECAST(6,{2,\"a\",5},{1,4,9})", 3.875],
+			["=FORECAST(6,{2,TRUE,5},{1,4,9})", 3.875],
+			["=FORECAST(6,Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=FORECAST(6,Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FORECAST(6,Data!$C$1:$C$5,Data!$C$1:$C$5)", 6],
+			["=FORECAST(6,{3},{5})", "#DIV/0!"],
+			["=FORECAST(6,Data!$A$1,3)", "#DIV/0!"],
+			["=FORECAST(6,Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,,)", "#VALUE!"],
+			["=_xlfn.FORECAST.LINEAR(6,,Data!$G$1:$G$5)", "#VALUE!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1:$A$5,)", "#VALUE!"],
+			["=_xlfn.FORECAST.LINEAR(6,3,5)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,\"a\",\"b\")", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,TRUE,TRUE)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,\"3\",5)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,1/0,1/0)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1:$A$2,Data!$G$1:$G$2)", 3.666666666666667],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1:$A$5,{1,4,9,16,30})", 3.746067415730337],
+			["=_xlfn.FORECAST.LINEAR(6,{2,3,5},{1,4,9})", 3.836734693877551],
+			["=_xlfn.FORECAST.LINEAR(6,{2,3,5},{1;4;9})", 3.836734693877551],
+			["=_xlfn.FORECAST.LINEAR(6,{2,\"a\",5},{1,4,9})", 3.875],
+			["=_xlfn.FORECAST.LINEAR(6,{2,TRUE,5},{1,4,9})", 3.875],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$C$1:$C$5,Data!$C$1:$C$5)", 6],
+			["=_xlfn.FORECAST.LINEAR(6,{3},{5})", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1,3)", "#DIV/0!"],
+			["=_xlfn.FORECAST.LINEAR(6,Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$A$1,Data!$A$2)", -5],
+			["=SUMX2MY2(Data!$A$1,Data!$A$1)", 0],
+			["=SUMX2MY2(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=SUMX2MY2(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=SUMX2MY2(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2MY2(,)", "#VALUE!"],
+			["=SUMX2MY2(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMX2MY2(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=SUMX2MY2(3,5)", -16],
+			["=SUMX2MY2(\"a\",\"b\")", "#DIV/0!"],
+			["=SUMX2MY2(TRUE,TRUE)", "#DIV/0!"],
+			["=SUMX2MY2(\"3\",5)", "#DIV/0!"],
+			["=SUMX2MY2(1/0,1/0)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=SUMX2MY2(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2MY2(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2MY2(Data!$A$1:$A$2,Data!$G$1:$G$2)", -4],
+			["=SUMX2MY2(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=SUMX2MY2(Data!$A$1:$A$5,{1,4,9,16,30})", -1046],
+			["=SUMX2MY2({2,3,5},{1,4,9})", -60],
+			["=SUMX2MY2({2,3,5},{1;4;9})", -60],
+			["=SUMX2MY2({2,\"a\",5},{1,4,9})", -53],
+			["=SUMX2MY2({2,TRUE,5},{1,4,9})", -53],
+			["=SUMX2MY2(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2MY2(Data!$C$1:$C$5,Data!$C$1:$C$5)", 0],
+			["=SUMX2MY2({3},{5})", -16],
+			["=SUMX2MY2(Data!$A$1,3)", -5],
+			["=SUMX2MY2(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$A$1,Data!$A$2)", 13],
+			["=SUMX2PY2(Data!$A$1,Data!$A$1)", 8],
+			["=SUMX2PY2(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=SUMX2PY2(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=SUMX2PY2(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMX2PY2(,)", "#VALUE!"],
+			["=SUMX2PY2(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMX2PY2(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=SUMX2PY2(3,5)", 34],
+			["=SUMX2PY2(\"a\",\"b\")", "#DIV/0!"],
+			["=SUMX2PY2(TRUE,TRUE)", "#DIV/0!"],
+			["=SUMX2PY2(\"3\",5)", "#DIV/0!"],
+			["=SUMX2PY2(1/0,1/0)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=SUMX2PY2(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2PY2(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMX2PY2(Data!$A$1:$A$2,Data!$G$1:$G$2)", 30],
+			["=SUMX2PY2(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=SUMX2PY2(Data!$A$1:$A$5,{1,4,9,16,30})", 1462],
+			["=SUMX2PY2({2,3,5},{1,4,9})", 136],
+			["=SUMX2PY2({2,3,5},{1;4;9})", 136],
+			["=SUMX2PY2({2,\"a\",5},{1,4,9})", 111],
+			["=SUMX2PY2({2,TRUE,5},{1,4,9})", 111],
+			["=SUMX2PY2(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMX2PY2(Data!$C$1:$C$5,Data!$C$1:$C$5)", 366],
+			["=SUMX2PY2({3},{5})", 34],
+			["=SUMX2PY2(Data!$A$1,3)", 13],
+			["=SUMX2PY2(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SUMXMY2(Data!$A$1,Data!$A$2)", 1],
+			["=SUMXMY2(Data!$A$1,Data!$A$1)", 0],
+			["=SUMXMY2(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=SUMXMY2(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=SUMXMY2(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMXMY2(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMXMY2(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMXMY2(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=SUMXMY2(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=SUMXMY2(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=SUMXMY2(,)", "#VALUE!"],
+			["=SUMXMY2(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMXMY2(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=SUMXMY2(3,5)", 4],
+			["=SUMXMY2(\"a\",\"b\")", "#DIV/0!"],
+			["=SUMXMY2(TRUE,TRUE)", "#DIV/0!"],
+			["=SUMXMY2(\"3\",5)", "#DIV/0!"],
+			["=SUMXMY2(1/0,1/0)", "#DIV/0!"],
+			["=SUMXMY2(Data!$A$1:$A$5,Data!$A$1)", "#N/A"],
+			["=SUMXMY2(Data!$A$1,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMXMY2(Data!$C$3,Data!$G$1:$G$5)", "#N/A"],
+			["=SUMXMY2(Data!$A$1:$A$2,Data!$G$1:$G$2)", 2],
+			["=SUMXMY2(Data!$A$1:$A$2,Data!$G$1:$G$3)", "#N/A"],
+			["=SUMXMY2(Data!$A$1:$A$5,{1,4,9,16,30})", 460],
+			["=SUMXMY2({2,3,5},{1,4,9})", 18],
+			["=SUMXMY2({2,3,5},{1;4;9})", 18],
+			["=SUMXMY2({2,\"a\",5},{1,4,9})", 17],
+			["=SUMXMY2({2,TRUE,5},{1,4,9})", 17],
+			["=SUMXMY2(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=SUMXMY2(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMXMY2(Data!$C$1:$C$5,Data!$C$1:$C$5)", 0],
+			["=SUMXMY2({3},{5})", 4],
+			["=SUMXMY2(Data!$A$1,3)", 1],
+			["=SUMXMY2(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$A$2,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$A$1,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$C$3,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$C$3,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$A$1,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$D$3,Data!$A$1,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$F$3,Data!$A$1,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$E$1,Data!$E$1,2,1)", "#VALUE!"],
+			["=TTEST(Data!$E$1,Data!$A$1,2,1)", "#VALUE!"],
+			["=TTEST(Data!$B$3,Data!$A$1,2,1)", "#DIV/0!"],
+			["=TTEST(,,2,1)", "#VALUE!"],
+			["=TTEST(,Data!$G$1:$G$5,2,1)", "#VALUE!"],
+			["=TTEST(Data!$A$1:$A$5,,2,1)", "#VALUE!"],
+			["=TTEST(3,5,2,1)", "#DIV/0!"],
+			["=TTEST(\"a\",\"b\",2,1)", "#DIV/0!"],
+			["=TTEST(TRUE,TRUE,2,1)", "#DIV/0!"],
+			["=TTEST(\"3\",5,2,1)", "#DIV/0!"],
+			["=TTEST(1/0,1/0,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$A$1,2,1)", "#N/A"],
+			["=TTEST(Data!$A$1,Data!$G$1:$G$5,2,1)", "#N/A"],
+			["=TTEST(Data!$C$3,Data!$G$1:$G$5,2,1)", "#N/A"],
+			["=TTEST(Data!$A$1:$A$2,Data!$G$1:$G$2,2,1)", 1],
+			["=TTEST(Data!$A$1:$A$2,Data!$G$1:$G$3,2,1)", "#N/A"],
+			["=TTEST(Data!$A$1:$A$5,{1,4,9,16,30},2,1)", 0.14766560208739388],
+			["=TTEST({2,3,5},{1,4,9},2,1)", 0.45566894604818253],
+			["=TTEST({2,3,5},{1;4;9},2,1)", 0.45566894604818253],
+			["=TTEST({2,\"a\",5},{1,4,9},2,1)", 0.6559582607547387],
+			["=TTEST({2,TRUE,5},{1,4,9},2,1)", 0.6559582607547387],
+			["=TTEST(Data!$E$1:$E$5,Data!$E$1:$E$5,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$E$1:$E$5,Data!$G$1:$G$5,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$C$1:$C$5,Data!$C$1:$C$5,2,1)", "#DIV/0!"],
+			["=TTEST({3},{5},2,1)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,3,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$B$1:$B$5,2,1)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$A$2,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$A$1,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$C$3,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$C$3,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$A$1,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$D$3,Data!$A$1,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$F$3,Data!$A$1,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$E$1,Data!$E$1,2,2)", "#VALUE!"],
+			["=TTEST(Data!$E$1,Data!$A$1,2,2)", "#VALUE!"],
+			["=TTEST(Data!$B$3,Data!$A$1,2,2)", "#DIV/0!"],
+			["=TTEST(,,2,2)", "#VALUE!"],
+			["=TTEST(,Data!$G$1:$G$5,2,2)", "#VALUE!"],
+			["=TTEST(Data!$A$1:$A$5,,2,2)", "#VALUE!"],
+			["=TTEST(3,5,2,2)", "#DIV/0!"],
+			["=TTEST(\"a\",\"b\",2,2)", "#DIV/0!"],
+			["=TTEST(TRUE,TRUE,2,2)", "#DIV/0!"],
+			["=TTEST(\"3\",5,2,2)", "#DIV/0!"],
+			["=TTEST(1/0,1/0,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$A$1,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$2,Data!$G$1:$G$2,2,2)", 1],
+			["=TTEST(Data!$A$1:$A$2,Data!$G$1:$G$3,2,2)", 0.5268586623002178],
+			["=TTEST(Data!$A$1:$A$5,{1,4,9,16,30},2,2)", 0.2707116375129223],
+			["=TTEST({2,3,5},{1,4,9},2,2)", 0.6213082950374971],
+			["=TTEST({2,3,5},{1;4;9},2,2)", 0.6213082950374971],
+			["=TTEST({2,\"a\",5},{1,4,9},2,2)", 0.7406094027324392],
+			["=TTEST({2,TRUE,5},{1,4,9},2,2)", 0.7406094027324392],
+			["=TTEST(Data!$E$1:$E$5,Data!$E$1:$E$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$E$1:$E$5,Data!$G$1:$G$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$C$1:$C$5,Data!$C$1:$C$5,2,2)", 1],
+			["=TTEST({3},{5},2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,3,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$B$1:$B$5,2,2)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$A$2,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$A$1,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$C$3,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$C$3,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$A$1,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$D$3,Data!$A$1,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$F$3,Data!$A$1,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$E$1,Data!$E$1,1,3)", "#VALUE!"],
+			["=TTEST(Data!$E$1,Data!$A$1,1,3)", "#VALUE!"],
+			["=TTEST(Data!$B$3,Data!$A$1,1,3)", "#DIV/0!"],
+			["=TTEST(,,1,3)", "#VALUE!"],
+			["=TTEST(,Data!$G$1:$G$5,1,3)", "#VALUE!"],
+			["=TTEST(Data!$A$1:$A$5,,1,3)", "#VALUE!"],
+			["=TTEST(3,5,1,3)", "#DIV/0!"],
+			["=TTEST(\"a\",\"b\",1,3)", "#DIV/0!"],
+			["=TTEST(TRUE,TRUE,1,3)", "#DIV/0!"],
+			["=TTEST(\"3\",5,1,3)", "#DIV/0!"],
+			["=TTEST(1/0,1/0,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$A$1,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,Data!$G$1:$G$5,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$C$3,Data!$G$1:$G$5,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$2,Data!$G$1:$G$2,1,3)", 0.5],
+			["=TTEST(Data!$A$1:$A$2,Data!$G$1:$G$3,1,3)", 0.22644940599865146],
+			["=TTEST(Data!$A$1:$A$5,{1,4,9,16,30},1,3)", 0.1462244834073439],
+			["=TTEST({2,3,5},{1,4,9},1,3)", 0.31792846763416993],
+			["=TTEST({2,3,5},{1;4;9},1,3)", 0.31792846763416993],
+			["=TTEST({2,\"a\",5},{1,4,9},1,3)", 0.3512816508189128],
+			["=TTEST({2,TRUE,5},{1,4,9},1,3)", 0.3512816508189128],
+			["=TTEST(Data!$E$1:$E$5,Data!$E$1:$E$5,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$E$1:$E$5,Data!$G$1:$G$5,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$C$1:$C$5,Data!$C$1:$C$5,1,3)", 0.5],
+			["=TTEST({3},{5},1,3)", "#DIV/0!"],
+			["=TTEST(Data!$A$1,3,1,3)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$B$1:$B$5,1,3)", "#DIV/0!"],
+			["=FTEST(Data!$A$1,Data!$A$2)", "#DIV/0!"],
+			["=FTEST(Data!$A$1,Data!$A$1)", "#DIV/0!"],
+			["=FTEST(Data!$A$1,Data!$C$3)", "#DIV/0!"],
+			["=FTEST(Data!$C$3,Data!$C$3)", "#DIV/0!"],
+			["=FTEST(Data!$C$3,Data!$A$1)", "#DIV/0!"],
+			["=FTEST(Data!$D$3,Data!$A$1)", "#DIV/0!"],
+			["=FTEST(Data!$F$3,Data!$A$1)", "#DIV/0!"],
+			["=FTEST(Data!$E$1,Data!$E$1)", "#VALUE!"],
+			["=FTEST(Data!$E$1,Data!$A$1)", "#VALUE!"],
+			["=FTEST(Data!$B$3,Data!$A$1)", "#DIV/0!"],
+			["=FTEST(,)", "#VALUE!"],
+			["=FTEST(,Data!$G$1:$G$5)", "#VALUE!"],
+			["=FTEST(Data!$A$1:$A$5,)", "#VALUE!"],
+			["=FTEST(3,5)", "#DIV/0!"],
+			["=FTEST(\"a\",\"b\")", "#DIV/0!"],
+			["=FTEST(TRUE,TRUE)", "#DIV/0!"],
+			["=FTEST(\"3\",5)", "#DIV/0!"],
+			["=FTEST(1/0,1/0)", "#DIV/0!"],
+			["=FTEST(Data!$A$1:$A$5,Data!$A$1)", "#DIV/0!"],
+			["=FTEST(Data!$A$1,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(Data!$C$3,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(Data!$A$1:$A$2,Data!$G$1:$G$2)", 0.409665529398267],
+			["=FTEST(Data!$A$1:$A$2,Data!$G$1:$G$3)", 0.24556365272101746],
+			["=FTEST(Data!$A$1:$A$5,{1,4,9,16,30})", 0.04324962655753184],
+			["=FTEST({2,3,5},{1,4,9})", 0.25000000000000006],
+			["=FTEST({2,3,5},{1;4;9})", 0.25000000000000006],
+			["=FTEST({2,\"a\",5},{1,4,9})", 0.6959202057243531],
+			["=FTEST({2,TRUE,5},{1,4,9})", 0.6959202057243531],
+			["=FTEST(Data!$E$1:$E$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=FTEST(Data!$E$1:$E$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=FTEST(Data!$C$1:$C$5,Data!$C$1:$C$5)", 1],
+			["=FTEST({3},{5})", "#DIV/0!"],
+			["=FTEST(Data!$A$1,3)", "#DIV/0!"],
+			["=FTEST(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$G$1:$G$5,3,1)", "#NUM!"],
+			["=TTEST(Data!$A$1:$A$5,Data!$G$1:$G$3,2,1)", "#N/A"],
+			["=TTEST(Data!$A$1:$A$5,Data!$G$1:$G$3,2,2)", 0.7441289005243056],
+			["=TTEST(Data!$A$1:$A$5,Data!$G$1:$G$3,2,3)", 0.7584680836090185],
+			["=TTEST(Data!$A$1:$A$5,Data!$G$1:$G$5,2,4)", "#NUM!"]
+		]);
+	});
+
+	QUnit.test("Test: \"Argument values like Excel: other\"", function (assert) {
+		checkArgumentValues(assert, [
+			["=PRODUCT(3)", 3],
+			["=PRODUCT(1/0)", "#DIV/0!"],
+			["=PRODUCT(1,1/0)", "#DIV/0!"],
+			["=PRODUCT(\"a\")", "#VALUE!"],
+			["=PRODUCT(TRUE)", 1],
+			["=PRODUCT(\"3\")", 3],
+			["=PRODUCT(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=PRODUCT(Data!$C$1:$C$5)", 462],
+			["=PRODUCT(Data!$D$1:$D$5)", 462],
+			["=PRODUCT(Data!$E$1:$E$5)", 0],
+			["=PRODUCT(Data!$E$1)", 0],
+			["=PRODUCT(Data!$F$1:$F$5)", 462],
+			["=PRODUCT(2,,5)", 10],
+			["=PRODUCT({2,3,\"a\",TRUE})", 6],
+			["=GCD(3)", 3],
+			["=GCD(1/0)", "#DIV/0!"],
+			["=GCD(1,1/0)", "#DIV/0!"],
+			["=GCD(\"a\")", "#VALUE!"],
+			["=GCD(TRUE)", "#VALUE!"],
+			["=GCD(\"3\")", 3],
+			["=GCD(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=GCD(Data!$C$1:$C$5)", "#VALUE!"],
+			["=GCD(Data!$D$1:$D$5)", "#VALUE!"],
+			["=GCD(Data!$E$1:$E$5)", 0],
+			["=GCD(Data!$E$1)", "#VALUE!"],
+			["=GCD(Data!$F$1:$F$5)", 1],
+			["=GCD(2,,5)", 1],
+			["=GCD({2,3,\"a\",TRUE})", "#VALUE!"],
+			["=LCM(3)", 3],
+			["=LCM(1/0)", "#DIV/0!"],
+			["=LCM(1,1/0)", "#DIV/0!"],
+			["=LCM(\"a\")", "#VALUE!"],
+			["=LCM(TRUE)", "#VALUE!"],
+			["=LCM(\"3\")", 3],
+			["=LCM(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=LCM(Data!$C$1:$C$5)", "#VALUE!"],
+			["=LCM(Data!$D$1:$D$5)", "#VALUE!"],
+			["=LCM(Data!$E$1:$E$5)", 0],
+			["=LCM(Data!$E$1)", "#VALUE!"],
+			["=LCM(Data!$F$1:$F$5)", 462],
+			["=LCM(2,,5)", 10],
+			["=LCM({2,3,\"a\",TRUE})", "#VALUE!"],
+			["=MULTINOMIAL(3)", 1],
+			["=MULTINOMIAL(1/0)", "#DIV/0!"],
+			["=MULTINOMIAL(1,1/0)", "#DIV/0!"],
+			["=MULTINOMIAL(\"a\")", "#VALUE!"],
+			["=MULTINOMIAL(TRUE)", "#VALUE!"],
+			["=MULTINOMIAL(\"3\")", 1],
+			["=MULTINOMIAL(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MULTINOMIAL(Data!$C$1:$C$5)", "#VALUE!"],
+			["=MULTINOMIAL(Data!$D$1:$D$5)", "#VALUE!"],
+			["=MULTINOMIAL(Data!$E$1:$E$5)", 1],
+			["=MULTINOMIAL(Data!$E$1)", "#VALUE!"],
+			["=MULTINOMIAL(Data!$F$1:$F$5)", 27841990176000.027],
+			["=MULTINOMIAL(2,,5)", 20.99999999999997],
+			["=MULTINOMIAL({2,3,\"a\",TRUE})", "#VALUE!"],
+			["=AND(3)", "TRUE"],
+			["=AND(1/0)", "#DIV/0!"],
+			["=AND(1,1/0)", "#DIV/0!"],
+			["=AND(\"a\")", "#VALUE!"],
+			["=AND(TRUE)", "TRUE"],
+			["=AND(\"3\")", "#VALUE!"],
+			["=AND(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=AND(Data!$C$1:$C$5)", "TRUE"],
+			["=AND(Data!$D$1:$D$5)", "TRUE"],
+			["=AND(Data!$E$1:$E$5)", "#VALUE!"],
+			["=AND(Data!$E$1)", "#VALUE!"],
+			["=AND(Data!$F$1:$F$5)", "TRUE"],
+			["=AND(2,,5)", "FALSE"],
+			["=AND({2,3,\"a\",TRUE})", "TRUE"],
+			["=OR(3)", "TRUE"],
+			["=OR(1/0)", "#DIV/0!"],
+			["=OR(1,1/0)", "#DIV/0!"],
+			["=OR(\"a\")", "#VALUE!"],
+			["=OR(TRUE)", "TRUE"],
+			["=OR(\"3\")", "#VALUE!"],
+			["=OR(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=OR(Data!$C$1:$C$5)", "TRUE"],
+			["=OR(Data!$D$1:$D$5)", "TRUE"],
+			["=OR(Data!$E$1:$E$5)", "#VALUE!"],
+			["=OR(Data!$E$1)", "#VALUE!"],
+			["=OR(Data!$F$1:$F$5)", "TRUE"],
+			["=OR(2,,5)", "TRUE"],
+			["=OR({2,3,\"a\",TRUE})", "TRUE"],
+			["=_xlfn.XOR(3)", "TRUE"],
+			["=_xlfn.XOR(1/0)", "#DIV/0!"],
+			["=_xlfn.XOR(1,1/0)", "#DIV/0!"],
+			["=_xlfn.XOR(\"a\")", "#VALUE!"],
+			["=_xlfn.XOR(TRUE)", "TRUE"],
+			["=_xlfn.XOR(\"3\")", "#VALUE!"],
+			["=_xlfn.XOR(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=_xlfn.XOR(Data!$C$1:$C$5)", "FALSE"],
+			["=_xlfn.XOR(Data!$D$1:$D$5)", "TRUE"],
+			["=_xlfn.XOR(Data!$E$1:$E$5)", "#VALUE!"],
+			["=_xlfn.XOR(Data!$E$1)", "#VALUE!"],
+			["=_xlfn.XOR(Data!$F$1:$F$5)", "FALSE"],
+			["=_xlfn.XOR(2,,5)", "FALSE"],
+			["=_xlfn.XOR({2,3,\"a\",TRUE})", "TRUE"],
+			["=SUMPRODUCT(3)", 3],
+			["=SUMPRODUCT(1/0)", "#DIV/0!"],
+			["=SUMPRODUCT(1,1/0)", "#DIV/0!"],
+			["=SUMPRODUCT(\"a\")", 0],
+			["=SUMPRODUCT(TRUE)", 0],
+			["=SUMPRODUCT(\"3\")", 0],
+			["=SUMPRODUCT(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SUMPRODUCT(Data!$C$1:$C$5)", 23],
+			["=SUMPRODUCT(Data!$D$1:$D$5)", 23],
+			["=SUMPRODUCT(Data!$E$1:$E$5)", 0],
+			["=SUMPRODUCT(Data!$E$1)", "#VALUE!"],
+			["=SUMPRODUCT(Data!$F$1:$F$5)", 23],
+			["=SUMPRODUCT(2,,5)", "#VALUE!"],
+			["=SUMPRODUCT({2,3,\"a\",TRUE})", 5],
+			["=NPV(0.1,3)", 2.727272727272727],
+			["=NPV(0.1,1/0)", "#DIV/0!"],
+			["=NPV(0.1,1,1/0)", "#DIV/0!"],
+			["=NPV(0.1,\"a\")", "#VALUE!"],
+			["=NPV(0.1,TRUE)", 0.9090909090909091],
+			["=NPV(0.1,\"3\")", 2.727272727272727],
+			["=NPV(0.1,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=NPV(0.1,Data!$C$1:$C$5)", 17.06987227648384],
+			["=NPV(0.1,Data!$D$1:$D$5)", 17.06987227648384],
+			["=NPV(0.1,Data!$E$1:$E$5)", 0],
+			["=NPV(0.1,Data!$E$1)", 0],
+			["=NPV(0.1,Data!$F$1:$F$5)", 17.06987227648384],
+			["=NPV(0.1,2,,5)", 5.574755822689706],
+			["=NPV(0.1,{2,3,\"a\",TRUE})", 4.297520661157024],
+			["=ROWS(Data!$B$1:$B$5)", 5],
+			["=ROWS(Data!$C$1:$C$5)", 5],
+			["=ROWS(Data!$D$1:$D$5)", 5],
+			["=ROWS(Data!$E$1:$E$5)", 5],
+			["=ROWS(Data!$E$1)", 1],
+			["=ROWS(Data!$F$1:$F$5)", 5],
+			["=COLUMNS(Data!$B$1:$B$5)", 1],
+			["=COLUMNS(Data!$C$1:$C$5)", 1],
+			["=COLUMNS(Data!$D$1:$D$5)", 1],
+			["=COLUMNS(Data!$E$1:$E$5)", 1],
+			["=COLUMNS(Data!$E$1)", 1],
+			["=COLUMNS(Data!$F$1:$F$5)", 1],
+			["=MIRR(3,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(1/0,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(\"a\",0.1,0.1)", "#DIV/0!"],
+			["=MIRR(TRUE,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(\"3\",0.1,0.1)", "#DIV/0!"],
+			["=MIRR(Data!$B$1:$B$5,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(Data!$C$1:$C$5,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(Data!$D$1:$D$5,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(Data!$E$1:$E$5,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(Data!$E$1,0.1,0.1)", "#DIV/0!"],
+			["=MIRR(Data!$F$1:$F$5,0.1,0.1)", "#DIV/0!"],
+			["=MDETERM(3)", 3],
+			["=MDETERM(1/0)", "#DIV/0!"],
+			["=MDETERM(\"a\")", "#VALUE!"],
+			["=MDETERM(TRUE)", "#VALUE!"],
+			["=MDETERM(\"3\")", "#VALUE!"],
+			["=MDETERM(Data!$B$1:$B$5)", "#DIV/0!"],
+			["=MDETERM(Data!$C$1:$C$5)", "#VALUE!"],
+			["=MDETERM(Data!$D$1:$D$5)", "#VALUE!"],
+			["=MDETERM(Data!$E$1:$E$5)", "#VALUE!"],
+			["=MDETERM(Data!$E$1)", "#VALUE!"],
+			["=MDETERM(Data!$F$1:$F$5)", "#VALUE!"],
+			["=INDEX(Data!$B$1:$B$5,1)", 2],
+			["=INDEX(Data!$C$1:$C$5,1)", 2],
+			["=INDEX(Data!$D$1:$D$5,1)", 2],
+			["=INDEX(Data!$F$1:$F$5,1)", 2],
+			["=MATCH(3,Data!$B$1:$B$5,0)", 2],
+			["=MATCH(3,Data!$C$1:$C$5,0)", 2],
+			["=MATCH(3,Data!$D$1:$D$5,0)", 2],
+			["=MATCH(3,Data!$E$1:$E$5,0)", "#N/A"],
+			["=MATCH(3,Data!$E$1,0)", "#N/A"],
+			["=MATCH(3,Data!$F$1:$F$5,0)", 2],
+			["=LOOKUP(3,3)", 3],
+			["=LOOKUP(3,1/0)", "#DIV/0!"],
+			["=LOOKUP(3,Data!$B$1:$B$5)", 3],
+			["=LOOKUP(3,Data!$C$1:$C$5)", 3],
+			["=LOOKUP(3,Data!$D$1:$D$5)", 3],
+			["=LOOKUP(3,Data!$F$1:$F$5)", 3],
+			["=VLOOKUP(3,Data!$B$1:$B$5,1,FALSE)", 3],
+			["=VLOOKUP(3,Data!$C$1:$C$5,1,FALSE)", 3],
+			["=VLOOKUP(3,Data!$D$1:$D$5,1,FALSE)", 3],
+			["=VLOOKUP(3,Data!$F$1:$F$5,1,FALSE)", 3],
+			["=VLOOKUP(3,Data!$B$1:$B$5,2,FALSE)", "#REF!"],
+			["=VLOOKUP(3,Data!$C$1:$C$5,2,FALSE)", "#REF!"],
+			["=VLOOKUP(3,Data!$D$1:$D$5,2,FALSE)", "#REF!"],
+			["=VLOOKUP(3,Data!$F$1:$F$5,2,FALSE)", "#REF!"],
+			["=HLOOKUP(3,Data!$B$1:$B$5,1,FALSE)", "#N/A"],
+			["=HLOOKUP(3,Data!$C$1:$C$5,1,FALSE)", "#N/A"],
+			["=HLOOKUP(3,Data!$D$1:$D$5,1,FALSE)", "#N/A"],
+			["=HLOOKUP(3,Data!$E$1:$E$5,1,FALSE)", "#N/A"],
+			["=HLOOKUP(3,Data!$E$1,1,FALSE)", "#N/A"],
+			["=HLOOKUP(3,Data!$F$1:$F$5,1,FALSE)", "#N/A"],
+			["=SUMIF(Data!$A$1:$A$5,3)", 3],
+			["=SUMIF(Data!$A$1:$A$5,1/0)", 0],
+			["=SUMIF(Data!$A$1:$A$5,\"a\")", 0],
+			["=SUMIF(Data!$A$1:$A$5,TRUE)", 0],
+			["=SUMIF(Data!$A$1:$A$5,\"3\")", 3],
+			["=SUMIF(Data!$A$1:$A$5,Data!$B$1:$B$5)", 0],
+			["=SUMIF(Data!$A$1:$A$5,Data!$C$1:$C$5)", 0],
+			["=SUMIF(Data!$A$1:$A$5,Data!$D$1:$D$5)", 0],
+			["=SUMIF(Data!$A$1:$A$5,Data!$E$1:$E$5)", 0],
+			["=SUMIF(Data!$A$1:$A$5,Data!$E$1)", 0],
+			["=SUMIF(Data!$A$1:$A$5,Data!$F$1:$F$5)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,3)", 1],
+			["=COUNTIF(Data!$A$1:$A$5,1/0)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,\"a\")", 0],
+			["=COUNTIF(Data!$A$1:$A$5,TRUE)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,\"3\")", 1],
+			["=COUNTIF(Data!$A$1:$A$5,Data!$B$1:$B$5)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,Data!$C$1:$C$5)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,Data!$D$1:$D$5)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,Data!$E$1:$E$5)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,Data!$E$1)", 0],
+			["=COUNTIF(Data!$A$1:$A$5,Data!$F$1:$F$5)", 0],
+			["=AVERAGEIF(Data!$A$1:$A$5,3)", 3],
+			["=AVERAGEIF(Data!$A$1:$A$5,1/0)", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,\"a\")", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,TRUE)", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,\"3\")", 3],
+			["=AVERAGEIF(Data!$A$1:$A$5,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,Data!$C$1:$C$5)", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,Data!$D$1:$D$5)", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,Data!$E$1:$E$5)", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,Data!$E$1)", "#DIV/0!"],
+			["=AVERAGEIF(Data!$A$1:$A$5,Data!$F$1:$F$5)", "#DIV/0!"],
+			["=FVSCHEDULE(1,3)", 4],
+			["=FVSCHEDULE(1,1/0)", "#DIV/0!"],
+			["=FVSCHEDULE(1,\"a\")", "#VALUE!"],
+			["=FVSCHEDULE(1,TRUE)", "#VALUE!"],
+			["=FVSCHEDULE(1,\"3\")", 4],
+			["=FVSCHEDULE(1,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=FVSCHEDULE(1,Data!$C$1:$C$5)", "#VALUE!"],
+			["=FVSCHEDULE(1,Data!$D$1:$D$5)", "#VALUE!"],
+			["=FVSCHEDULE(1,Data!$E$1:$E$5)", 1],
+			["=FVSCHEDULE(1,Data!$E$1)", 1],
+			["=FVSCHEDULE(1,Data!$F$1:$F$5)", "#VALUE!"],
+			["=SERIESSUM(2,1,1,3)", 6],
+			["=SERIESSUM(2,1,1,1/0)", "#DIV/0!"],
+			["=SERIESSUM(2,1,1,\"a\")", "#VALUE!"],
+			["=SERIESSUM(2,1,1,TRUE)", "#VALUE!"],
+			["=SERIESSUM(2,1,1,\"3\")", 6],
+			["=SERIESSUM(2,1,1,Data!$B$1:$B$5)", "#DIV/0!"],
+			["=SERIESSUM(2,1,1,Data!$C$1:$C$5)", "#VALUE!"],
+			["=SERIESSUM(2,1,1,Data!$D$1:$D$5)", "#VALUE!"],
+			["=SERIESSUM(2,1,1,Data!$E$1:$E$5)", 0],
+			["=SUMPRODUCT(3,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMPRODUCT(1/0,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMPRODUCT(\"a\",Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMPRODUCT(TRUE,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMPRODUCT(\"3\",Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMPRODUCT(Data!$B$1:$B$5,Data!$G$1:$G$5)", "#DIV/0!"],
+			["=SUMPRODUCT(Data!$C$1:$C$5,Data!$G$1:$G$5)", 456],
+			["=SUMPRODUCT(Data!$D$1:$D$5,Data!$G$1:$G$5)", 456],
+			["=SUMPRODUCT(Data!$E$1:$E$5,Data!$G$1:$G$5)", 0],
+			["=SUMPRODUCT(Data!$E$1,Data!$G$1:$G$5)", "#VALUE!"],
+			["=SUMPRODUCT(Data!$F$1:$F$5,Data!$G$1:$G$5)", 456],
+			["=NPV(3,1,2)", 0.375],
+			["=NPV(1/0,1,2)", "#DIV/0!"],
+			["=NPV(\"a\",1,2)", "#VALUE!"],
+			["=NPV(TRUE,1,2)", 1],
+			["=NPV(\"3\",1,2)", 0.375],
+			["=NPV(Data!$B$1:$B$5,1,2)", "#VALUE!"],
+			["=NPV(Data!$C$1:$C$5,1,2)", "#VALUE!"],
+			["=NPV(Data!$D$1:$D$5,1,2)", "#VALUE!"],
+			["=NPV(Data!$E$1:$E$5,1,2)", "#VALUE!"],
+			["=NPV(Data!$E$1,1,2)", 3],
+			["=NPV(Data!$F$1:$F$5,1,2)", "#VALUE!"],
+			["=PMT(3,10,100)", -300.00028610256777],
+			["=PMT(1/0,10,100)", "#DIV/0!"],
+			["=PMT(\"a\",10,100)", "#VALUE!"],
+			["=PMT(TRUE,10,100)", -100.09775171065493],
+			["=PMT(\"3\",10,100)", -300.00028610256777],
+			["=PMT(Data!$B$1:$B$5,10,100)", "#VALUE!"],
+			["=PMT(Data!$C$1:$C$5,10,100)", "#VALUE!"],
+			["=PMT(Data!$D$1:$D$5,10,100)", "#VALUE!"],
+			["=PMT(Data!$E$1:$E$5,10,100)", "#VALUE!"],
+			["=PMT(Data!$E$1,10,100)", -10],
+			["=PMT(Data!$F$1:$F$5,10,100)", "#VALUE!"],
+			["=ROUND(3,1)", 3],
+			["=ROUND(1/0,1)", "#DIV/0!"],
+			["=ROUND(\"a\",1)", "#VALUE!"],
+			["=ROUND(TRUE,1)", 1],
+			["=ROUND(\"3\",1)", 3],
+			["=ROUND(Data!$B$1:$B$5,1)", "#VALUE!"],
+			["=ROUND(Data!$C$1:$C$5,1)", "#VALUE!"],
+			["=ROUND(Data!$D$1:$D$5,1)", "#VALUE!"],
+			["=ROUND(Data!$E$1:$E$5,1)", "#VALUE!"],
+			["=ROUND(Data!$E$1,1)", 0],
+			["=ROUND(Data!$F$1:$F$5,1)", "#VALUE!"],
+			["=POWER(3,2)", 9],
+			["=POWER(1/0,2)", "#DIV/0!"],
+			["=POWER(\"a\",2)", "#VALUE!"],
+			["=POWER(TRUE,2)", 1],
+			["=POWER(\"3\",2)", 9],
+			["=POWER(Data!$B$1:$B$5,2)", "#VALUE!"],
+			["=POWER(Data!$C$1:$C$5,2)", "#VALUE!"],
+			["=POWER(Data!$D$1:$D$5,2)", "#VALUE!"],
+			["=POWER(Data!$E$1:$E$5,2)", "#VALUE!"],
+			["=POWER(Data!$E$1,2)", 0],
+			["=POWER(Data!$F$1:$F$5,2)", "#VALUE!"],
+			["=SQRT(3)", 1.7320508075688772],
+			["=SQRT(1/0)", "#DIV/0!"],
+			["=SQRT(\"a\")", "#VALUE!"],
+			["=SQRT(TRUE)", 1],
+			["=SQRT(\"3\")", 1.7320508075688772],
+			["=SQRT(Data!$B$1:$B$5)", "#VALUE!"],
+			["=SQRT(Data!$C$1:$C$5)", "#VALUE!"],
+			["=SQRT(Data!$D$1:$D$5)", "#VALUE!"],
+			["=SQRT(Data!$E$1:$E$5)", "#VALUE!"],
+			["=SQRT(Data!$E$1)", 0],
+			["=SQRT(Data!$F$1:$F$5)", "#VALUE!"],
+			["=LEN(3)", 1],
+			["=LEN(1/0)", "#DIV/0!"],
+			["=LEN(\"a\")", 1],
+			["=LEN(TRUE)", 4],
+			["=LEN(\"3\")", 1],
+			["=LEN(Data!$B$1:$B$5)", "#VALUE!"],
+			["=LEN(Data!$C$1:$C$5)", "#VALUE!"],
+			["=LEN(Data!$D$1:$D$5)", "#VALUE!"],
+			["=LEN(Data!$E$1:$E$5)", "#VALUE!"],
+			["=LEN(Data!$E$1)", 0],
+			["=LEN(Data!$F$1:$F$5)", "#VALUE!"],
+			["=N(3)", 3],
+			["=N(1/0)", "#DIV/0!"],
+			["=N(\"a\")", 0],
+			["=N(TRUE)", 1],
+			["=N(\"3\")", 0],
+			["=N(Data!$E$1)", 0],
+			["=T(3)", ""],
+			["=T(1/0)", "#DIV/0!"],
+			["=T(\"a\")", "a"],
+			["=T(TRUE)", ""],
+			["=T(\"3\")", "3"],
+			["=T(Data!$B$1:$B$5)", ""],
+			["=T(Data!$C$1:$C$5)", ""],
+			["=T(Data!$D$1:$D$5)", ""],
+			["=T(Data!$E$1:$E$5)", ""],
+			["=T(Data!$E$1)", ""],
+			["=T(Data!$F$1:$F$5)", ""],
+			["=ISERROR(3)", "FALSE"],
+			["=ISERROR(1/0)", "TRUE"],
+			["=ISERROR(\"a\")", "FALSE"],
+			["=ISERROR(TRUE)", "FALSE"],
+			["=ISERROR(\"3\")", "FALSE"],
+			["=ISERROR(Data!$B$1:$B$5)", "TRUE"],
+			["=ISERROR(Data!$C$1:$C$5)", "TRUE"],
+			["=ISERROR(Data!$D$1:$D$5)", "TRUE"],
+			["=ISERROR(Data!$E$1:$E$5)", "TRUE"],
+			["=ISERROR(Data!$E$1)", "FALSE"],
+			["=ISERROR(Data!$F$1:$F$5)", "TRUE"],
+			["=ISNUMBER(3)", "TRUE"],
+			["=ISNUMBER(1/0)", "FALSE"],
+			["=ISNUMBER(\"a\")", "FALSE"],
+			["=ISNUMBER(TRUE)", "FALSE"],
+			["=ISNUMBER(\"3\")", "FALSE"],
+			["=ISNUMBER(Data!$B$1:$B$5)", "FALSE"],
+			["=ISNUMBER(Data!$C$1:$C$5)", "FALSE"],
+			["=ISNUMBER(Data!$D$1:$D$5)", "FALSE"],
+			["=ISNUMBER(Data!$E$1:$E$5)", "FALSE"],
+			["=ISNUMBER(Data!$E$1)", "FALSE"],
+			["=ISNUMBER(Data!$F$1:$F$5)", "FALSE"],
+			["=VALUE(3)", 3],
+			["=VALUE(1/0)", "#DIV/0!"],
+			["=VALUE(\"a\")", "#VALUE!"],
+			["=VALUE(TRUE)", "#VALUE!"],
+			["=VALUE(\"3\")", 3],
+			["=VALUE(Data!$B$1:$B$5)", "#VALUE!"],
+			["=VALUE(Data!$C$1:$C$5)", "#VALUE!"],
+			["=VALUE(Data!$D$1:$D$5)", "#VALUE!"],
+			["=VALUE(Data!$E$1:$E$5)", "#VALUE!"],
+			["=VALUE(Data!$E$1)", 0],
+			["=VALUE(Data!$F$1:$F$5)", "#VALUE!"],
+			["=ABS(3)", 3],
+			["=ABS(1/0)", "#DIV/0!"],
+			["=ABS(\"a\")", "#VALUE!"],
+			["=ABS(TRUE)", 1],
+			["=ABS(\"3\")", 3],
+			["=ABS(Data!$B$1:$B$5)", "#VALUE!"],
+			["=ABS(Data!$C$1:$C$5)", "#VALUE!"],
+			["=ABS(Data!$D$1:$D$5)", "#VALUE!"],
+			["=ABS(Data!$E$1:$E$5)", "#VALUE!"],
+			["=ABS(Data!$E$1)", 0],
+			["=ABS(Data!$F$1:$F$5)", "#VALUE!"],
+			["=MOD(3,2)", 1],
+			["=MOD(1/0,2)", "#DIV/0!"],
+			["=MOD(\"a\",2)", "#VALUE!"],
+			["=MOD(TRUE,2)", 1],
+			["=MOD(\"3\",2)", 1],
+			["=MOD(Data!$B$1:$B$5,2)", "#VALUE!"],
+			["=MOD(Data!$C$1:$C$5,2)", "#VALUE!"],
+			["=MOD(Data!$D$1:$D$5,2)", "#VALUE!"],
+			["=MOD(Data!$E$1:$E$5,2)", "#VALUE!"],
+			["=MOD(Data!$E$1,2)", 0],
+			["=MOD(Data!$F$1:$F$5,2)", "#VALUE!"],
+			["=INT(3)", 3],
+			["=INT(1/0)", "#DIV/0!"],
+			["=INT(\"a\")", "#VALUE!"],
+			["=INT(TRUE)", 1],
+			["=INT(\"3\")", 3],
+			["=INT(Data!$B$1:$B$5)", "#VALUE!"],
+			["=INT(Data!$C$1:$C$5)", "#VALUE!"],
+			["=INT(Data!$D$1:$D$5)", "#VALUE!"],
+			["=INT(Data!$E$1:$E$5)", "#VALUE!"],
+			["=INT(Data!$E$1)", 0],
+			["=INT(Data!$F$1:$F$5)", "#VALUE!"]
+		]);
+	});
+
+	// Ordinary functions with unusual argument values, as computed by desktop Excel. Same data columns as checkArgumentValues.
+	const checkOrdinaryFunctions = function (assert, rows) {
+		const columns = {A: [2, 3, 5, 7, 11], B: [2, 3, "=1/0", 7, 11], C: [2, 3, "a", 7, 11], D: [2, 3, "TRUE", 7, 11], F: [2, 3, "'3", 7, 11], G: [1, 4, 9, 16, 30]};
+		const bbox = new Asc.Range(10, 19, 10, 19);
+		const types = AscCommonExcel.cElementType;
+		Object.keys(columns).forEach(function (column) {
+			columns[column].forEach(function (value, index) {
+				ws.getRange2(column + (index + 1)).setValue(String(value));
+			});
+		});
+		rows.forEach(function (row) {
+			const parsed = new AscCommonExcel.parserFormula(row[0].substring(1).replace(/Data!/g, ws.getName() + "!"), new AscCommonExcel.CCellWithFormula(ws, 19, 10), ws);
+			parsed.legacyImplicit = true;
+			let actual = "PARSE ERROR";
+			try {
+				if (parsed.parse()) {
+					let value = parsed.calculate(null, bbox);
+					if (value.type === types.array) {
+						value = value.getElementRowCol(0, 0);
+					} else if (value.type === types.cellsRange || value.type === types.cellsRange3D) {
+						value = value.cross(bbox, ws);
+					}
+					if (value.type === types.cell || value.type === types.cell3D) {
+						value = value.getValue();
+					}
+					actual = value.type === types.bool ? value.toBool() : value.type === types.empty ? 0 : value.getValue();
+				}
+			} catch (e) {
+				actual = "THROW " + e.message;
+			}
+			const expected = row[1];
+			const same = typeof expected === "number" ? typeof actual === "number" && Math.abs(actual - expected) <= 1e-6 * Math.max(1e-3, Math.abs(expected)) : actual === expected;
+			assert.ok(same, row[0].replace(/Data!|[$]|_xlfn[.]/g, "") + " expected " + expected + ", got " + actual);
+		});
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	};
+
+	QUnit.test("Test: \"Ordinary functions like Excel: dateandtime\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=DAYS360(45000,45400,\"\")", "#VALUE!"],
+			["=DAYS360(45000,45400,\"3\")", "#VALUE!"],
+			["=DAYS360(45000,45400,\"a\")", "#VALUE!"],
+			["=DAYS360(45000,45400,Data!$C$3)", "#VALUE!"],
+			["=DAYS360(45000,45400,Data!$F$3)", "#VALUE!"],
+			["=HOUR(1E+10)", "#NUM!"],
+			["=HOUR(Data!$E$1)", 0],
+			["=HOUR(Data!$F$3)", 0],
+			["=MINUTE(1E+10)", "#NUM!"],
+			["=MINUTE(Data!$E$1)", 0],
+			["=MINUTE(Data!$F$3)", 0],
+			["=NETWORKDAYS(1E+10,45030,45010)", "#NUM!"],
+			["=NETWORKDAYS(45000,1E+10,45010)", "#NUM!"],
+			["=NETWORKDAYS(45000,45030,\"\")", "#VALUE!"],
+			["=NETWORKDAYS(45000,45030,\"a\")", "#VALUE!"],
+			["=NETWORKDAYS(45000,45030,-2)", "#NUM!"],
+			["=NETWORKDAYS(45000,45030,1/0)", "#DIV/0!"],
+			["=NETWORKDAYS(45000,45030,1E+10)", "#NUM!"],
+			["=NETWORKDAYS(45000,45030,Data!$C$3)", "#VALUE!"],
+			["=NETWORKDAYS.INTL(1E+10,45030,2,45010)", "#NUM!"],
+			["=NETWORKDAYS.INTL(45000,1E+10,2,45010)", "#NUM!"],
+			["=NETWORKDAYS.INTL(45000,45030,,45010)", 23],
+			["=NETWORKDAYS.INTL(45000,45030,1.5,45010)", 23],
+			["=NETWORKDAYS.INTL(45000,45030,2,\"\")", "#VALUE!"],
+			["=NETWORKDAYS.INTL(45000,45030,2,\"a\")", "#VALUE!"],
+			["=NETWORKDAYS.INTL(45000,45030,2,-2)", "#NUM!"],
+			["=NETWORKDAYS.INTL(45000,45030,2,1/0)", "#DIV/0!"],
+			["=NETWORKDAYS.INTL(45000,45030,2,1E+10)", "#NUM!"],
+			["=NETWORKDAYS.INTL(45000,45030,2,Data!$C$3)", "#VALUE!"],
+			["=NETWORKDAYS.INTL(45000,45030,TRUE,45010)", 23],
+			["=SECOND(1E+10)", "#NUM!"],
+			["=SECOND(Data!$E$1)", 0],
+			["=SECOND(Data!$F$3)", 0],
+			["=TIME(10,1E+10,15)", "#NUM!"],
+			["=TIME(10,30,1E+10)", "#NUM!"],
+			["=TIME(1E+10,30,15)", "#NUM!"],
+			["=WEEKDAY(45000,1.5)", 4],
+			["=WEEKNUM(45000,1.5)", 11],
+			["=WORKDAY(45000,10,\"\")", "#VALUE!"],
+			["=WORKDAY(45000,10,\"a\")", "#VALUE!"],
+			["=WORKDAY(45000,10,-2)", "#NUM!"],
+			["=WORKDAY(45000,10,1/0)", "#DIV/0!"],
+			["=WORKDAY(45000,10,1E+10)", "#NUM!"],
+			["=WORKDAY(45000,10,Data!$C$3)", "#VALUE!"],
+			["=WORKDAY.INTL(45000,10,,45010)", 45014],
+			["=WORKDAY.INTL(45000,10,2,\"\")", "#VALUE!"],
+			["=WORKDAY.INTL(45000,10,2,\"a\")", "#VALUE!"],
+			["=WORKDAY.INTL(45000,10,2,-2)", "#NUM!"],
+			["=WORKDAY.INTL(45000,10,2,1/0)", "#DIV/0!"],
+			["=WORKDAY.INTL(45000,10,2,1E+10)", "#NUM!"],
+			["=WORKDAY.INTL(45000,10,2,Data!$C$3)", "#VALUE!"],
+			["=WORKDAY.INTL(45000,10,TRUE,45010)", 45014],
+			["=YEARFRAC(45000,45400,1.5)", 1.094391244870041],
+			["=_xlfn.DAYS(1E+10,45000)", "#NUM!"],
+			["=_xlfn.DAYS(45400,1E+10)", "#NUM!"]
+		]);
+	});
+
+	QUnit.test("Test: \"Ordinary functions like Excel: engineering\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=_xlfn.BITAND(1.5,10)", "#NUM!"],
+			["=_xlfn.BITAND(12,1.5)", "#NUM!"],
+			["=_xlfn.BITLSHIFT(1.5,2)", "#NUM!"],
+			["=_xlfn.BITOR(1.5,10)", "#NUM!"],
+			["=_xlfn.BITOR(12,1.5)", "#NUM!"],
+			["=_xlfn.BITOR(12,1E+10)", 10000000012],
+			["=_xlfn.BITOR(1E+10,10)", 10000000010],
+			["=_xlfn.BITRSHIFT(1.5,2)", "#NUM!"],
+			["=_xlfn.BITXOR(1.5,10)", "#NUM!"],
+			["=_xlfn.BITXOR(12,1.5)", "#NUM!"],
+			["=_xlfn.BITXOR(12,1E+10)", 10000000012],
+			["=_xlfn.BITXOR(1E+10,10)", 10000000010]
+		]);
+	});
+
+	QUnit.test("Test: \"Ordinary functions like Excel: financial\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=ACCRINTM(-2,45300,0.05,1000,1)", "#NUM!"],
+			["=ACCRINTM(45000,45300,\"3\",1000,1)", 2465.753424657534],
+			["=ACCRINTM(45000,45300,0.05,\"3\",1)", 0.12328767123287672],
+			["=ACCRINTM(45000,45300,0.05,,1)", 41.0958904109589],
+			["=ACCRINTM(45000,45300,0.05,1.5,1)", 0.06164383561643836],
+			["=ACCRINTM(45000,45300,0.05,1000,1)", 41.0958904109589],
+			["=ACCRINTM(45000,45300,0.05,1000,1.5)", 41.0958904109589],
+			["=ACCRINTM(45000,45300,0.05,1E+10,1)", 410958904.10958904],
+			["=ACCRINTM(45000,45300,0.05,3,1)", 0.12328767123287672],
+			["=ACCRINTM(45000,45300,0.05,Data!$F$3,1)", 0.12328767123287672],
+			["=ACCRINTM(45000,45300,1.5,1000,1)", 1232.876712328767],
+			["=ACCRINTM(45000,45300,1E+10,1000,1)", 8219178082191.78],
+			["=ACCRINTM(45000,45300,3,1000,1)", 2465.753424657534],
+			["=ACCRINTM(45000,45300,Data!$F$3,1000,1)", 2465.753424657534],
+			["=CUMPRINC(0.05,1.5,1000,1,3,0)", "#NUM!"],
+			["=DB(\"3\",100,5,2,6)", -4.5963840000000005],
+			["=DB(-2,100,5,2,6)", "#NUM!"],
+			["=DB(1.5,100,5,2,6)", -3.272892],
+			["=DB(1000,100,5,0,6)", "#NUM!"],
+			["=DB(1000,100,5,Data!$E$1,6)", "#NUM!"],
+			["=DB(1000,1E+10,5,2,6)", -314982.0805],
+			["=DB(3,100,5,2,6)", -4.5963840000000005],
+			["=DB(Data!$D$3,100,5,2,6)", -2.655072],
+			["=DB(Data!$F$3,100,5,2,6)", -4.5963840000000005],
+			["=DB(TRUE,100,5,2,6)", -2.655072],
+			["=DDB(,100,5,2,2)", 0],
+			["=DDB(0,100,5,2,2)", 0],
+			["=DDB(1000,,5,2,2)", 240],
+			["=DDB(1000,0,5,2,2)", 240],
+			["=DDB(1000,Data!$E$1,5,2,2)", 240],
+			["=DDB(Data!$E$1,100,5,2,2)", 0],
+			["=DISC(45000,45300,\"3\",100,1)", 1.1801666666666666],
+			["=DISC(45000,45300,1.5,100,1)", 1.1984166666666665],
+			["=DISC(45000,45300,1E+10,100,1)", -121666665.44999999],
+			["=DISC(45000,45300,3,100,1)", 1.1801666666666666],
+			["=DISC(45000,45300,97,\"3\",1)", -38.12222222222222],
+			["=DISC(45000,45300,97,1.5,1)", -77.46111111111111],
+			["=DISC(45000,45300,97,100,1)", 0.03650000000000003],
+			["=DISC(45000,45300,97,100,1.5)", 0.03650000000000003],
+			["=DISC(45000,45300,97,1E+10,1)", 1.2166666548649998],
+			["=DISC(45000,45300,97,3,1)", -38.12222222222222],
+			["=DISC(45000,45300,97,Data!$F$3,1)", -38.12222222222222],
+			["=DISC(45000,45300,Data!$F$3,100,1)", 1.1801666666666666],
+			["=FV(0.05,10,-100,0,Data!$A$1:$A$5)", "#VALUE!"],
+			["=FV(0.05,10,-100,Data!$A$1:$A$5,0)", "#VALUE!"],
+			["=FV(0.05,10,Data!$A$1:$A$5,0,0)", "#VALUE!"],
+			["=FV(0.05,Data!$A$1:$A$5,-100,0,0)", "#VALUE!"],
+			["=FV(Data!$A$1:$A$5,10,-100,0,0)", "#VALUE!"],
+			["=INTRATE(45000,45300,\"3\",100,1)", 39.33888888888889],
+			["=INTRATE(45000,45300,1.5,100,1)", 79.89444444444445],
+			["=INTRATE(45000,45300,1E+10,100,1)", -1.2166666544999998],
+			["=INTRATE(45000,45300,3,100,1)", 39.33888888888889],
+			["=INTRATE(45000,45300,97,\"3\",1)", -1.179037800687285],
+			["=INTRATE(45000,45300,97,1.5,1)", -1.197852233676976],
+			["=INTRATE(45000,45300,97,100,1)", 0.03762886597938144],
+			["=INTRATE(45000,45300,97,100,1.5)", 0.03762886597938144],
+			["=INTRATE(45000,45300,97,1E+10,1)", 125429552.04793814],
+			["=INTRATE(45000,45300,97,3,1)", -1.179037800687285],
+			["=INTRATE(45000,45300,97,Data!$F$3,1)", -1.179037800687285],
+			["=INTRATE(45000,45300,Data!$F$3,100,1)", 39.33888888888889],
+			["=IPMT(0.05,2,10,1000,0,\"3\")", -43.833115477835385],
+			["=IPMT(0.05,2,10,1000,0,-2)", -43.833115477835385],
+			["=IPMT(0.05,2,10,1000,0,1.5)", -43.833115477835385],
+			["=IPMT(0.05,2,10,1000,0,1E+10)", -43.833115477835385],
+			["=IPMT(0.05,2,10,1000,0,3)", -43.833115477835385],
+			["=IPMT(0.05,2,10,1000,0,Data!$F$3)", -43.833115477835385],
+			["=NPER(0.05,-100,700,0,\"3\")", 8.31038622252056],
+			["=NPER(0.05,-100,700,0,-2)", 8.31038622252056],
+			["=NPER(0.05,-100,700,0,1.5)", 8.31038622252056],
+			["=NPER(0.05,-100,700,0,1E+10)", 8.31038622252056],
+			["=NPER(0.05,-100,700,0,3)", 8.31038622252056],
+			["=NPER(0.05,-100,700,0,Data!$F$3)", 8.31038622252056],
+			["=PMT(0.05,10,1000,0,\"3\")", -123.33769044329205],
+			["=PMT(0.05,10,1000,0,-2)", -123.33769044329205],
+			["=PMT(0.05,10,1000,0,1.5)", -123.33769044329205],
+			["=PMT(0.05,10,1000,0,1E+10)", -123.33769044329205],
+			["=PMT(0.05,10,1000,0,3)", -123.33769044329205],
+			["=PMT(0.05,10,1000,0,Data!$F$3)", -123.33769044329205],
+			["=PPMT(0.05,2,10,1000,0,\"3\")", -79.50457496545665],
+			["=PPMT(0.05,2,10,1000,0,-2)", -79.50457496545665],
+			["=PPMT(0.05,2,10,1000,0,1.5)", -79.50457496545665],
+			["=PPMT(0.05,2,10,1000,0,1E+10)", -79.50457496545665],
+			["=PPMT(0.05,2,10,1000,0,3)", -79.50457496545665],
+			["=PPMT(0.05,2,10,1000,0,Data!$F$3)", -79.50457496545665],
+			["=PV(0.05,10,-100,0,\"3\")", 810.7821675644054],
+			["=PV(0.05,10,-100,0,-2)", 810.7821675644054],
+			["=PV(0.05,10,-100,0,1.5)", 810.7821675644054],
+			["=PV(0.05,10,-100,0,1E+10)", 810.7821675644054],
+			["=PV(0.05,10,-100,0,3)", 810.7821675644054],
+			["=PV(0.05,10,-100,0,Data!$F$3)", 810.7821675644054],
+			["=RATE(10,-150,1000,0,\"3\")", 0.10408596006123301],
+			["=RATE(10,-150,1000,0,-2)", 0.10408596006123301],
+			["=RATE(10,-150,1000,0,1.5)", 0.10408596006123301],
+			["=RATE(10,-150,1000,0,1E+10)", 0.10408596006123301],
+			["=RATE(10,-150,1000,0,3)", 0.10408596006123301],
+			["=RATE(10,-150,1000,0,Data!$F$3)", 0.10408596006123301],
+			["=RECEIVED(45000,45300,\"3\",0.05,1)", 3.1285714285714286],
+			["=RECEIVED(45000,45300,1.5,0.05,1)", 1.5642857142857143],
+			["=RECEIVED(45000,45300,1E+10,0.05,1)", 10428571428.571428],
+			["=RECEIVED(45000,45300,3,0.05,1)", 3.1285714285714286],
+			["=RECEIVED(45000,45300,97,0.05,1)", 101.15714285714284],
+			["=RECEIVED(45000,45300,97,0.05,1.5)", 101.15714285714284],
+			["=RECEIVED(45000,45300,Data!$F$3,0.05,1)", 3.1285714285714286],
+			["=SYD(1000,100,1.5,2)", "#NUM!"],
+			["=SYD(1000,100,5,0)", "#NUM!"],
+			["=SYD(1000,100,5,1E+10)", "#NUM!"],
+			["=SYD(1000,100,5,Data!$E$1)", "#NUM!"]
+		]);
+	});
+
+	QUnit.test("Test: \"Ordinary functions like Excel: logical\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=_xlfn.SWITCH(2,1,\"a\",2,\"b\",1/0)", "b"],
+			["=_xlfn.SWITCH(2,1,\"a\",2,\"b\",Data!$A$1:$A$5)", "b"],
+			["=_xlfn.SWITCH(2,1,1/0,2,\"b\",\"c\")", "b"],
+			["=_xlfn.SWITCH(2,1,Data!$A$1:$A$5,2,\"b\",\"c\")", "b"]
+		]);
+	});
+
+	QUnit.test("Test: \"Ordinary functions like Excel: lookupandreference\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=ADDRESS(2,3,1.5,TRUE,\"S\")", "S!$C$2"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,1.5,FALSE)", 2],
+			["=HLOOKUP(2,Data!$A$1:$G$5,3,\"\")", "#VALUE!"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,3,\"3\")", "#VALUE!"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,3,\"a\")", "#VALUE!"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,3,1/0)", "#DIV/0!"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,3,Data!$A$1:$A$5)", "#VALUE!"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,3,Data!$C$3)", "#VALUE!"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,3,Data!$F$3)", "#VALUE!"],
+			["=HLOOKUP(2,Data!$A$1:$G$5,Data!$D$3,FALSE)", 2],
+			["=HLOOKUP(2,Data!$A$1:$G$5,TRUE,FALSE)", 2],
+			["=INDEX(Data!$A$1:$G$5,1.5,7)", 1],
+			["=INDEX(Data!$A$1:$G$5,Data!$A$1:$A$5,7)", "#VALUE!"],
+			["=MATCH(\"3\",Data!$A$1:$A$5,0)", "#N/A"],
+			["=MATCH(\"3\",Data!$A$1:$A$5,1)", "#N/A"],
+			["=MATCH(5,Data!$A$1:$A$5,\"3\")", 3],
+			["=MATCH(5,Data!$A$1:$A$5,1E+10)", 3],
+			["=MATCH(5,Data!$A$1:$A$5,3)", 3],
+			["=MATCH(5,Data!$A$1:$A$5,Data!$F$3)", 3],
+			["=MATCH(6,Data!$A$1:$A$5,\"3\")", 3],
+			["=MATCH(6,Data!$A$1:$A$5,1E+10)", 3],
+			["=MATCH(6,Data!$A$1:$A$5,3)", 3],
+			["=MATCH(6,Data!$A$1:$A$5,Data!$F$3)", 3],
+			["=MATCH(Data!$F$3,Data!$A$1:$A$5,0)", "#N/A"],
+			["=MATCH(Data!$F$3,Data!$A$1:$A$5,1)", "#N/A"],
+			["=OFFSET(Data!$A$1,1.5,6,1,1)", 4],
+			["=OFFSET(Data!$A$1,2,6,1,1.5)", 9],
+			["=OFFSET(Data!$A$1,2,6,1.5,1)", 9],
+			["=OFFSET(Data!$A$1,2,Data!$A$1:$A$5,1,1)", "#VALUE!"],
+			["=OFFSET(Data!$A$1,Data!$A$1:$A$5,6,1,1)", "#VALUE!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,1.5,FALSE)", 5],
+			["=VLOOKUP(5,Data!$A$1:$G$5,7,\"\")", "#VALUE!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,7,\"3\")", "#VALUE!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,7,\"a\")", "#VALUE!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,7,1/0)", "#DIV/0!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,7,Data!$A$1:$A$5)", "#VALUE!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,7,Data!$C$3)", "#VALUE!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,7,Data!$F$3)", "#VALUE!"],
+			["=VLOOKUP(5,Data!$A$1:$G$5,Data!$D$3,FALSE)", 5],
+			["=VLOOKUP(5,Data!$A$1:$G$5,TRUE,FALSE)", 5],
+			["=VLOOKUP(6,Data!$A$1:$G$5,1.5,TRUE)", 5],
+			["=VLOOKUP(6,Data!$A$1:$G$5,7,\"3\")", "#VALUE!"],
+			["=VLOOKUP(6,Data!$A$1:$G$5,7,\"a\")", "#VALUE!"],
+			["=VLOOKUP(6,Data!$A$1:$G$5,7,1/0)", "#DIV/0!"],
+			["=VLOOKUP(6,Data!$A$1:$G$5,7,Data!$A$1:$A$5)", "#VALUE!"],
+			["=VLOOKUP(6,Data!$A$1:$G$5,7,Data!$C$3)", "#VALUE!"],
+			["=VLOOKUP(6,Data!$A$1:$G$5,7,Data!$F$3)", "#VALUE!"],
+			["=VLOOKUP(6,Data!$A$1:$G$5,Data!$D$3,TRUE)", 5],
+			["=VLOOKUP(6,Data!$A$1:$G$5,TRUE,TRUE)", 5],
+			["=_xlfn.XLOOKUP(5,Data!$A$1:$A$5,Data!$G$1:$G$5,\"none\",0,)", 9],
+			["=_xlfn.XLOOKUP(5,Data!$A$1:$A$5,Data!$G$1:$G$5,\"none\",0,0)", "#VALUE!"],
+			["=_xlfn.XLOOKUP(5,Data!$A$1:$A$5,Data!$G$1:$G$5,\"none\",0,Data!$E$1)", "#VALUE!"],
+			["=_xlfn.XMATCH(\"3\",Data!$A$1:$A$5,0,1)", "#N/A"],
+			["=_xlfn.XMATCH(Data!$F$3,Data!$A$1:$A$5,0,1)", "#N/A"]
+		]);
+	});
+
+	QUnit.test("Test: \"Ordinary functions like Excel: mathematic\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=SUBTOTAL(1.5,Data!$A$1:$A$5)", 5.6],
+			["=SUMIF(Data!$A$1:$A$5,\">3\",Data!$C$3)", 11],
+			["=SUMIF(Data!$A$1:$A$5,\">3\",Data!$D$3)", 11],
+			["=SUMIF(Data!$A$1:$A$5,\">3\",Data!$F$3)", 11],
+			["=SUMIF(Data!$C$3,\">3\",Data!$G$1:$G$5)", 0],
+			["=SUMIF(Data!$D$3,\">3\",Data!$G$1:$G$5)", 0],
+			["=SUMIF(Data!$E$1,\">3\",Data!$G$1:$G$5)", 0],
+			["=SUMIF(Data!$F$3,\">3\",Data!$G$1:$G$5)", 0],
+			["=SUMIFS(Data!$G$1:$G$5,Data!$A$1:$A$5,1/0)", 0],
+			["=SUMIFS(Data!$G$1:$G$5,Data!$A$1:$A$5,Data!$A$1:$A$5)", 0],
+			["=CEILING(7.3,Data!$A$1:$A$5)", "#VALUE!"],
+			["=CEILING(Data!$A$1:$A$5,2)", "#VALUE!"],
+			["=COMBIN(6,1.5)", 6],
+			["=FLOOR(-2,2)", -2],
+			["=FLOOR(7.3,0)", "#DIV/0!"],
+			["=FLOOR(7.3,Data!$A$1:$A$5)", "#VALUE!"],
+			["=FLOOR(7.3,Data!$E$1)", "#DIV/0!"],
+			["=FLOOR(Data!$A$1:$A$5,2)", "#VALUE!"],
+			["=MROUND(1E+10,3)", 9999999999],
+			["=QUOTIENT(10,1E+10)", 0],
+			["=QUOTIENT(10,Data!$A$1:$A$5)", "#VALUE!"],
+			["=QUOTIENT(Data!$A$1:$A$5,3)", "#VALUE!"],
+			["=ROUND(3.567,Data!$F$3)", 3.567],
+			["=ROUND(Data!$F$3,2)", 3],
+			["=ROUNDDOWN(3.567,Data!$F$3)", 3.567],
+			["=ROUNDDOWN(Data!$F$3,2)", 3],
+			["=TRUNC(3.567,1.5)", 3.5],
+			["=_xlfn.ARABIC(-2)", "#VALUE!"],
+			["=_xlfn.ARABIC(0)", "#VALUE!"],
+			["=_xlfn.CEILING.MATH(-7.3,\"3\",1)", -9],
+			["=_xlfn.CEILING.MATH(-7.3,,1)", -8],
+			["=_xlfn.CEILING.MATH(-7.3,Data!$D$3,1)", -8],
+			["=_xlfn.CEILING.MATH(-7.3,Data!$E$1,1)", 0],
+			["=_xlfn.CEILING.MATH(-7.3,TRUE,1)", -8],
+			["=_xlfn.COMBINA(1.5,2)", 1],
+			["=_xlfn.COMBINA(Data!$D$3,2)", 1],
+			["=_xlfn.COMBINA(TRUE,2)", 1],
+			["=_xlfn.FLOOR.MATH(-7.3,\"3\",1)", -6],
+			["=_xlfn.FLOOR.MATH(-7.3,,1)", -7],
+			["=_xlfn.FLOOR.MATH(-7.3,Data!$D$3,1)", -7],
+			["=_xlfn.FLOOR.MATH(-7.3,Data!$E$1,1)", 0],
+			["=_xlfn.FLOOR.MATH(-7.3,TRUE,1)", -7]
+		]);
+	});
+
+	QUnit.test("Test: \"Ordinary functions like Excel: statistical\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=_xlfn.MAXIFS(Data!$G$1:$G$5,Data!$A$1:$A$5,1/0)", 0],
+			["=_xlfn.MAXIFS(Data!$G$1:$G$5,Data!$A$1:$A$5,Data!$A$1:$A$5)", 0],
+			["=PERMUT(6,)", 1],
+			["=PERMUT(6,0)", 1],
+			["=PERMUT(6,Data!$E$1)", 1],
+			["=_xlfn.F.DIST(1,1.5,5,TRUE)", 0.6367825323508772],
+			["=_xlfn.F.DIST(1,3,1.5,TRUE)", 0.3910022189557706],
+			["=_xlfn.F.INV(,3,5)", 0],
+			["=_xlfn.F.INV(0,3,5)", 0],
+			["=_xlfn.F.INV(Data!$E$1,3,5)", 0],
+			["=_xlfn.T.DIST(1,1.5,TRUE)", 0.75],
+			["=_xlfn.T.DIST.2T(1,1.5)", 0.5000000000000001]
+		]);
+	});
+
+	QUnit.test("Test: \"Ordinary functions like Excel: textanddata\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=CHAR(-2)", "#VALUE!"],
+			["=CHAR(0)", "#VALUE!"],
+			["=CHAR(1E+10)", "#VALUE!"],
+			["=CHAR(Data!$E$1)", "#VALUE!"],
+			["=FIND(\"c\",\"abcd\",1.5)", 3],
+			["=FIXED(Data!$F$3,1,TRUE)", "3.0"],
+			["=MID(\"abcdef\",0,3)", "#VALUE!"],
+			["=MID(\"abcdef\",1E+10,3)", "#VALUE!"],
+			["=MID(\"abcdef\",2,1E+10)", "#VALUE!"],
+			["=MID(\"abcdef\",Data!$E$1,3)", "#VALUE!"],
+			["=MID(1/0,2,3)", "#DIV/0!"],
+			["=MID(Data!$A$1:$A$5,2,3)", "#VALUE!"],
+			["=REPLACE(\"abcdef\",1E+10,3,\"X\")", "#VALUE!"],
+			["=REPLACE(\"abcdef\",2,1E+10,\"X\")", "#VALUE!"],
+			["=RIGHT(\"abcdef\",1.5)", "f"],
+			["=SEARCH(\"C\",\"abcd\",1.5)", 3],
+			["=_xlfn.TEXTAFTER(\"a-b-c\",\"-\",1.5)", "b-c"],
+			["=_xlfn.TEXTAFTER(\"a-b-c\",\"-\",TRUE)", "b-c"],
+			["=_xlfn.TEXTBEFORE(\"a-b-c\",\"-\",1.5)", "a"],
+			["=_xlfn.TEXTBEFORE(\"a-b-c\",\"-\",TRUE)", "a"]
+		]);
+	});
+
+	QUnit.test("Test: \"Characters, numbers as text, Roman numerals and fast search like Excel\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=_xlfn.XMATCH(2,{9;12;11;9;9;12;7;9;12;9},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(2,{9;12;11;9;9;12;7;9;12;9},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(2,{9;12;11;9;9;12;7;9;12;9},1,2)", 1],
+			["=_xlfn.XMATCH(2,{9;12;11;9;9;12;7;9;12;9},1,-2)", 10],
+			["=_xlfn.XMATCH(2,{9;12;11;9;9;12;7;9;12;9},-1,2)", "#N/A"],
+			["=_xlfn.XMATCH(2,{9;12;11;9;9;12;7;9;12;9},-1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(9,{9;12;11;9;9;12;7;9;12;9},0,2)", 1],
+			["=_xlfn.XMATCH(9,{9;12;11;9;9;12;7;9;12;9},0,-2)", 10],
+			["=_xlfn.XMATCH(9,{9;12;11;9;9;12;7;9;12;9},1,2)", 1],
+			["=_xlfn.XMATCH(9,{9;12;11;9;9;12;7;9;12;9},1,-2)", 10],
+			["=_xlfn.XMATCH(9,{9;12;11;9;9;12;7;9;12;9},-1,2)", 1],
+			["=_xlfn.XMATCH(9,{9;12;11;9;9;12;7;9;12;9},-1,-2)", 10],
+			["=_xlfn.XMATCH(10,{9;12;11;9;9;12;7;9;12;9},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(10,{9;12;11;9;9;12;7;9;12;9},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(10,{9;12;11;9;9;12;7;9;12;9},1,2)", 9],
+			["=_xlfn.XMATCH(10,{9;12;11;9;9;12;7;9;12;9},1,-2)", 3],
+			["=_xlfn.XMATCH(10,{9;12;11;9;9;12;7;9;12;9},-1,2)", 8],
+			["=_xlfn.XMATCH(10,{9;12;11;9;9;12;7;9;12;9},-1,-2)", 4],
+			["=_xlfn.XMATCH(12,{9;12;11;9;9;12;7;9;12;9},0,2)", 9],
+			["=_xlfn.XMATCH(12,{9;12;11;9;9;12;7;9;12;9},0,-2)", 2],
+			["=_xlfn.XMATCH(12,{9;12;11;9;9;12;7;9;12;9},1,2)", 9],
+			["=_xlfn.XMATCH(12,{9;12;11;9;9;12;7;9;12;9},1,-2)", 2],
+			["=_xlfn.XMATCH(12,{9;12;11;9;9;12;7;9;12;9},-1,2)", 9],
+			["=_xlfn.XMATCH(12,{9;12;11;9;9;12;7;9;12;9},-1,-2)", 2],
+			["=_xlfn.XMATCH(13,{9;12;11;9;9;12;7;9;12;9},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(13,{9;12;11;9;9;12;7;9;12;9},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(13,{9;12;11;9;9;12;7;9;12;9},1,2)", "#N/A"],
+			["=_xlfn.XMATCH(13,{9;12;11;9;9;12;7;9;12;9},1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(13,{9;12;11;9;9;12;7;9;12;9},-1,2)", 10],
+			["=_xlfn.XMATCH(13,{9;12;11;9;9;12;7;9;12;9},-1,-2)", 1],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2;2},0,2)", 4],
+			["=_xlfn.XMATCH(10,{\"a\";3;TRUE;12;\"b\";7},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(\"b\",{1;5;\"a\";\"c\";TRUE},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2;2},0,-2)", 4],
+			["=_xlfn.XMATCH(10,{\"a\";3;TRUE;12;\"b\";7},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(\"b\",{1;5;\"a\";\"c\";TRUE},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2},1,2)", 1],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2;2},1,2)", 4],
+			["=_xlfn.XMATCH(10,{\"a\";3;TRUE;12;\"b\";7},1,2)", 1],
+			["=_xlfn.XMATCH(\"b\",{1;5;\"a\";\"c\";TRUE},1,2)", 4],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2},1,-2)", 6],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2;2},1,-2)", 4],
+			["=_xlfn.XMATCH(10,{\"a\";3;TRUE;12;\"b\";7},1,-2)", 5],
+			["=_xlfn.XMATCH(\"b\",{1;5;\"a\";\"c\";TRUE},1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2},-1,2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2;2},-1,2)", 4],
+			["=_xlfn.XMATCH(10,{\"a\";3;TRUE;12;\"b\";7},-1,2)", "#N/A"],
+			["=_xlfn.XMATCH(\"b\",{1;5;\"a\";\"c\";TRUE},-1,2)", 3],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2},-1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2;2},-1,-2)", 4],
+			["=_xlfn.XMATCH(10,{\"a\";3;TRUE;12;\"b\";7},-1,-2)", 6],
+			["=_xlfn.XMATCH(\"b\",{1;5;\"a\";\"c\";TRUE},-1,-2)", 1],
+			["=VALUE(\"1.7976931348623157E+308\")", "#VALUE!"],
+			["=VALUE(\"1E+308\")", "#VALUE!"],
+			["=VALUE(\"9.99999999999999E+307\")", 9.99999999999999e+307],
+			["=VALUE(\"1E-320\")", "#VALUE!"],
+			["=VALUE(\"1E+309\")", "#VALUE!"],
+			["=VALUE(\" 1e3 \")", 1000],
+			["=VALUE(\"1 e3\")", "#VALUE!"],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$20,0,2)", "#N/A"],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$5,0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$20,1,2)", 1],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$5,1,-2)", 5],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$20,-1,2)", "#N/A"],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$5,-1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$20,0,2)", "#N/A"],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$20,1,2)", 3],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,1,-2)", 5],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$20,-1,2)", 2],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,-1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(5,Data!$A$1:$A$20,0,2)", 3],
+			["=_xlfn.XMATCH(5,Data!$A$1:$A$5,0,-2)", 3],
+			["=_xlfn.XMATCH(5,Data!$A$1:$A$20,1,2)", 3],
+			["=_xlfn.XMATCH(5,Data!$A$1:$A$5,1,-2)", 3],
+			["=_xlfn.XMATCH(5,Data!$A$1:$A$20,-1,2)", 3],
+			["=_xlfn.XMATCH(5,Data!$A$1:$A$5,-1,-2)", 3],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$20,0,2)", "#N/A"],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$5,0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$20,1,2)", 6],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$5,1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$20,-1,2)", 5],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$5,-1,-2)", 1],
+			["=_xlfn.XMATCH(1,{2;2;2;1;2;2},1,-2)", 6],
+			["=_xlfn.XMATCH(10,{9;12;11;9;9;12;7;9;12;9},1,-2)", 3],
+			["=_xlfn.XMATCH(4,{1;2;2;2;3;5;6;7;9;11},1,2)", 6],
+			["=_xlfn.XMATCH(4,{1;2;2;2;3;5;6;7;9;11},-1,2)", 5],
+			["=_xlfn.XMATCH(-4,{1;2;2;2;3;5;6;7;9;11},1,-2)", 10],
+			["=_xlfn.XMATCH(4,{1;2;2;2;3;5;6;7;9;11},-1,-2)", 1],
+			["=CHAR(128)", "\u20ac"],
+			["=CHAR(129)", "\u0081"],
+			["=CHAR(133)", "\u2026"],
+			["=CHAR(146)", "\u2019"],
+			["=CHAR(147)", "\u201c"],
+			["=CHAR(150)", "\u2013"],
+			["=CHAR(156)", "\u0153"],
+			["=CHAR(159)", "\u0178"],
+			["=CHAR(160)", "\u00a0"],
+			["=CHAR(233)", "\u00e9"],
+			["=CODE(\"\u20ac\")", 128],
+			["=CODE(\"\u0153\")", 156],
+			["=CODE(\"\u2013\")", 150],
+			["=CODE(\"\u00e9\")", 233],
+			["=_xlfn.UNICODE(\"\u00e9\")", 233],
+			["=_xlfn.UNICHAR(1114111)", "#N/A"],
+			["=_xlfn.UNICHAR(65535)", "#N/A"],
+			["=_xlfn.UNICHAR(55296)", "#N/A"],
+			["=_xlfn.UNICODE(\"\")", "#VALUE!"],
+			["=VALUE(\"1.23E+10\")", 12300000000],
+			["=VALUE(\"1e3\")", 1000],
+			["=VALUE(\"-2E-3\")", -0.002],
+			["=VALUE(\"1 234\")", "#VALUE!"],
+			["=VALUE(\"12%\")", 0.12],
+			["=VALUE(\"(5)\")", -5],
+			["=_xlfn.NUMBERVALUE(\"\")", 0],
+			["=_xlfn.NUMBERVALUE(\"1.23E+10\",\".\",\",\")", 12300000000],
+			["=_xlfn.ARABIC(\"-X\")", -10],
+			["=_xlfn.ARABIC(\"VV\")", 10],
+			["=_xlfn.ARABIC(\"IIIII\")", 5],
+			["=_xlfn.ARABIC(\"IIIIM\")", 996],
+			["=_xlfn.ARABIC(\"abc\")", "#VALUE!"],
+			["=_xlfn.XMATCH(3,Data!$A$1:$A$5,0,2)", 2],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,1,2)", 3],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,-1,2)", 2],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,-1,-1)", 2],
+			["=_xlfn.COMBINA(3,10)", 66],
+			["=_xlfn.COMBINA(0,0)", 1],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$5,0,2)", "#N/A"],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$5,1,2)", 1],
+			["=_xlfn.XMATCH(1,Data!$A$1:$A$5,-1,2)", "#N/A"],
+			["=_xlfn.XMATCH(2,Data!$A$1:$A$5,0,2)", 1],
+			["=_xlfn.XMATCH(2,Data!$A$1:$A$5,1,2)", 1],
+			["=_xlfn.XMATCH(2,Data!$A$1:$A$5,-1,2)", 1],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,0,2)", "#N/A"],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,1,2)", 3],
+			["=_xlfn.XMATCH(4,Data!$A$1:$A$5,-1,2)", 2],
+			["=_xlfn.XMATCH(7,Data!$A$1:$A$5,0,2)", 4],
+			["=_xlfn.XMATCH(7,Data!$A$1:$A$5,1,2)", 4],
+			["=_xlfn.XMATCH(7,Data!$A$1:$A$5,-1,2)", 4],
+			["=_xlfn.XMATCH(8,Data!$A$1:$A$5,0,2)", "#N/A"],
+			["=_xlfn.XMATCH(8,Data!$A$1:$A$5,1,2)", 5],
+			["=_xlfn.XMATCH(8,Data!$A$1:$A$5,-1,2)", 4],
+			["=_xlfn.XMATCH(11,Data!$A$1:$A$5,0,2)", 5],
+			["=_xlfn.XMATCH(11,Data!$A$1:$A$5,1,2)", 5],
+			["=_xlfn.XMATCH(11,Data!$A$1:$A$5,-1,2)", 5],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$5,0,2)", "#N/A"],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$5,1,2)", "#N/A"],
+			["=_xlfn.XMATCH(12,Data!$A$1:$A$5,-1,2)", 5],
+			["=_xlfn.XMATCH(1,{11;7;5;3;2},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(1,{11;7;5;3;2},1,-2)", 5],
+			["=_xlfn.XMATCH(1,{11;7;5;3;2},-1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(4,{11;7;5;3;2},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(4,{11;7;5;3;2},1,-2)", 3],
+			["=_xlfn.XMATCH(4,{11;7;5;3;2},-1,-2)", 4],
+			["=_xlfn.XMATCH(11,{11;7;5;3;2},0,-2)", 1],
+			["=_xlfn.XMATCH(11,{11;7;5;3;2},1,-2)", 1],
+			["=_xlfn.XMATCH(11,{11;7;5;3;2},-1,-2)", 1],
+			["=_xlfn.XMATCH(12,{11;7;5;3;2},0,-2)", "#N/A"],
+			["=_xlfn.XMATCH(12,{11;7;5;3;2},1,-2)", "#N/A"],
+			["=_xlfn.XMATCH(12,{11;7;5;3;2},-1,-2)", 1],
+			["=_xlfn.XMATCH(\"b\",{\"a\";\"c\";\"f\";\"h\"},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(\"b\",{\"a\";\"c\";\"f\";\"h\"},1,2)", 2],
+			["=_xlfn.XMATCH(\"b\",{\"a\";\"c\";\"f\";\"h\"},-1,2)", 1],
+			["=_xlfn.XMATCH(\"f\",{\"a\";\"c\";\"f\";\"h\"},0,2)", 3],
+			["=_xlfn.XMATCH(\"f\",{\"a\";\"c\";\"f\";\"h\"},1,2)", 3],
+			["=_xlfn.XMATCH(\"f\",{\"a\";\"c\";\"f\";\"h\"},-1,2)", 3],
+			["=_xlfn.XMATCH(\"g\",{\"a\";\"c\";\"f\";\"h\"},0,2)", "#N/A"],
+			["=_xlfn.XMATCH(\"g\",{\"a\";\"c\";\"f\";\"h\"},1,2)", 4],
+			["=_xlfn.XMATCH(\"g\",{\"a\";\"c\";\"f\";\"h\"},-1,2)", 3],
+			["=_xlfn.XMATCH(3,{1;3;3;3;5},0,2)", 2],
+			["=_xlfn.XMATCH(4,{1;3;3;3;5},-1,2)", 4],
+			["=_xlfn.XMATCH(2,{1;3;3;3;5},1,2)", 2],
+			["=_xlfn.XMATCH(3,{5;3;3;3;1},0,-2)", 4],
+			["=_xlfn.XMATCH(4,{5;3;3;3;1},1,-2)", 1],
+			["=_xlfn.XMATCH(2,{5;3;3;3;1},-1,-2)", 5],
+			["=LEN(_xlfn.UNICHAR(128512))", 2],
+			["=_xlfn.UNICODE(_xlfn.UNICHAR(128512))", 128512]
+		]);
+	});
+
+	QUnit.test("Test: \"Criteria: empty cells, empty text and zeros like Excel\"", function (assert) {
+		// Q: 0, empty, 5, 0, ="", "0", "a", "5", 0, -3; R: 1, 2, 4, ... 512
+		["0", "", "5", "0", "=\"\"", "'0", "a", "'5", "0", "-3"].forEach(function (value, index) {
+			if (value) {
+				ws.getRange2("Q" + (index + 1)).setValue(value);
+			}
+			ws.getRange2("R" + (index + 1)).setValue(String(Math.pow(2, index)));
+		});
+		checkOrdinaryFunctions(assert, [
+			["=COUNTIF(Data!$Q$1:$Q$10,Data!$E$1)", 4],
+			["=COUNTIFS(Data!$Q$1:$Q$10,Data!$E$1)", 4],
+			["=SUMIF(Data!$Q$1:$Q$10,Data!$E$1,Data!$R$1:$R$10)", 297],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,Data!$E$1)", 297],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,Data!$E$1,Data!$R$1:$R$10)", 74.25],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"\")", 2],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"\")", 2],
+			["=SUMIF(Data!$Q$1:$Q$10,\"\",Data!$R$1:$R$10)", 18],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"\")", 18],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"\",Data!$R$1:$R$10)", 9],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"=\")", 1],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"=\")", 1],
+			["=SUMIF(Data!$Q$1:$Q$10,\"=\",Data!$R$1:$R$10)", 2],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"=\")", 2],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"=\",Data!$R$1:$R$10)", 2],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"<>\")", 9],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"<>\")", 9],
+			["=SUMIF(Data!$Q$1:$Q$10,\"<>\",Data!$R$1:$R$10)", 1021],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"<>\")", 1021],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"<>\",Data!$R$1:$R$10)", 113.44444444444444],
+			["=COUNTIF(Data!$Q$1:$Q$10,0)", 4],
+			["=COUNTIFS(Data!$Q$1:$Q$10,0)", 4],
+			["=SUMIF(Data!$Q$1:$Q$10,0,Data!$R$1:$R$10)", 297],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,0)", 297],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,0,Data!$R$1:$R$10)", 74.25],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"0\")", 4],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"0\")", 4],
+			["=SUMIF(Data!$Q$1:$Q$10,\"0\",Data!$R$1:$R$10)", 297],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"0\")", 297],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"0\",Data!$R$1:$R$10)", 74.25],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"=\"&Data!$E$1)", 1],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"=\"&Data!$E$1)", 1],
+			["=SUMIF(Data!$Q$1:$Q$10,\"=\"&Data!$E$1,Data!$R$1:$R$10)", 2],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"=\"&Data!$E$1)", 2],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"=\"&Data!$E$1,Data!$R$1:$R$10)", 2],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"<>\"&Data!$E$1)", 9],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"<>\"&Data!$E$1)", 9],
+			["=SUMIF(Data!$Q$1:$Q$10,\"<>\"&Data!$E$1,Data!$R$1:$R$10)", 1021],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"<>\"&Data!$E$1)", 1021],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"<>\"&Data!$E$1,Data!$R$1:$R$10)", 113.44444444444444],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"<>\"&0)", 7],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"<>\"&0)", 7],
+			["=SUMIF(Data!$Q$1:$Q$10,\"<>\"&0,Data!$R$1:$R$10)", 758],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"<>\"&0)", 758],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"<>\"&0,Data!$R$1:$R$10)", 108.28571428571429],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"<>0\")", 7],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"<>0\")", 7],
+			["=SUMIF(Data!$Q$1:$Q$10,\"<>0\",Data!$R$1:$R$10)", 758],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"<>0\")", 758],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"<>0\",Data!$R$1:$R$10)", 108.28571428571429],
+			["=COUNTIF(Data!$Q$1:$Q$10,\">\"&Data!$E$1)", 0],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\">\"&Data!$E$1)", 0],
+			["=SUMIF(Data!$Q$1:$Q$10,\">\"&Data!$E$1,Data!$R$1:$R$10)", 0],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\">\"&Data!$E$1)", 0],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\">\"&Data!$E$1,Data!$R$1:$R$10)", "#DIV/0!"],
+			["=COUNTIF(Data!$Q$1:$Q$10,\">=0\")", 4],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\">=0\")", 4],
+			["=SUMIF(Data!$Q$1:$Q$10,\">=0\",Data!$R$1:$R$10)", 269],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\">=0\")", 269],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\">=0\",Data!$R$1:$R$10)", 67.25],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"<>5\")", 9],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"<>5\")", 9],
+			["=SUMIF(Data!$Q$1:$Q$10,\"<>5\",Data!$R$1:$R$10)", 1019],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"<>5\")", 1019],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"<>5\",Data!$R$1:$R$10)", 113.22222222222223],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"5\")", 2],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"5\")", 2],
+			["=SUMIF(Data!$Q$1:$Q$10,\"5\",Data!$R$1:$R$10)", 132],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"5\")", 132],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"5\",Data!$R$1:$R$10)", 66],
+			["=COUNTIF(Data!$Q$1:$Q$10,5)", 2],
+			["=COUNTIFS(Data!$Q$1:$Q$10,5)", 2],
+			["=SUMIF(Data!$Q$1:$Q$10,5,Data!$R$1:$R$10)", 132],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,5)", 132],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,5,Data!$R$1:$R$10)", 66],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"<>a\")", 9],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"<>a\")", 9],
+			["=SUMIF(Data!$Q$1:$Q$10,\"<>a\",Data!$R$1:$R$10)", 959],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"<>a\")", 959],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"<>a\",Data!$R$1:$R$10)", 106.55555555555556],
+			["=COUNTIF(Data!$Q$1:$Q$10,\"=0\")", 4],
+			["=COUNTIFS(Data!$Q$1:$Q$10,\"=0\")", 4],
+			["=SUMIF(Data!$Q$1:$Q$10,\"=0\",Data!$R$1:$R$10)", 297],
+			["=SUMIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,\"=0\")", 297],
+			["=AVERAGEIF(Data!$Q$1:$Q$10,\"=0\",Data!$R$1:$R$10)", 74.25],
+			["=_xlfn.MAXIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,Data!$E$1)", 256],
+			["=AVERAGEIFS(Data!$R$1:$R$10,Data!$Q$1:$Q$10,Data!$E$1)", 74.25],
+			["=COUNTIF(Data!$Q$1:$Q$10,)", 4],
+			["=SUMIF(Data!$Q$1:$Q$10,,Data!$R$1:$R$10)", 297],
+			["=COUNTIFS(Data!$Q$1:$Q$10,)", 4]
+		]);
+		clearData(16, 0, 18, 10);
+	});
+
+	QUnit.test("Test: \"Huge arguments do not freeze the calculation\"", function (assert) {
+		checkOrdinaryFunctions(assert, [
+			["=WORKDAY(1E+10,10,45010)", "#NUM!"],
+			["=SUM(LEN(FIXED({1.5,2},1E+10)))", "#VALUE!"],
+			["=FIXED(1234.567,,TRUE)", "1234.57"],
+			["=FIXED(1234.567,1.5,TRUE)", "1234.6"],
+			["=FIXED(1234.567,Data!$F$3,TRUE)", "1234.567"],
+			["=FIXED(1234.567,\"a\",TRUE)", "#VALUE!"],
+			["=DOLLAR(\"a\",1)", "#VALUE!"],
+			["=WORKDAY.INTL(45000,1.5,2,45010)", 45001],
+			["=COMPLEX(3,Data!$A$1:$A$5,\"i\")", "#VALUE!"],
+			["=DELTA(5,Data!$A$1:$A$5)", "#VALUE!"],
+			["=DELTA(Data!$A$1:$A$5,5)", "#VALUE!"],
+			["=WORKDAY(45000,1E+10,45010)", "#NUM!"],
+			["=WORKDAY.INTL(45000,1E+10,2,45010)", "#NUM!"],
+			["=WORKDAY.INTL(45000,10,1E+10,45010)", "#NUM!"],
+			["=FIXED(1234.567,1E+10,TRUE)", "#VALUE!"],
+			["=DOLLAR(1234.567,1E+10)", "#VALUE!"],
+			["=_xlfn.BASE(10,2,1E+10)", "#NUM!"],
+			["=CUMPRINC(0.05,10,1000,1E+10,3,0)", "#NUM!"],
+			["=CUMPRINC(0.05,10,1000,1,1E+10,0)", "#NUM!"],
+			["=_xlfn.POISSON.DIST(1E+10,3,TRUE)", 1],
+			["=_xlfn.POISSON.DIST(2,1E+10,TRUE)", 0],
+			["=_xlfn.POISSON.DIST(200,180,TRUE)", 0.9347937055432218],
+			["=_xlfn.POISSON.DIST(200,180,FALSE)", 0.009651740527381377],
+			["=_xlfn.POISSON.DIST(1000,1000,TRUE)", 0.5084093671685059],
+			["=_xlfn.POISSON.DIST(150,180,TRUE)", 0.012206138282834643],
+			["=_xlfn.SWITCH(2,1,\"a\",2,\"b\",NA())", "b"],
+			["=_xlfn.SWITCH(5,1,\"a\",2,\"b\",NA())", "#N/A"],
+			["=_xlfn.BITXOR(5000000000,1)", 5000000001],
+			["=_xlfn.BITLSHIFT(1,40)", 1099511627776],
+			["=_xlfn.BITOR(281474976710656,1)", "#NUM!"]
+		]);
+	});
+
+	QUnit.test("Test: \"AGGREGATE and SUBTOTAL do not change the next formulas\"", function (assert) {
+		ws.getRange2("A1").setValue("2");
+		ws.getRange2("A2").setValue("=1/0");
+		ws.getRange2("A3").setValue("5");
+		const calculate = function (formula) {
+			const parsed = new AscCommonExcel.parserFormula(formula, new AscCommonExcel.CCellWithFormula(ws, 19, 10), ws);
+			assert.ok(parsed.parse(), formula);
+			return parsed.calculate().getValue();
+		};
+		assert.strictEqual(calculate("AGGREGATE(9,6,A1:A3)"), 7, "AGGREGATE ignores the error");
+		assert.strictEqual(calculate("SUM(A1:A3)"), "#DIV/0!", "SUM returns the error");
+		assert.strictEqual(calculate("AGGREGATE(9,6,2)"), "#VALUE!", "AGGREGATE refuses a number");
+		assert.strictEqual(calculate("SUM(A1:A3)"), "#DIV/0!", "SUM still returns the error");
+		assert.strictEqual(calculate("SUBTOTAL(109,1/0)"), "#DIV/0!", "SUBTOTAL of an error");
+		assert.strictEqual(AscCommonExcel.cSUM.prototype.excludeHiddenRows, false, "SUM does not skip hidden rows");
+		assert.notOk(AscCommonExcel.cSUM.prototype.checkExclude, "SUM does not check filters");
+		clearData(0, 0, 10, 20);
+	});
+
+	QUnit.test("Test: \"Legacy formulas use implicit intersection\"", function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+
+		clearData(0, 0, 10, 20);
+
+		// A formula loaded from a file without cm (not an array formula) is legacy:
+		// mark it like Serialize.js does, then recalculate through a precedent change.
+		var setLegacy = function (ref) {
+			var parsed = getCell(ws.getRange2(ref)).getFormulaParsed();
+			parsed.legacyImplicit = true;
+			// forget the state left by the first (dynamic) calculation of this test
+			parsed.dynamicRange = null;
+			parsed.isParsed = false;
+			parsed.parse();
+		};
+
+		ws.getRange2("A1").setValue("5");
+		ws.getRange2("A2").setValue("-3");
+		ws.getRange2("A3").setValue("4");
+		ws.getRange2("E6").setValue("=SUM(ABS(A1:A2))");
+		ws.getRange2("F2").setValue("=SUM(ABS(A1:A3))");
+		ws.getRange2("G2").setValue("=SUM(A1:A2)");
+		ws.getRange2("H6").setValue("=SUMPRODUCT(ABS(A1:A2))");
+		ws.getRange2("I2").setValue("=LOOKUP(2,1/(A1:A3<>\"\"),A1:A3)");
+		ws.getRange2("J2").setValue("=AGGREGATE(15,6,A1:A3/(A1:A3>0),1)");
+
+		assert.strictEqual(ws.getRange2("E6").getValue(), "8", "typed SUM(ABS(A1:A2)) is dynamic");
+		assert.strictEqual(ws.getRange2("F2").getValue(), "12", "typed SUM(ABS(A1:A3)) is dynamic");
+		assert.strictEqual(ws.getRange2("H6").getValue(), "8", "typed SUMPRODUCT(ABS(A1:A2)) is dynamic");
+		assert.strictEqual(ws.getRange2("I2").getValue(), "4", "typed LOOKUP returns the last non-empty value");
+		assert.strictEqual(ws.getRange2("J2").getValue(), "4", "typed AGGREGATE returns the smallest positive value");
+
+		setLegacy("E6");
+		setLegacy("F2");
+		setLegacy("G2");
+		setLegacy("H6");
+		setLegacy("I2");
+		setLegacy("J2");
+		ws.getRange2("A1").setValue("6");
+
+		assert.strictEqual(ws.getRange2("E6").getValue(), "#VALUE!", "legacy SUM(ABS(A1:A2)) in row 6: no intersection");
+		assert.strictEqual(ws.getRange2("F2").getValue(), "3", "legacy SUM(ABS(A1:A3)) in row 2 uses |A2|");
+		assert.strictEqual(ws.getRange2("G2").getValue(), "3", "legacy SUM(A1:A2) still sums the range");
+		assert.strictEqual(ws.getRange2("H6").getValue(), "9", "legacy SUMPRODUCT(ABS(A1:A2)) evaluates an array");
+		assert.strictEqual(ws.getRange2("I2").getValue(), "4", "legacy LOOKUP evaluates an array");
+		assert.strictEqual(ws.getRange2("J2").getValue(), "4", "legacy AGGREGATE evaluates an array");
+
+		clearData(0, 0, 10, 20);
+		assertVolatileArraysEmpty(assert);
+	});
+
+	// expected values measured in desktop Excel
+	const fillLookupData = function () {
+		[[2, 1], [3, 4], [5, 9], [7, 16], [11, 30]].forEach(function (row, index) {
+			ws.getRange2("A" + (index + 1)).setValue(String(row[0]));
+			ws.getRange2("G" + (index + 1)).setValue(String(row[1]));
+		});
+		["avion", "eau", "école", "étude", "fleur", "zèbre"].forEach(function (text, index) {
+			ws.getRange2("J" + (index + 1)).setValue(text);
+			ws.getRange2("K" + (index + 1)).setValue(String(index + 1));
+		});
+	};
+	const calculateFormula = function (formula, isLegacy) {
+		const parser = new AscCommonExcel.parserFormula(formula, new AscCommonExcel.CCellWithFormula(ws, 19, 12), ws);
+		const bbox = new Asc.Range(12, 19, 12, 19);
+		parser.legacyImplicit = !!isLegacy;
+		if (!isLegacy) {
+			parser.setArrayFormulaRef(bbox);
+		}
+		parser.parse();
+		let value = parser.calculate(null, bbox, null, null, null, null, !isLegacy);
+		if (value.type === AscCommonExcel.cElementType.array) {
+			value = value.getElementRowCol(0, 0);
+		}
+		return value.getValue();
+	};
+
+	QUnit.test("Test: \"A row and a column give a table\"", function (assert) {
+		clearData(0, 0, 12, 20);
+		fillLookupData();
+		[
+			["SUM(IF({1,0},A1:A5,G1:G5))", 88],
+			["ROWS(IF({1,0},A1:A5,G1:G5))", 5],
+			["INDEX(IF({1,0},A1:A5,G1:G5),2,2)", 4],
+			["SUMPRODUCT(MOD(A1:A5,{2,3}))", 11],
+			["SUMPRODUCT(COMBIN(A1:A5,{1,2}))", 118],
+			["SUM(COUNTIFS(A1:A5,{2,3},G1:G5,{1;4}))", 2],
+			["SUM(COUNTIFS(A1:A5,{2,3},G1:G5,{1,4}))", 2],
+			["SUM(COUNTIFS(J1:J6,{\"a*\",\"e*\"}))", 2],
+			["SUM(SUMIFS(G1:G5,A1:A5,{2,3},G1:G5,{1;4}))", 5],
+			["SUM(IF({1,0},A1:A5,{3;4}))", "#N/A"],
+			["SUM(EDATE(40000,{1,2}))", 80093],
+			["SUM(INDEX(A1:A5,N(IF(1,{1,2}))))", 5],
+			["SUM(IF(FREQUENCY(A1:A5,A1:A5)>0,1))", 5],
+			["VLOOKUP(5,IF({1,0},A1:A5,G1:G5),2,FALSE)", 9],
+			["VLOOKUP(16,IF({1,0},G1:G5,A1:A5),2,FALSE)", 7],
+			["VLOOKUP(5,CHOOSE({1,2},A1:A5,G1:G5),2,0)", 9],
+			["VLOOKUP(\"étude\",IF({1,0},J1:J6,K1:K6),2,0)", 4]
+		].forEach(function (item) {
+			assert.strictEqual(calculateFormula(item[0], false), item[1], item[0]);
+			assert.strictEqual(calculateFormula(item[0], true), item[1], item[0] + " without dynamic arrays");
+		});
+		clearData(0, 0, 12, 20);
+	});
+
+	QUnit.test("Test: \"Searches with wildcards and in texts\"", function (assert) {
+		clearData(0, 0, 12, 20);
+		fillLookupData();
+		[
+			["VLOOKUP(\"f*\",J1:K6,2,0)", 5], ["VLOOKUP(\"?au\",J1:K6,2,0)", 2], ["VLOOKUP(\"x*\",J1:K6,2,0)", "#N/A"],
+			["VLOOKUP(\"é*\",IF({1,0},J1:J6,K1:K6),2,0)", 3], ["HLOOKUP(\"FL*\",{\"avion\",\"fleur\";1,2},2,0)", 2],
+			["VLOOKUP(\"~*\",{\"avion\",1;\"*\",2},2,0)", 2], ["VLOOKUP(\"f\",IF({1,0},J1:J6,K1:K6),2)", 4],
+			["MATCH(\"f\",J1:J6)", 4], ["MATCH(\"FLEUR\",J1:J6)", 5], ["MATCH(\"f\",J1:J6&\"\")", 4],
+			["VLOOKUP(5,{\"5\",1;\"6\",2},2)", "#N/A"], ["MATCH(TRUE,{1,TRUE,2,FALSE,4})", 4],
+			["MATCH(0,INDEX({1;1;0;1;1;1;1;1;0},0,0))", "#N/A"], ["MATCH(2,{4,5,4,2,1,2,4,7})", 4], ["MATCH(5,{11,9,7,5,5,3},-1)", 4],
+			["LOOKUP(\"@\",{\"!\",\"#\",\"$\",\"@\"},{1,2,3,4})", 4], ["\"co-op\">\"coop\"", "TRUE"], ["\"ab\"<\"a-c\"", "TRUE"], ["\"É\">\"é\"", "FALSE"],
+			["ROWS(5)", 1], ["COLUMNS(1/0)", "#DIV/0!"], ["VLOOKUP(2,unknownname,2,0)", "#NAME?"]
+		].forEach(function (item) {
+			assert.strictEqual(calculateFormula(item[0], false), item[1], item[0]);
+		});
+		// the same search with another function or another type keeps its own result
+		[["MATCH(6,A1:A5,1)", 3], ["XMATCH(6,A1:A5,1)", 4], ["MATCH(5,A1:A5,0)", 3], ["MATCH(\"5\",A1:A5,0)", "#N/A"],
+			["XMATCH(E1,E1:E5)", 1], ["XMATCH(E1,E1:E5,0,-1)", 5]].forEach(function (item) {
+			assert.strictEqual(calculateFormula(item[0], false), item[1], item[0]);
+		});
+		clearData(0, 0, 12, 20);
+	});
+
+	QUnit.test("Test: \"@ of formulas without dynamic arrays\"", function (assert) {
+		// the text that Excel shows for the same formula of an old file
+		[
+			["SUMPRODUCT(A1:A5*G1:G5)", "SUMPRODUCT(A1:A5*G1:G5)"], ["SUM(A1:A5*G1:G5)", "SUM(@A1:A5*@G1:G5)"],
+			["SUM(A1:A5,G1:G5)", "SUM(A1:A5,G1:G5)"], ["SUMIF(A1:A5,\">2\",G1:G5)", "SUMIF(A1:A5,\">2\",G1:G5)"],
+			["COUNTIFS(A1:A5,A1:A5,G1:G5,4)", "COUNTIFS(A1:A5,@A1:A5,G1:G5,4)"], ["SUM(COUNTIF(A1:A5,{2,3}))", "SUM(COUNTIF(A1:A5,{2,3}))"],
+			["LARGE(A1:A5,{1,2})", "LARGE(A1:A5,@{1,2})"], ["LOOKUP(2,1/(A1:A5=5),G1:G5)", "LOOKUP(2,1/(A1:A5=5),G1:G5)"],
+			["VLOOKUP(5,IF({1,0},A1:A5,G1:G5),2,FALSE)", "VLOOKUP(5,IF({1,0},A1:A5,G1:G5),2,FALSE)"],
+			["IF(A1>2,G1:G5,0)", "@IF(A1>2,G1:G5,0)"], ["INDEX(A1:A5,0)", "@INDEX(A1:A5,0)"], ["INDEX(A1:A5,2)", "INDEX(A1:A5,2)"],
+			["IF(B19>0,F1,INDEX(F:F,MATCH(H:H,G:G,0),0))", "@IF(B19>0,F1,INDEX(F:F,MATCH(@H:H,G:G,0),0))"],
+			["NETWORKDAYS(A1,A2,A1:A5)", "NETWORKDAYS(A1,A2,A1:A5)"], ["OFFSET(A1,1,0)", "OFFSET(A1,1,0)"], ["SUM((A1:A5))", "SUM((A1:A5))"],
+			["MAX(INDEX((A1:A5>2)*G1:G5,0))", "MAX(INDEX((A1:A5>2)*G1:G5,0))"], ["A1:A5*2", "@A1:A5*2"]
+		].forEach(function (item) {
+			const parser = new AscCommonExcel.parserFormula(item[0], new AscCommonExcel.CCellWithFormula(ws, 19, 12), ws);
+			parser.legacyImplicit = true;
+			parser.parse();
+			assert.strictEqual(parser.assembleLocale(AscCommonExcel.cFormulaFunctionToLocale, true), item[1], item[0]);
+			assert.strictEqual(parser.hasImplicitIntersections(), item[0] !== item[1], item[0] + " needs dynamic arrays");
+		});
+	});
+
+	QUnit.test("Test: \"Entered formulas with one value that need dynamic arrays\"", function (assert) {
+		clearData(0, 0, 12, 20);
+		fillLookupData();
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false;
+		flags.shiftKey = false;
+		[
+			["=MAX(A1:A5*G1:G5)", "330", true], ["=AVERAGE(IF(A1:A5>2,G1:G5))", "14.75", true], ["=COUNT(1/(A1:A5=5))", "1", true],
+			["=INDEX(G1:G5,MATCH(1,(A1:A5=5)*(G1:G5=9),0))", "9", true], ["=SUMPRODUCT(A1:A5*G1:G5)", "501", false],
+			["=VLOOKUP(5,IF({1,0},A1:A5,G1:G5),2,FALSE)", "9", false], ["=SUM(A1:A5)", "28", false], ["=A1*2", "4", false],
+			["=VLOOKUP(E1,IF({1,0},G1:G5,A1:A5),2,0)", "#N/A", false], ["=VLOOKUP(16,IF({1,0},G1:G5,A1:A5),2,0)", "7", false],
+			["=IF(A1>1,VLOOKUP(4,IF({1,0},G1:G5,A1:A5),2,0),1)", "3", false], ["=VLOOKUP(3,A1:G5,7,0)", "4", false],
+			["=VLOOKUP(2,{1,5;2,6},2,0)", "6", false], ["=HLOOKUP(E1,IF({1;0},A1:C1,A2:C2),2,0)", "0", false],
+			["=IFERROR(VLOOKUP(2,unknownname,2,0),5)", "5", false]
+		].forEach(function (item) {
+			const range = ws.getRange2("M12");
+			wsView.setSelection(range.bbox);
+			const fragment = range.getValueForEdit2();
+			fragment[0].setFragmentText(item[0]);
+			wsView._saveCellValueAfterEdit(range, fragment, flags, null, null);
+			const parsed = getCell(range).getFormulaParsed();
+			assert.strictEqual(range.getValueWithoutFormat(), item[1], item[0]);
+			assert.strictEqual(range.getValueForEdit(), item[0], item[0] + " is shown as entered");
+			assert.strictEqual(!!parsed.getArrayFormulaRef(), item[2], item[0] + " stored as a dynamic array");
+			range.cleanAll();
+		});
+		clearData(0, 0, 12, 20);
+	});
+
+	QUnit.test('Test: "Math functions — dynamic array spill"', function (assert) {
+		clearData(0, 0, 50, 1600);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3 int 1-2, B2:B3 dec 1.1-2.2, C2:C3 frac 0.1-0.2
+		// D2:D3 sig 0.25-0.5, E2:E3 int 6-7, I2:J3 2x2 matrix {{2,1},{5,3}}
+		ws.getRange2("A2").setValue("1");
+		ws.getRange2("A3").setValue("2");
+		ws.getRange2("B2").setValue("1.1");
+		ws.getRange2("B3").setValue("2.2");
+		ws.getRange2("C2").setValue("0.1");
+		ws.getRange2("C3").setValue("0.2");
+		ws.getRange2("D2").setValue("0.25");
+		ws.getRange2("D3").setValue("0.5");
+		ws.getRange2("E2").setValue("6");
+		ws.getRange2("E3").setValue("7");
+		ws.getRange2("I2").setValue("2"); ws.getRange2("J2").setValue("1");
+		ws.getRange2("I3").setValue("5"); ws.getRange2("J3").setValue("3");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";  // formulas placed in col K, spill right into L if needed
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── ABS(A2:A3) ──
+		enterFormula("ABS(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ABS(A2:A3)", "formula stored: =ABS(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K2:K3", "spill range (B33:B34): ABS(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "ABS(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "ABS(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ACOS(C2:C3) ──
+		enterFormula("ACOS(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ACOS(C2:C3)", "formula stored: =ACOS(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K9:K10", "spill range (B47:B48): ACOS(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.4706289056333368, "ACOS(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.3694384060045657, "ACOS(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ACOSH(E2:E3) ──
+		enterFormula("ACOSH(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ACOSH(E2:E3)", "formula stored: =ACOSH(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K16:K17", "spill range (B61:B62): ACOSH(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.477888730288475, "ACOSH(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.6339157938496336, "ACOSH(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ACOT(A2:A3) ──
+		enterFormula("ACOT(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ACOT(A2:A3)", "formula stored: =ACOT(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K23:K24", "spill range (B75:B76): ACOT(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.7853981633974483, "ACOT(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.4636476090008061, "ACOT(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ACOTH(E2:E3) ──
+		enterFormula("ACOTH(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ACOTH(E2:E3)", "formula stored: =ACOTH(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:K31", "spill range (B89:B90): ACOTH(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.16823611831060645, "ACOTH(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.14384103622589045, "ACOTH(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ASIN(C2:C3) ──
+		enterFormula("ASIN(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ASIN(C2:C3)", "formula stored: =ASIN(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K37:K38", "spill range (B103:B104): ASIN(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.1001674211615598, "ASIN(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.20135792079033082, "ASIN(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ASINH(A2:A3) ──
+		enterFormula("ASINH(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ASINH(A2:A3)", "formula stored: =ASINH(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K44:K45", "spill range (B117:B118): ASINH(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.8813735870195429, "ASINH(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.4436354751788103, "ASINH(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ATAN(A2:A3) ──
+		enterFormula("ATAN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ATAN(A2:A3)", "formula stored: =ATAN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K51:K52", "spill range (B131:B132): ATAN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.7853981633974483, "ATAN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.1071487177940904, "ATAN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ATANH(C2:C3) ──
+		enterFormula("ATANH(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ATANH(C2:C3)", "formula stored: =ATANH(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K58:K59", "spill range (B145:B146): ATANH(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.10033534773107562, "ATANH(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.2027325540540821, "ATANH(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COS(A2:A3) ──
+		enterFormula("COS(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COS(A2:A3)", "formula stored: =COS(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K65:K66", "spill range (B159:B160): COS(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5403023058681398, "COS(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -0.4161468365471424, "COS(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COSH(A2:A3) ──
+		enterFormula("COSH(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COSH(A2:A3)", "formula stored: =COSH(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B173:B174): COSH(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.5430806348152437, "COSH(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.7621956910836314, "COSH(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COT(A2:A3) ──
+		enterFormula("COT(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COT(A2:A3)", "formula stored: =COT(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K79:K80", "spill range (B187:B188): COT(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.6420926159343306, "COT(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -0.45765755436028577, "COT(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COTH(E2:E3) ──
+		enterFormula("COTH(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COTH(E2:E3)", "formula stored: =COTH(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B201:B202): COTH(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0000122885002098, "COTH(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.000001663058821, "COTH(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CSC(A2:A3) ──
+		enterFormula("CSC(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CSC(A2:A3)", "formula stored: =CSC(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K93:K94", "spill range (B215:B216): CSC(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1883951057781212, "CSC(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0997501702946164, "CSC(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CSCH(A2:A3) ──
+		enterFormula("CSCH(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CSCH(A2:A3)", "formula stored: =CSCH(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K100:K101", "spill range (B229:B230): CSCH(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.8509181282393216, "CSCH(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.2757205647717832, "CSCH(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEGREES(A2:A3) ──
+		enterFormula("DEGREES(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DEGREES(A2:A3)", "formula stored: =DEGREES(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:K108", "spill range (B243:B244): DEGREES(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 57.29577951308232, "DEGREES(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 114.59155902616465, "DEGREES(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EVEN(A2:A3) ──
+		enterFormula("EVEN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EVEN(A2:A3)", "formula stored: =EVEN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K114:K115", "spill range (B257:B258): EVEN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "EVEN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "EVEN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXP(A2:A3) ──
+		enterFormula("EXP(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXP(A2:A3)", "formula stored: =EXP(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B271:B272): EXP(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.718281828459045, "EXP(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 7.38905609893065, "EXP(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FACT(A2:A3) ──
+		enterFormula("FACT(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FACT(A2:A3)", "formula stored: =FACT(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:K129", "spill range (B285:B286): FACT(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "FACT(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "FACT(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── INT(B2:B3) ──
+		enterFormula("INT(B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=INT(B2:B3)", "formula stored: =INT(B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B306:B307): INT(B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "INT(B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "INT(B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LN(A2:A3) ──
+		enterFormula("LN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LN(A2:A3)", "formula stored: =LN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K143", "spill range (B320:B321): LN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "LN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.6931471805599453, "LN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LOG10(A2:A3) ──
+		enterFormula("LOG10(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOG10(A2:A3)", "formula stored: =LOG10(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K149:K150", "spill range (B334:B335): LOG10(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "LOG10(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.3010299956639812, "LOG10(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ODD(A2:A3) ──
+		enterFormula("ODD(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ODD(A2:A3)", "formula stored: =ODD(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K156:K157", "spill range (B348:B349): ODD(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "ODD(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.0, "ODD(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RADIANS(A2:A3) ──
+		enterFormula("RADIANS(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RADIANS(A2:A3)", "formula stored: =RADIANS(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K163:K164", "spill range (B362:B363): RADIANS(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.017453292519943295, "RADIANS(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.03490658503988659, "RADIANS(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SEC(A2:A3) ──
+		enterFormula("SEC(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SEC(A2:A3)", "formula stored: =SEC(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K171", "spill range (B376:B377): SEC(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.8508157176809255, "SEC(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -2.402997961722381, "SEC(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SECH(A2:A3) ──
+		enterFormula("SECH(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SECH(A2:A3)", "formula stored: =SECH(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K178", "spill range (B390:B391): SECH(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.6480542736638855, "SECH(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.2658022288340797, "SECH(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SIGN(A2:A3) ──
+		enterFormula("SIGN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SIGN(A2:A3)", "formula stored: =SIGN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K185", "spill range (B404:B405): SIGN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "SIGN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0, "SIGN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SIN(A2:A3) ──
+		enterFormula("SIN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SIN(A2:A3)", "formula stored: =SIN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K192", "spill range (B418:B419): SIN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.8414709848078965, "SIN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.9092974268256817, "SIN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SINH(A2:A3) ──
+		enterFormula("SINH(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SINH(A2:A3)", "formula stored: =SINH(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K198:K199", "spill range (B432:B433): SINH(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1752011936438014, "SINH(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.626860407847019, "SINH(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SQRT(A2:A3) ──
+		enterFormula("SQRT(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SQRT(A2:A3)", "formula stored: =SQRT(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:K206", "spill range (B446:B447): SQRT(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "SQRT(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.4142135623730951, "SQRT(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TAN(A2:A3) ──
+		enterFormula("TAN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TAN(A2:A3)", "formula stored: =TAN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:K213", "spill range (B467:B468): TAN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.5574077246549023, "TAN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -2.185039863261519, "TAN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TANH(A2:A3) ──
+		enterFormula("TANH(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TANH(A2:A3)", "formula stored: =TANH(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:K220", "spill range (B481:B482): TANH(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.7615941559557649, "TANH(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.964027580075817, "TANH(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MINVERSE({1,2;3,4}) ──
+		enterFormula("MINVERSE({1,2;3,4})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MINVERSE({1,2;3,4})", "formula stored: =MINVERSE({1,2;3,4})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:L227", "spill range (B509): MINVERSE({1,2;3,4})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '-2', "MINVERSE({1,2;3,4})[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MINVERSE(I2:J3) ──
+		enterFormula("MINVERSE(I2:J3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MINVERSE(I2:J3)", "formula stored: =MINVERSE(I2:J3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K233:L234", "spill range (B516): MINVERSE(I2:J3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '3', "MINVERSE(I2:J3)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING.MATH(B2:B3,0.5) ──
+		enterFormula("CEILING.MATH(B2:B3,0.5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING.MATH(B2:B3,0.5)", "formula stored: =CEILING.MATH(B2:B3,0.5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K240:K241", "spill range (B530:B531): CEILING.MATH(B2:B3,0.5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.5, "CEILING.MATH(B2:B3,0.5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "CEILING.MATH(B2:B3,0.5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING.MATH(3.7,D2:D3) ──
+		enterFormula("CEILING.MATH(3.7,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING.MATH(3.7,D2:D3)", "formula stored: =CEILING.MATH(3.7,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K247:K248", "spill range (B537:B538): CEILING.MATH(3.7,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.75, "CEILING.MATH(3.7,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.0, "CEILING.MATH(3.7,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING.MATH(B2:B3,D2:D3) ──
+		enterFormula("CEILING.MATH(B2:B3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING.MATH(B2:B3,D2:D3)", "formula stored: =CEILING.MATH(B2:B3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K254:K255", "spill range (B544:B545): CEILING.MATH(B2:B3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.25, "CEILING.MATH(B2:B3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "CEILING.MATH(B2:B3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING.PRECISE(B2:B3,0.5) ──
+		enterFormula("CEILING.PRECISE(B2:B3,0.5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING.PRECISE(B2:B3,0.5)", "formula stored: =CEILING.PRECISE(B2:B3,0.5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K261:K262", "spill range (B558:B559): CEILING.PRECISE(B2:B3,0.5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.5, "CEILING.PRECISE(B2:B3,0.5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "CEILING.PRECISE(B2:B3,0.5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING.PRECISE(3.7,D2:D3) ──
+		enterFormula("CEILING.PRECISE(3.7,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING.PRECISE(3.7,D2:D3)", "formula stored: =CEILING.PRECISE(3.7,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K268:K269", "spill range (B565:B566): CEILING.PRECISE(3.7,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.75, "CEILING.PRECISE(3.7,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.0, "CEILING.PRECISE(3.7,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING.PRECISE(B2:B3,D2:D3) ──
+		enterFormula("CEILING.PRECISE(B2:B3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING.PRECISE(B2:B3,D2:D3)", "formula stored: =CEILING.PRECISE(B2:B3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K275:K276", "spill range (B572:B573): CEILING.PRECISE(B2:B3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.25, "CEILING.PRECISE(B2:B3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "CEILING.PRECISE(B2:B3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR.MATH(B2:B3,0.5) ──
+		enterFormula("FLOOR.MATH(B2:B3,0.5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR.MATH(B2:B3,0.5)", "formula stored: =FLOOR.MATH(B2:B3,0.5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K282:K283", "spill range (B586:B587): FLOOR.MATH(B2:B3,0.5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "FLOOR.MATH(B2:B3,0.5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "FLOOR.MATH(B2:B3,0.5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR.MATH(3.7,D2:D3) ──
+		enterFormula("FLOOR.MATH(3.7,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR.MATH(3.7,D2:D3)", "formula stored: =FLOOR.MATH(3.7,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K289:K290", "spill range (B593:B594): FLOOR.MATH(3.7,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.5, "FLOOR.MATH(3.7,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.5, "FLOOR.MATH(3.7,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR.MATH(B2:B3,D2:D3) ──
+		enterFormula("FLOOR.MATH(B2:B3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR.MATH(B2:B3,D2:D3)", "formula stored: =FLOOR.MATH(B2:B3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K296:K297", "spill range (B600:B601): FLOOR.MATH(B2:B3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "FLOOR.MATH(B2:B3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "FLOOR.MATH(B2:B3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR.PRECISE(B2:B3,0.5) ──
+		enterFormula("FLOOR.PRECISE(B2:B3,0.5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR.PRECISE(B2:B3,0.5)", "formula stored: =FLOOR.PRECISE(B2:B3,0.5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K303:K304", "spill range (B614:B615): FLOOR.PRECISE(B2:B3,0.5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "FLOOR.PRECISE(B2:B3,0.5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "FLOOR.PRECISE(B2:B3,0.5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR.PRECISE(3.7,D2:D3) ──
+		enterFormula("FLOOR.PRECISE(3.7,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR.PRECISE(3.7,D2:D3)", "formula stored: =FLOOR.PRECISE(3.7,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K310:K311", "spill range (B621:B622): FLOOR.PRECISE(3.7,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.5, "FLOOR.PRECISE(3.7,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.5, "FLOOR.PRECISE(3.7,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR.PRECISE(B2:B3,D2:D3) ──
+		enterFormula("FLOOR.PRECISE(B2:B3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR.PRECISE(B2:B3,D2:D3)", "formula stored: =FLOOR.PRECISE(B2:B3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K317:K318", "spill range (B628:B629): FLOOR.PRECISE(B2:B3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "FLOOR.PRECISE(B2:B3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "FLOOR.PRECISE(B2:B3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISO.CEILING(B2:B3,0.5) ──
+		enterFormula("ISO.CEILING(B2:B3,0.5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISO.CEILING(B2:B3,0.5)", "formula stored: =ISO.CEILING(B2:B3,0.5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K324:K325", "spill range (B642:B643): ISO.CEILING(B2:B3,0.5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.5, "ISO.CEILING(B2:B3,0.5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "ISO.CEILING(B2:B3,0.5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISO.CEILING(3.7,D2:D3) ──
+		enterFormula("ISO.CEILING(3.7,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISO.CEILING(3.7,D2:D3)", "formula stored: =ISO.CEILING(3.7,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K331:K332", "spill range (B649:B650): ISO.CEILING(3.7,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.75, "ISO.CEILING(3.7,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.0, "ISO.CEILING(3.7,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISO.CEILING(B2:B3,D2:D3) ──
+		enterFormula("ISO.CEILING(B2:B3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISO.CEILING(B2:B3,D2:D3)", "formula stored: =ISO.CEILING(B2:B3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K338:K339", "spill range (B656:B657): ISO.CEILING(B2:B3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.25, "ISO.CEILING(B2:B3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "ISO.CEILING(B2:B3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROMAN(A2:A3,0) ──
+		enterFormula("ROMAN(A2:A3,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROMAN(A2:A3,0)", "formula stored: =ROMAN(A2:A3,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K345:K346", "spill range (B670:B671): ROMAN(A2:A3,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 'I', "ROMAN(A2:A3,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 'II', "ROMAN(A2:A3,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROMAN(1999,A2:A3) ──
+		enterFormula("ROMAN(1999,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROMAN(1999,A2:A3)", "formula stored: =ROMAN(1999,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K352:K353", "spill range (B677:B678): ROMAN(1999,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 'MLMVLIV', "ROMAN(1999,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 'MXMIX', "ROMAN(1999,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROMAN(A2:A3,A2:A3) ──
+		enterFormula("ROMAN(A2:A3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROMAN(A2:A3,A2:A3)", "formula stored: =ROMAN(A2:A3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K359:K360", "spill range (B684:B685): ROMAN(A2:A3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 'I', "ROMAN(A2:A3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 'II', "ROMAN(A2:A3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TRUNC(B2:B3,1) ──
+		enterFormula("TRUNC(B2:B3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TRUNC(B2:B3,1)", "formula stored: =TRUNC(B2:B3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K366:K367", "spill range (B698:B699): TRUNC(B2:B3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1, "TRUNC(B2:B3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.2, "TRUNC(B2:B3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TRUNC(3.7,A2:A3) ──
+		enterFormula("TRUNC(3.7,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TRUNC(3.7,A2:A3)", "formula stored: =TRUNC(3.7,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K373:K374", "spill range (B705:B706): TRUNC(3.7,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.7, "TRUNC(3.7,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.7, "TRUNC(3.7,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TRUNC(B2:B3,A2:A3) ──
+		enterFormula("TRUNC(B2:B3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TRUNC(B2:B3,A2:A3)", "formula stored: =TRUNC(B2:B3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K380:K381", "spill range (B712:B713): TRUNC(B2:B3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1, "TRUNC(B2:B3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.2, "TRUNC(B2:B3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LOG(E2:E3,2) ──
+		enterFormula("LOG(E2:E3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOG(E2:E3,2)", "formula stored: =LOG(E2:E3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K387:K388", "spill range (B726:B727): LOG(E2:E3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.584962500721156, "LOG(E2:E3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.807354922057604, "LOG(E2:E3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LOG(8,A2:A3) ──
+		enterFormula("LOG(8,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOG(8,A2:A3)", "formula stored: =LOG(8,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K394:K395", "spill range (B733:B734): LOG(8,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '#DIV/0!', "LOG(8,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.0, "LOG(8,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LOG(E2:E3,A2:A3) ──
+		enterFormula("LOG(E2:E3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOG(E2:E3,A2:A3)", "formula stored: =LOG(E2:E3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K401:K402", "spill range (B740:B741): LOG(E2:E3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '#DIV/0!', "LOG(E2:E3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.807354922057604, "LOG(E2:E3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ATAN2(A2:A3,1) ──
+		enterFormula("ATAN2(A2:A3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ATAN2(A2:A3,1)", "formula stored: =ATAN2(A2:A3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K408:K409", "spill range (B754:B755): ATAN2(A2:A3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.7853981633974483, "ATAN2(A2:A3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.4636476090008061, "ATAN2(A2:A3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ATAN2(1,C2:C3) ──
+		enterFormula("ATAN2(1,C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ATAN2(1,C2:C3)", "formula stored: =ATAN2(1,C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K415:K416", "spill range (B761:B762): ATAN2(1,C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.09966865249116204, "ATAN2(1,C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.19739555984988078, "ATAN2(1,C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ATAN2(A2:A3,C2:C3) ──
+		enterFormula("ATAN2(A2:A3,C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ATAN2(A2:A3,C2:C3)", "formula stored: =ATAN2(A2:A3,C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K422:K423", "spill range (B768:B769): ATAN2(A2:A3,C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.09966865249116204, "ATAN2(A2:A3,C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.09966865249116204, "ATAN2(A2:A3,C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING(B2:B3,1) ──
+		enterFormula("CEILING(B2:B3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING(B2:B3,1)", "formula stored: =CEILING(B2:B3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K429:K430", "spill range (B782:B783): CEILING(B2:B3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "CEILING(B2:B3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.0, "CEILING(B2:B3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING(3.7,D2:D3) ──
+		enterFormula("CEILING(3.7,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING(3.7,D2:D3)", "formula stored: =CEILING(3.7,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K436:K437", "spill range (B789:B790): CEILING(3.7,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.75, "CEILING(3.7,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.0, "CEILING(3.7,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CEILING(B2:B3,D2:D3) ──
+		enterFormula("CEILING(B2:B3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CEILING(B2:B3,D2:D3)", "formula stored: =CEILING(B2:B3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K443:K444", "spill range (B796:B797): CEILING(B2:B3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.25, "CEILING(B2:B3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "CEILING(B2:B3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COMBIN(E2:E3,2) ──
+		enterFormula("COMBIN(E2:E3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COMBIN(E2:E3,2)", "formula stored: =COMBIN(E2:E3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K450:K451", "spill range (B810:B811): COMBIN(E2:E3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 15.0, "COMBIN(E2:E3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 21.0, "COMBIN(E2:E3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COMBIN(5,A2:A3) ──
+		enterFormula("COMBIN(5,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COMBIN(5,A2:A3)", "formula stored: =COMBIN(5,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K457:K458", "spill range (B817:B818): COMBIN(5,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 5.0, "COMBIN(5,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 10.0, "COMBIN(5,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COMBIN(E2:E3,A2:A3) ──
+		enterFormula("COMBIN(E2:E3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COMBIN(E2:E3,A2:A3)", "formula stored: =COMBIN(E2:E3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K464:K465", "spill range (B824:B825): COMBIN(E2:E3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 6.0, "COMBIN(E2:E3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 21.0, "COMBIN(E2:E3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COMBINA(E2:E3,2) ──
+		enterFormula("COMBINA(E2:E3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COMBINA(E2:E3,2)", "formula stored: =COMBINA(E2:E3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K471:K472", "spill range (B838:B839): COMBINA(E2:E3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 21.0, "COMBINA(E2:E3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 28.0, "COMBINA(E2:E3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COMBINA(5,A2:A3) ──
+		enterFormula("COMBINA(5,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COMBINA(5,A2:A3)", "formula stored: =COMBINA(5,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K478:K479", "spill range (B845:B846): COMBINA(5,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 5.0, "COMBINA(5,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 15.0, "COMBINA(5,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── COMBINA(E2:E3,A2:A3) ──
+		enterFormula("COMBINA(E2:E3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COMBINA(E2:E3,A2:A3)", "formula stored: =COMBINA(E2:E3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K485:K486", "spill range (B852:B853): COMBINA(E2:E3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 6.0, "COMBINA(E2:E3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 28.0, "COMBINA(E2:E3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR(B2:B3,1) ──
+		enterFormula("FLOOR(B2:B3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR(B2:B3,1)", "formula stored: =FLOOR(B2:B3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K492:K493", "spill range (B866:B867): FLOOR(B2:B3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "FLOOR(B2:B3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "FLOOR(B2:B3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR(3.7,D2:D3) ──
+		enterFormula("FLOOR(3.7,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR(3.7,D2:D3)", "formula stored: =FLOOR(3.7,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K499:K500", "spill range (B873:B874): FLOOR(3.7,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.5, "FLOOR(3.7,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.5, "FLOOR(3.7,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FLOOR(B2:B3,D2:D3) ──
+		enterFormula("FLOOR(B2:B3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FLOOR(B2:B3,D2:D3)", "formula stored: =FLOOR(B2:B3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K506:K507", "spill range (B880:B881): FLOOR(B2:B3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "FLOOR(B2:B3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "FLOOR(B2:B3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MOD(E2:E3,3) ──
+		enterFormula("MOD(E2:E3,3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MOD(E2:E3,3)", "formula stored: =MOD(E2:E3,3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K513:K514", "spill range (B894:B895): MOD(E2:E3,3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "MOD(E2:E3,3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0, "MOD(E2:E3,3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MOD(7,A2:A3) ──
+		enterFormula("MOD(7,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MOD(7,A2:A3)", "formula stored: =MOD(7,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K520:K521", "spill range (B901:B902): MOD(7,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "MOD(7,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0, "MOD(7,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MOD(E2:E3,A2:A3) ──
+		enterFormula("MOD(E2:E3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MOD(E2:E3,A2:A3)", "formula stored: =MOD(E2:E3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K527:K528", "spill range (B908:B909): MOD(E2:E3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "MOD(E2:E3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0, "MOD(E2:E3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── POWER(A2:A3,3) ──
+		enterFormula("POWER(A2:A3,3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=POWER(A2:A3,3)", "formula stored: =POWER(A2:A3,3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K534:K535", "spill range (B950:B951): POWER(A2:A3,3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "POWER(A2:A3,3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 8.0, "POWER(A2:A3,3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── POWER(2,A2:A3) ──
+		enterFormula("POWER(2,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=POWER(2,A2:A3)", "formula stored: =POWER(2,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K541:K542", "spill range (B957:B958): POWER(2,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "POWER(2,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.0, "POWER(2,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── POWER(A2:A3,A2:A3) ──
+		enterFormula("POWER(A2:A3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=POWER(A2:A3,A2:A3)", "formula stored: =POWER(A2:A3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K548:K549", "spill range (B964:B965): POWER(A2:A3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "POWER(A2:A3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.0, "POWER(A2:A3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUND(B2:B3,2) ──
+		enterFormula("ROUND(B2:B3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUND(B2:B3,2)", "formula stored: =ROUND(B2:B3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K555:K556", "spill range (B1034:B1035): ROUND(B2:B3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1, "ROUND(B2:B3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.2, "ROUND(B2:B3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUND(3.14159,A2:A3) ──
+		enterFormula("ROUND(3.14159,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUND(3.14159,A2:A3)", "formula stored: =ROUND(3.14159,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K562:K563", "spill range (B1041:B1042): ROUND(3.14159,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.1, "ROUND(3.14159,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.14, "ROUND(3.14159,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUND(B2:B3,A2:A3) ──
+		enterFormula("ROUND(B2:B3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUND(B2:B3,A2:A3)", "formula stored: =ROUND(B2:B3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K569:K570", "spill range (B1048:B1049): ROUND(B2:B3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1, "ROUND(B2:B3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.2, "ROUND(B2:B3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUNDDOWN(B2:B3,2) ──
+		enterFormula("ROUNDDOWN(B2:B3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUNDDOWN(B2:B3,2)", "formula stored: =ROUNDDOWN(B2:B3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K576:K577", "spill range (B1062:B1063): ROUNDDOWN(B2:B3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1, "ROUNDDOWN(B2:B3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.2, "ROUNDDOWN(B2:B3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUNDDOWN(3.14159,A2:A3) ──
+		enterFormula("ROUNDDOWN(3.14159,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUNDDOWN(3.14159,A2:A3)", "formula stored: =ROUNDDOWN(3.14159,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K583:K584", "spill range (B1069:B1070): ROUNDDOWN(3.14159,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.1, "ROUNDDOWN(3.14159,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.14, "ROUNDDOWN(3.14159,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUNDDOWN(B2:B3,A2:A3) ──
+		enterFormula("ROUNDDOWN(B2:B3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUNDDOWN(B2:B3,A2:A3)", "formula stored: =ROUNDDOWN(B2:B3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K590:K591", "spill range (B1076:B1077): ROUNDDOWN(B2:B3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1, "ROUNDDOWN(B2:B3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.2, "ROUNDDOWN(B2:B3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUNDUP(B2:B3,2) ──
+		enterFormula("ROUNDUP(B2:B3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUNDUP(B2:B3,2)", "formula stored: =ROUNDUP(B2:B3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K597:K598", "spill range (B1090:B1091): ROUNDUP(B2:B3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.11, "ROUNDUP(B2:B3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.21, "ROUNDUP(B2:B3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUNDUP(3.14159,A2:A3) ──
+		enterFormula("ROUNDUP(3.14159,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUNDUP(3.14159,A2:A3)", "formula stored: =ROUNDUP(3.14159,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K604:K605", "spill range (B1097:B1098): ROUNDUP(3.14159,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.2, "ROUNDUP(3.14159,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.15, "ROUNDUP(3.14159,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ROUNDUP(B2:B3,A2:A3) ──
+		enterFormula("ROUNDUP(B2:B3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROUNDUP(B2:B3,A2:A3)", "formula stored: =ROUNDUP(B2:B3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K611:K612", "spill range (B1104:B1105): ROUNDUP(B2:B3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.1, "ROUNDUP(B2:B3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.21, "ROUNDUP(B2:B3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BASE(E2:E3,16) ──
+		enterFormula("BASE(E2:E3,16)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BASE(E2:E3,16)", "formula stored: =BASE(E2:E3,16)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K618:K619", "spill range (B1118:B1119): BASE(E2:E3,16)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '6', "BASE(E2:E3,16)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), '7', "BASE(E2:E3,16)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BASE(255,E2:E3) ──
+		enterFormula("BASE(255,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BASE(255,E2:E3)", "formula stored: =BASE(255,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K625:K626", "spill range (B1125:B1126): BASE(255,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '1103', "BASE(255,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), '513', "BASE(255,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BASE(E2:E3,E2:E3) ──
+		enterFormula("BASE(E2:E3,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BASE(E2:E3,E2:E3)", "formula stored: =BASE(E2:E3,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K632:K633", "spill range (B1132:B1133): BASE(E2:E3,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '10', "BASE(E2:E3,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), '10', "BASE(E2:E3,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DECIMAL("7",E2:E3) ──
+		enterFormula("DECIMAL(\"7\",E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DECIMAL(\"7\",E2:E3)", "formula stored: =DECIMAL(\"7\",E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K639:K640", "spill range (B1146:B1147): DECIMAL(\"7\",E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '#NUM!', "DECIMAL(\"7\",E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), '#NUM!', "DECIMAL(\"7\",E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MMULT({1,2;3,4},{1,2;3,4}) ──
+		enterFormula("MMULT({1,2;3,4},{1,2;3,4})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MMULT({1,2;3,4},{1,2;3,4})", "formula stored: =MMULT({1,2;3,4},{1,2;3,4})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K646:L647", "spill range (B1153): MMULT({1,2;3,4},{1,2;3,4})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '7', "MMULT({1,2;3,4},{1,2;3,4})[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MMULT(I2:J3,{1,2;3,4}) ──
+		enterFormula("MMULT(I2:J3,{1,2;3,4})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MMULT(I2:J3,{1,2;3,4})", "formula stored: =MMULT(I2:J3,{1,2;3,4})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K653:L654", "spill range (B1160): MMULT(I2:J3,{1,2;3,4})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '5', "MMULT(I2:J3,{1,2;3,4})[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MMULT({1,2;3,4},I2:J3) ──
+		enterFormula("MMULT({1,2;3,4},I2:J3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MMULT({1,2;3,4},I2:J3)", "formula stored: =MMULT({1,2;3,4},I2:J3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K660:L661", "spill range (B1167): MMULT({1,2;3,4},I2:J3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '12', "MMULT({1,2;3,4},I2:J3)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MMULT(I2:J3,I2:J3) ──
+		enterFormula("MMULT(I2:J3,I2:J3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MMULT(I2:J3,I2:J3)", "formula stored: =MMULT(I2:J3,I2:J3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K667:L668", "spill range (B1174): MMULT(I2:J3,I2:J3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '9', "MMULT(I2:J3,I2:J3)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SUMIF(A2:A3,A2:A3,E2:E3) ──
+		enterFormula("SUMIF(A2:A3,A2:A3,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SUMIF(A2:A3,A2:A3,E2:E3)", "formula stored: =SUMIF(A2:A3,A2:A3,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K674:K675", "spill range (B1461:B1462): SUMIF(A2:A3,A2:A3,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 6.0, "SUMIF(A2:A3,A2:A3,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 7.0, "SUMIF(A2:A3,A2:A3,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SUMIFS(E2:E3,A2:A3,A2:A3) ──
+		enterFormula("SUMIFS(E2:E3,A2:A3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SUMIFS(E2:E3,A2:A3,A2:A3)", "formula stored: =SUMIFS(E2:E3,A2:A3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K681:K682", "spill range (B1468:B1469): SUMIFS(E2:E3,A2:A3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 6.0, "SUMIFS(E2:E3,A2:A3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 7.0, "SUMIFS(E2:E3,A2:A3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RANDARRAY(3,2) ──
+		enterFormula("RANDARRAY(3,2)", curRow);
+		assert.ok(ws.getRange2("K" + (curRow + 0)).getValue() !== "", "RANDARRAY(3,2)[0,0] (volatile — non-empty)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SEQUENCE(2,1) ──
+		enterFormula("SEQUENCE(2,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SEQUENCE(2,1)", "formula stored: =SEQUENCE(2,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K695:K696", "spill range (B1482:B1483): SEQUENCE(2,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "SEQUENCE(2,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "SEQUENCE(2,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SEQUENCE(2,2) ──
+		enterFormula("SEQUENCE(2,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SEQUENCE(2,2)", "formula stored: =SEQUENCE(2,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K702:L703", "spill range (B1489): SEQUENCE(2,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '1', "SEQUENCE(2,2)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MUNIT(2) ──
+		enterFormula("MUNIT(2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MUNIT(2)", "formula stored: =MUNIT(2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K709:L710", "spill range (B1496): MUNIT(2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), '1', "MUNIT(2)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		clearData(0, 0, 50, 1600);
+	});
+
+
+
+
+
+
+
+
+	QUnit.test('Test: "Logical functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3={1,2}  B2:B3={-1,2}  C2:C3={0,1}  D2:D3={TRUE,FALSE}
+		ws.getRange2("A2").setValue("1");
+		ws.getRange2("A3").setValue("2");
+		ws.getRange2("B2").setValue("-1");
+		ws.getRange2("B3").setValue("2");
+		ws.getRange2("C2").setValue("0");
+		ws.getRange2("C3").setValue("1");
+		ws.getRange2("D2").setValue("TRUE");
+		ws.getRange2("D3").setValue("FALSE");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── IF(B2:B3>0,"pos","neg") ──
+		enterFormula("IF(B2:B3>0,\"pos\",\"neg\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IF(B2:B3>0,\"pos\",\"neg\")", "formula stored: =IF(B2:B3>0,\"pos\",\"neg\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K2:K3", "spill range (B19:B20): IF(B2:B3>0,\"pos\",\"neg\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "neg", "IF(B2:B3>0,\"pos\",\"neg\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "pos", "IF(B2:B3>0,\"pos\",\"neg\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IF(TRUE,A2:A3,-1) ──
+		enterFormula("IF(TRUE,A2:A3,-1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IF(TRUE,A2:A3,-1)", "formula stored: =IF(TRUE,A2:A3,-1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K9:K10", "spill range (B26:B27): IF(TRUE,A2:A3,-1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IF(TRUE,A2:A3,-1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IF(TRUE,A2:A3,-1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IF(FALSE,-1,A2:A3) ──
+		enterFormula("IF(FALSE,-1,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IF(FALSE,-1,A2:A3)", "formula stored: =IF(FALSE,-1,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K16:K17", "spill range (B33:B34): IF(FALSE,-1,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IF(FALSE,-1,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IF(FALSE,-1,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IF(B2:B3>0,B2:B3,-1) ──
+		enterFormula("IF(B2:B3>0,B2:B3,-1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IF(B2:B3>0,B2:B3,-1)", "formula stored: =IF(B2:B3>0,B2:B3,-1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K23:K24", "spill range (B40:B41): IF(B2:B3>0,B2:B3,-1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -1.0, "IF(B2:B3>0,B2:B3,-1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IF(B2:B3>0,B2:B3,-1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IF(FALSE,A2:A3,B2:B3) ──
+		enterFormula("IF(FALSE,A2:A3,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IF(FALSE,A2:A3,B2:B3)", "formula stored: =IF(FALSE,A2:A3,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:K31", "spill range (B47:B48): IF(FALSE,A2:A3,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -1.0, "IF(FALSE,A2:A3,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IF(FALSE,A2:A3,B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IF(A2:A3>1,A2:A3*10,A2:A3*100) ──
+		enterFormula("IF(A2:A3>1,A2:A3*10,A2:A3*100)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IF(A2:A3>1,A2:A3*10,A2:A3*100)", "formula stored: =IF(A2:A3>1,A2:A3*10,A2:A3*100)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K37:K38", "spill range (B54:B55): IF(A2:A3>1,A2:A3*10,A2:A3*100)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100.0, "IF(A2:A3>1,A2:A3*10,A2:A3*100)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 20.0, "IF(A2:A3>1,A2:A3*10,A2:A3*100)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IF(A2:A3=1,A2:A3,B2:B3) ──
+		enterFormula("IF(A2:A3=1,A2:A3,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IF(A2:A3=1,A2:A3,B2:B3)", "formula stored: =IF(A2:A3=1,A2:A3,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K44:K45", "spill range (B61:B62): IF(A2:A3=1,A2:A3,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IF(A2:A3=1,A2:A3,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IF(A2:A3=1,A2:A3,B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFERROR(1/C2:C3,"err") ──
+		enterFormula("IFERROR(1/C2:C3,\"err\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFERROR(1/C2:C3,\"err\")", "formula stored: =IFERROR(1/C2:C3,\"err\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K51:K52", "spill range (B75:B76): IFERROR(1/C2:C3,\"err\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "err", "IFERROR(1/C2:C3,\"err\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0, "IFERROR(1/C2:C3,\"err\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFERROR(A2:A3,"err") ──
+		enterFormula("IFERROR(A2:A3,\"err\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFERROR(A2:A3,\"err\")", "formula stored: =IFERROR(A2:A3,\"err\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K58:K59", "spill range (B82:B83): IFERROR(A2:A3,\"err\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IFERROR(A2:A3,\"err\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFERROR(A2:A3,\"err\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFERROR(SQRT(C2:C3-1),-1) ──
+		enterFormula("IFERROR(SQRT(C2:C3-1),-1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFERROR(SQRT(C2:C3-1),-1)", "formula stored: =IFERROR(SQRT(C2:C3-1),-1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K65:K66", "spill range (B89:B90): IFERROR(SQRT(C2:C3-1),-1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -1.0, "IFERROR(SQRT(C2:C3-1),-1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.0, "IFERROR(SQRT(C2:C3-1),-1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFERROR(NA(),A2:A3) ──
+		enterFormula("IFERROR(NA(),A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFERROR(NA(),A2:A3)", "formula stored: =IFERROR(NA(),A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B96:B97): IFERROR(NA(),A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IFERROR(NA(),A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFERROR(NA(),A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFERROR(1/C2:C3,A2:A3) ──
+		enterFormula("IFERROR(1/C2:C3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFERROR(1/C2:C3,A2:A3)", "formula stored: =IFERROR(1/C2:C3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K79:K80", "spill range (B103:B104): IFERROR(1/C2:C3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IFERROR(1/C2:C3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0, "IFERROR(1/C2:C3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFNA(MATCH(A2:A3,B2:B3,0),"na") ──
+		enterFormula("IFNA(MATCH(A2:A3,B2:B3,0),\"na\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFNA(MATCH(A2:A3,B2:B3,0),\"na\")", "formula stored: =IFNA(MATCH(A2:A3,B2:B3,0),\"na\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B117:B118): IFNA(MATCH(A2:A3,B2:B3,0),\"na\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "na", "IFNA(MATCH(A2:A3,B2:B3,0),\"na\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFNA(MATCH(A2:A3,B2:B3,0),\"na\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFNA(A2:A3,"na") ──
+		enterFormula("IFNA(A2:A3,\"na\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFNA(A2:A3,\"na\")", "formula stored: =IFNA(A2:A3,\"na\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K93:K94", "spill range (B124:B125): IFNA(A2:A3,\"na\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IFNA(A2:A3,\"na\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFNA(A2:A3,\"na\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFNA(NA(),A2:A3) ──
+		enterFormula("IFNA(NA(),A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFNA(NA(),A2:A3)", "formula stored: =IFNA(NA(),A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K100:K101", "spill range (B131:B132): IFNA(NA(),A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IFNA(NA(),A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFNA(NA(),A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFNA(MATCH(A2:A3,B2:B3,0),B2:B3) ──
+		enterFormula("IFNA(MATCH(A2:A3,B2:B3,0),B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFNA(MATCH(A2:A3,B2:B3,0),B2:B3)", "formula stored: =IFNA(MATCH(A2:A3,B2:B3,0),B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:K108", "spill range (B138:B139): IFNA(MATCH(A2:A3,B2:B3,0),B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -1.0, "IFNA(MATCH(A2:A3,B2:B3,0),B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFNA(MATCH(A2:A3,B2:B3,0),B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NOT(B2:B3>0) ──
+		enterFormula("NOT(B2:B3>0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NOT(B2:B3>0)", "formula stored: =NOT(B2:B3>0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K114:K115", "spill range (B152:B153): NOT(B2:B3>0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "NOT(B2:B3>0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "NOT(B2:B3>0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NOT(D2:D3) ──
+		enterFormula("NOT(D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NOT(D2:D3)", "formula stored: =NOT(D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B159:B160): NOT(D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "NOT(D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "NOT(D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFS(1=1,"one",TRUE,"other") ──
+		//TODO must be array with 1 cell!
+		enterFormula("IFS(1=1,\"one\",TRUE,\"other\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFS(1=1,\"one\",TRUE,\"other\")", "formula stored: =IFS(1=1,\"one\",TRUE,\"other\")");
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:K128", "spill range (B166): IFS(1=1,\"one\",TRUE,\"other\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "one", "IFS(1=1,\"one\",TRUE,\"other\")[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFS(A2:A3=1,"one",A2:A3=2,"two",TRUE,"other") ──
+		enterFormula("IFS(A2:A3=1,\"one\",A2:A3=2,\"two\",TRUE,\"other\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFS(A2:A3=1,\"one\",A2:A3=2,\"two\",TRUE,\"other\")", "formula stored: =IFS(A2:A3=1,\"one\",A2:A3=2,\"two\",TRUE,\"other\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B173:B174): IFS(A2:A3=1,\"one\",A2:A3=2,\"two\",TRUE,\"other\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "one", "IFS(A2:A3=1,\"one\",A2:A3=2,\"two\",TRUE,\"other\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "two", "IFS(A2:A3=1,\"one\",A2:A3=2,\"two\",TRUE,\"other\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFS(B2:B3>0,"pos",B2:B3<0,"neg",TRUE,"zero") ──
+		enterFormula("IFS(B2:B3>0,\"pos\",B2:B3<0,\"neg\",TRUE,\"zero\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFS(B2:B3>0,\"pos\",B2:B3<0,\"neg\",TRUE,\"zero\")", "formula stored: =IFS(B2:B3>0,\"pos\",B2:B3<0,\"neg\",TRUE,\"zero\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K143", "spill range (B180:B181): IFS(B2:B3>0,\"pos\",B2:B3<0,\"neg\",TRUE,\"zero\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "neg", "IFS(B2:B3>0,\"pos\",B2:B3<0,\"neg\",TRUE,\"zero\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "pos", "IFS(B2:B3>0,\"pos\",B2:B3<0,\"neg\",TRUE,\"zero\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFS(TRUE,A2:A3) ──
+		enterFormula("IFS(TRUE,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFS(TRUE,A2:A3)", "formula stored: =IFS(TRUE,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K149:K150", "spill range (B187:B188): IFS(TRUE,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "IFS(TRUE,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFS(TRUE,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFS(A2:A3=1,A2:A3*10,TRUE,0) ──
+		enterFormula("IFS(A2:A3=1,A2:A3*10,TRUE,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFS(A2:A3=1,A2:A3*10,TRUE,0)", "formula stored: =IFS(A2:A3=1,A2:A3*10,TRUE,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K156:K157", "spill range (B194:B195): IFS(A2:A3=1,A2:A3*10,TRUE,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 10.0, "IFS(A2:A3=1,A2:A3*10,TRUE,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.0, "IFS(A2:A3=1,A2:A3*10,TRUE,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFS(A2:A3=1,A2:A3*100,A2:A3=2,A2:A3*10,TRUE,0) ──
+		enterFormula("IFS(A2:A3=1,A2:A3*100,A2:A3=2,A2:A3*10,TRUE,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFS(A2:A3=1,A2:A3*100,A2:A3=2,A2:A3*10,TRUE,0)", "formula stored: =IFS(A2:A3=1,A2:A3*100,A2:A3=2,A2:A3*10,TRUE,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K163:K164", "spill range (B201:B202): IFS(A2:A3=1,A2:A3*100,A2:A3=2,A2:A3*10,TRUE,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100.0, "IFS(A2:A3=1,A2:A3*100,A2:A3=2,A2:A3*10,TRUE,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 20.0, "IFS(A2:A3=1,A2:A3*100,A2:A3=2,A2:A3*10,TRUE,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IFS(FALSE,-1,TRUE,B2:B3) ──
+		enterFormula("IFS(FALSE,-1,TRUE,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IFS(FALSE,-1,TRUE,B2:B3)", "formula stored: =IFS(FALSE,-1,TRUE,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K171", "spill range (B208:B209): IFS(FALSE,-1,TRUE,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -1.0, "IFS(FALSE,-1,TRUE,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "IFS(FALSE,-1,TRUE,B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SWITCH(1,1,"one",2,"two","other") ──
+		//TODO must be array with 1 cell!
+		enterFormula("SWITCH(1,1,\"one\",2,\"two\",\"other\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SWITCH(1,1,\"one\",2,\"two\",\"other\")", "formula stored: =SWITCH(1,1,\"one\",2,\"two\",\"other\")");
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K177", "spill range (B215): SWITCH(1,1,\"one\",2,\"two\",\"other\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "one", "SWITCH(1,1,\"one\",2,\"two\",\"other\")[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SWITCH(A2:A3,1,"one",2,"two","other") ──
+		enterFormula("SWITCH(A2:A3,1,\"one\",2,\"two\",\"other\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SWITCH(A2:A3,1,\"one\",2,\"two\",\"other\")", "formula stored: =SWITCH(A2:A3,1,\"one\",2,\"two\",\"other\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K185", "spill range (B222:B223): SWITCH(A2:A3,1,\"one\",2,\"two\",\"other\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "one", "SWITCH(A2:A3,1,\"one\",2,\"two\",\"other\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "two", "SWITCH(A2:A3,1,\"one\",2,\"two\",\"other\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SWITCH(B2:B3,-1,"minus",2,"two","other") ──
+		enterFormula("SWITCH(B2:B3,-1,\"minus\",2,\"two\",\"other\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SWITCH(B2:B3,-1,\"minus\",2,\"two\",\"other\")", "formula stored: =SWITCH(B2:B3,-1,\"minus\",2,\"two\",\"other\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K192", "spill range (B229:B230): SWITCH(B2:B3,-1,\"minus\",2,\"two\",\"other\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "minus", "SWITCH(B2:B3,-1,\"minus\",2,\"two\",\"other\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "two", "SWITCH(B2:B3,-1,\"minus\",2,\"two\",\"other\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SWITCH(1,1,A2:A3,"default") ──
+		enterFormula("SWITCH(1,1,A2:A3,\"default\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SWITCH(1,1,A2:A3,\"default\")", "formula stored: =SWITCH(1,1,A2:A3,\"default\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K198:K199", "spill range (B236:B237): SWITCH(1,1,A2:A3,\"default\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "SWITCH(1,1,A2:A3,\"default\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "SWITCH(1,1,A2:A3,\"default\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SWITCH(99,1,"one",A2:A3) ──
+		enterFormula("SWITCH(99,1,\"one\",A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SWITCH(99,1,\"one\",A2:A3)", "formula stored: =SWITCH(99,1,\"one\",A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:K206", "spill range (B243:B244): SWITCH(99,1,\"one\",A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "SWITCH(99,1,\"one\",A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "SWITCH(99,1,\"one\",A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SWITCH(A2:A3,1,A2:A3*10,2,A2:A3*20,0) ──
+		enterFormula("SWITCH(A2:A3,1,A2:A3*10,2,A2:A3*20,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SWITCH(A2:A3,1,A2:A3*10,2,A2:A3*20,0)", "formula stored: =SWITCH(A2:A3,1,A2:A3*10,2,A2:A3*20,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:K213", "spill range (B250:B251): SWITCH(A2:A3,1,A2:A3*10,2,A2:A3*20,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 10.0, "SWITCH(A2:A3,1,A2:A3*10,2,A2:A3*20,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 40.0, "SWITCH(A2:A3,1,A2:A3*10,2,A2:A3*20,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		//TODO need get array with one cell
+		enterFormula("AND(A2:A3>0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=AND(A2:A3>0)", "formula stored: =AND(A2:A3>0)");
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:K219", "spill range (B264): AND(A2:A3>0)");
+		// ElixirOffice computes this like Excel 365 (dynamic arrays): A2:A3 is {1,2}, so AND gives TRUE
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "AND(A2:A3>0)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+		//
+		// // ── OR(B2:B3>0) ──
+		// enterFormula("OR(B2:B3>0)", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=OR(B2:B3>0)", "formula stored: =OR(B2:B3>0)");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:K226", "spill range (B278): OR(B2:B3>0)");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "OR(B2:B3>0)[0,0]");
+		// ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		// curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+
+
+
+
+
+	QUnit.test('Test: "DateAndTime functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3 dates 2024-01-15(45306), 2024-03-20(45371)
+		// B2:B3 dates 2024-02-28(45350), 2024-06-15(45458)
+		// C2:C3 times 08:30:00, 14:45:30  D2:D3 offsets 3,6
+		// E2:E3 years 2024,2025  F2:F3 months 3,7  G2:G3 days 15,20
+		// H2:H3 hours 8,14  I2:I3 minutes 30,45  J2:J3 seconds 0,30
+		ws.getRange2("A2").setValue("45306");
+		ws.getRange2("A3").setValue("45371");
+		ws.getRange2("B2").setValue("45350");
+		ws.getRange2("B3").setValue("45458");
+		ws.getRange2("C2").setValue("0.354166666666667");
+		ws.getRange2("C3").setValue("0.615625");
+		ws.getRange2("D2").setValue("3");
+		ws.getRange2("D3").setValue("6");
+		ws.getRange2("E2").setValue("2024");
+		ws.getRange2("E3").setValue("2025");
+		ws.getRange2("F2").setValue("3");
+		ws.getRange2("F3").setValue("7");
+		ws.getRange2("G2").setValue("15");
+		ws.getRange2("G3").setValue("20");
+		ws.getRange2("H2").setValue("8");
+		ws.getRange2("H3").setValue("14");
+		ws.getRange2("I2").setValue("30");
+		ws.getRange2("I3").setValue("45");
+		ws.getRange2("J2").setValue("0");
+		ws.getRange2("J3").setValue("30");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── DAY(A2:A3) ──
+		enterFormula("DAY(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAY(A2:A3)", "formula stored: =DAY(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K2:K3", "spill range (B7:B8): DAY(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 15.0, "DAY(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 20.0, "DAY(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAY("abc") ──
+		enterFormula("DAY(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DAY(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MONTH(A2:A3) ──
+		enterFormula("MONTH(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MONTH(A2:A3)", "formula stored: =MONTH(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K16:K17", "spill range (B21:B22): MONTH(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "MONTH(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.0, "MONTH(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MONTH("abc") ──
+		enterFormula("MONTH(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "MONTH(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── YEAR(A2:A3) ──
+		enterFormula("YEAR(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=YEAR(A2:A3)", "formula stored: =YEAR(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:K31", "spill range (B35:B36): YEAR(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2024.0, "YEAR(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2024.0, "YEAR(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── YEAR("abc") ──
+		enterFormula("YEAR(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "YEAR(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── HOUR(C2:C3) ──
+		enterFormula("HOUR(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=HOUR(C2:C3)", "formula stored: =HOUR(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K44:K45", "spill range (B49:B50): HOUR(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 8.0, "HOUR(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 14.0, "HOUR(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── HOUR("abc") ──
+		enterFormula("HOUR(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "HOUR(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MINUTE(C2:C3) ──
+		enterFormula("MINUTE(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MINUTE(C2:C3)", "formula stored: =MINUTE(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K58:K59", "spill range (B63:B64): MINUTE(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 30.0, "MINUTE(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 46.0, "MINUTE(C2:C3)[1,0]");//TODO ms 45
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MINUTE("abc") ──
+		enterFormula("MINUTE(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "MINUTE(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SECOND(C2:C3) ──
+		enterFormula("SECOND(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SECOND(C2:C3)", "formula stored: =SECOND(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B77:B78): SECOND(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "SECOND(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 30.0, "SECOND(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SECOND("abc") ──
+		enterFormula("SECOND(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "SECOND(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── WEEKDAY(A2:A3) ──
+		enterFormula("WEEKDAY(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=WEEKDAY(A2:A3)", "formula stored: =WEEKDAY(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B91:B92): WEEKDAY(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "WEEKDAY(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.0, "WEEKDAY(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── WEEKDAY(A2:A3,2) ──
+		enterFormula("WEEKDAY(A2:A3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=WEEKDAY(A2:A3,2)", "formula stored: =WEEKDAY(A2:A3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K93:K94", "spill range (B98:B99): WEEKDAY(A2:A3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "WEEKDAY(A2:A3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.0, "WEEKDAY(A2:A3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── WEEKDAY("abc") ──
+		enterFormula("WEEKDAY(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "WEEKDAY(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISOWEEKNUM(A2:A3) ──
+		enterFormula("ISOWEEKNUM(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISOWEEKNUM(A2:A3)", "formula stored: =ISOWEEKNUM(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:K108", "spill range (B112:B113): ISOWEEKNUM(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.0, "ISOWEEKNUM(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 12.0, "ISOWEEKNUM(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISOWEEKNUM("abc") ──
+		enterFormula("ISOWEEKNUM(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ISOWEEKNUM(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE(E2:E3,F2:F3,G2:G3) ──
+		enterFormula("DATE(E2:E3,F2:F3,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DATE(E2:E3,F2:F3,G2:G3)", "formula stored: =DATE(E2:E3,F2:F3,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B126:B127): DATE(E2:E3,F2:F3,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 45366.0, "DATE(E2:E3,F2:F3,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 45858.0, "DATE(E2:E3,F2:F3,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE(E2:E3,3,15) ──
+		enterFormula("DATE(E2:E3,3,15)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DATE(E2:E3,3,15)", "formula stored: =DATE(E2:E3,3,15)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:K129", "spill range (B133:B134): DATE(E2:E3,3,15)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 45366.0, "DATE(E2:E3,3,15)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 45731.0, "DATE(E2:E3,3,15)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE(2024,F2:F3,15) ──
+		enterFormula("DATE(2024,F2:F3,15)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DATE(2024,F2:F3,15)", "formula stored: =DATE(2024,F2:F3,15)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B140:B141): DATE(2024,F2:F3,15)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 45366.0, "DATE(2024,F2:F3,15)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 45488.0, "DATE(2024,F2:F3,15)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE(2024,3,G2:G3) ──
+		enterFormula("DATE(2024,3,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DATE(2024,3,G2:G3)", "formula stored: =DATE(2024,3,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K143", "spill range (B147:B148): DATE(2024,3,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 45366.0, "DATE(2024,3,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 45371.0, "DATE(2024,3,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE(E2:E3,F2:F3,15) ──
+		enterFormula("DATE(E2:E3,F2:F3,15)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DATE(E2:E3,F2:F3,15)", "formula stored: =DATE(E2:E3,F2:F3,15)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K149:K150", "spill range (B154:B155): DATE(E2:E3,F2:F3,15)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 45366.0, "DATE(E2:E3,F2:F3,15)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 45853.0, "DATE(E2:E3,F2:F3,15)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE(E2:E3,3,G2:G3) ──
+		enterFormula("DATE(E2:E3,3,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DATE(E2:E3,3,G2:G3)", "formula stored: =DATE(E2:E3,3,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K156:K157", "spill range (B161:B162): DATE(E2:E3,3,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 45366.0, "DATE(E2:E3,3,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 45736.0, "DATE(E2:E3,3,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE(2024,F2:F3,G2:G3) ──
+		enterFormula("DATE(2024,F2:F3,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DATE(2024,F2:F3,G2:G3)", "formula stored: =DATE(2024,F2:F3,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K163:K164", "spill range (B168:B169): DATE(2024,F2:F3,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 45366.0, "DATE(2024,F2:F3,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 45493.0, "DATE(2024,F2:F3,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DATE("x",1,1) ──
+		enterFormula("DATE(\"x\",1,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DATE(\"x\",1,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS(B2:B3,A2:A3) ──
+		enterFormula("DAYS(B2:B3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS(B2:B3,A2:A3)", "formula stored: =DAYS(B2:B3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K178", "spill range (B182:B183): DAYS(B2:B3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 44.0, "DAYS(B2:B3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 87.0, "DAYS(B2:B3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS(B2:B3,45306) ──
+		enterFormula("DAYS(B2:B3,45306)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS(B2:B3,45306)", "formula stored: =DAYS(B2:B3,45306)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K185", "spill range (B189:B190): DAYS(B2:B3,45306)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 44.0, "DAYS(B2:B3,45306)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 152.0, "DAYS(B2:B3,45306)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS(45350,A2:A3) ──
+		enterFormula("DAYS(45350,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS(45350,A2:A3)", "formula stored: =DAYS(45350,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K192", "spill range (B196:B197): DAYS(45350,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 44.0, "DAYS(45350,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -21.0, "DAYS(45350,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS("abc",A2:A3) ──
+		enterFormula("DAYS(\"abc\",A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS(\"abc\",A2:A3)", "formula stored: =DAYS(\"abc\",A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K198:K199", "spill range (B203:B204): DAYS(\"abc\",A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DAYS(\"abc\",A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DAYS(\"abc\",A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS360(A2:A3,B2:B3) ──
+		enterFormula("DAYS360(A2:A3,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS360(A2:A3,B2:B3)", "formula stored: =DAYS360(A2:A3,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:K206", "spill range (B210:B211): DAYS360(A2:A3,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 43.0, "DAYS360(A2:A3,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 85.0, "DAYS360(A2:A3,B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS360(A2:A3,B2:B3,TRUE) ──
+		enterFormula("DAYS360(A2:A3,B2:B3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS360(A2:A3,B2:B3,TRUE)", "formula stored: =DAYS360(A2:A3,B2:B3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:K213", "spill range (B217:B218): DAYS360(A2:A3,B2:B3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 43.0, "DAYS360(A2:A3,B2:B3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 85.0, "DAYS360(A2:A3,B2:B3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS360(A2:A3,45350) ──
+		enterFormula("DAYS360(A2:A3,45350)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS360(A2:A3,45350)", "formula stored: =DAYS360(A2:A3,45350)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:K220", "spill range (B224:B225): DAYS360(A2:A3,45350)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 43.0, "DAYS360(A2:A3,45350)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -22.0, "DAYS360(A2:A3,45350)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS360(45306,B2:B3) ──
+		enterFormula("DAYS360(45306,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS360(45306,B2:B3)", "formula stored: =DAYS360(45306,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:K227", "spill range (B231:B232): DAYS360(45306,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 43.0, "DAYS360(45306,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 150.0, "DAYS360(45306,B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DAYS360("abc",B2:B3) ──
+		enterFormula("DAYS360(\"abc\",B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAYS360(\"abc\",B2:B3)", "formula stored: =DAYS360(\"abc\",B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K233:K234", "spill range (B238:B239): DAYS360(\"abc\",B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DAYS360(\"abc\",B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DAYS360(\"abc\",B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TIME(H2:H3,I2:I3,J2:J3) ──
+		enterFormula("TIME(H2:H3,I2:I3,J2:J3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TIME(H2:H3,I2:I3,J2:J3)", "formula stored: =TIME(H2:H3,I2:I3,J2:J3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K240:K241", "spill range (B245:B246): TIME(H2:H3,I2:I3,J2:J3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.3541666666666667, "TIME(H2:H3,I2:I3,J2:J3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.6149305555555555, "TIME(H2:H3,I2:I3,J2:J3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TIME(H2:H3,30,0) ──
+		enterFormula("TIME(H2:H3,30,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TIME(H2:H3,30,0)", "formula stored: =TIME(H2:H3,30,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K247:K248", "spill range (B252:B253): TIME(H2:H3,30,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.3541666666666667, "TIME(H2:H3,30,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.6041666666666666, "TIME(H2:H3,30,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TIME(8,I2:I3,0) ──
+		enterFormula("TIME(8,I2:I3,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TIME(8,I2:I3,0)", "formula stored: =TIME(8,I2:I3,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K254:K255", "spill range (B259:B260): TIME(8,I2:I3,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.3541666666666667, "TIME(8,I2:I3,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.3645833333333333, "TIME(8,I2:I3,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TIME(8,30,J2:J3) ──
+		enterFormula("TIME(8,30,J2:J3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TIME(8,30,J2:J3)", "formula stored: =TIME(8,30,J2:J3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K261:K262", "spill range (B266:B267): TIME(8,30,J2:J3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.3541666666666667, "TIME(8,30,J2:J3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.3545138888888889, "TIME(8,30,J2:J3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TIME("x",0,0) ──
+		enterFormula("TIME(\"x\",0,0)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "TIME(\"x\",0,0) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+	QUnit.test('Test: "Statistical functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3={0.5,1.5}  B2:B3={0.2,0.8}  C2:C3={0.3,0.6}
+		// D2:D3={0,1}  E2:E3={1,2}  F2:F3={1,3}
+		// G2:G3={5,10}  H2:H3={0.5,1.5}
+		ws.getRange2("A2").setValue("0.5");
+		ws.getRange2("A3").setValue("1.5");
+		ws.getRange2("B2").setValue("0.2");
+		ws.getRange2("B3").setValue("0.8");
+		ws.getRange2("C2").setValue("0.3");
+		ws.getRange2("C3").setValue("0.6");
+		ws.getRange2("D2").setValue("0");
+		ws.getRange2("D3").setValue("1");
+		ws.getRange2("E2").setValue("1");
+		ws.getRange2("E3").setValue("2");
+		ws.getRange2("F2").setValue("1");
+		ws.getRange2("F3").setValue("3");
+		ws.getRange2("G2").setValue("5");
+		ws.getRange2("G3").setValue("10");
+		ws.getRange2("H2").setValue("0.5");
+		ws.getRange2("H3").setValue("1.5");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── PHI(A2:A3) ──
+		enterFormula("PHI(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PHI(A2:A3)", "formula stored: =PHI(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K2:K3", "spill range (B7:B8): PHI(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.3520653267642995, "PHI(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.12951759566589174, "PHI(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PHI("abc") ──
+		enterFormula("PHI(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "PHI(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GAUSS(A2:A3) ──
+		enterFormula("GAUSS(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=GAUSS(A2:A3)", "formula stored: =GAUSS(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K16:K17", "spill range (B21:B22): GAUSS(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.19146246127401312, "GAUSS(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.4331927987311419, "GAUSS(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GAUSS("abc") ──
+		enterFormula("GAUSS(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "GAUSS(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GAMMALN(A2:A3) ──
+		enterFormula("GAMMALN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=GAMMALN(A2:A3)", "formula stored: =GAMMALN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:K31", "spill range (B35:B36): GAMMALN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5723649429247001, "GAMMALN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -0.12078223763524523, "GAMMALN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GAMMALN(-1) ──
+		enterFormula("GAMMALN(-1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "GAMMALN(-1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FISHER(C2:C3) ──
+		enterFormula("FISHER(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FISHER(C2:C3)", "formula stored: =FISHER(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K44:K45", "spill range (B49:B50): FISHER(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.3095196042031118, "FISHER(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.6931471805599453, "FISHER(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FISHER(2) ──
+		enterFormula("FISHER(2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "FISHER(2) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FISHERINV(A2:A3) ──
+		enterFormula("FISHERINV(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FISHERINV(A2:A3)", "formula stored: =FISHERINV(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K58:K59", "spill range (B63:B64): FISHERINV(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.46211715726000974, "FISHERINV(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.9051482536448664, "FISHERINV(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FISHERINV("abc") ──
+		enterFormula("FISHERINV(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "FISHERINV(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.S.INV(B2:B3) ──
+		enterFormula("NORM.S.INV(B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.S.INV(B2:B3)", "formula stored: =NORM.S.INV(B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B77:B78): NORM.S.INV(B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -0.8416212335729145, "NORM.S.INV(B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.8416212335729147, "NORM.S.INV(B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.S.INV(2) ──
+		enterFormula("NORM.S.INV(2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "NORM.S.INV(2) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.S.DIST(A2:A3,TRUE) ──
+		enterFormula("NORM.S.DIST(A2:A3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.S.DIST(A2:A3,TRUE)", "formula stored: =NORM.S.DIST(A2:A3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B91:B92): NORM.S.DIST(A2:A3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.6914624612740131, "NORM.S.DIST(A2:A3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.9331927987311419, "NORM.S.DIST(A2:A3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.S.DIST("abc",TRUE) ──
+		enterFormula("NORM.S.DIST(\"abc\",TRUE)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "NORM.S.DIST(\"abc\",TRUE) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── STANDARDIZE(A2:A3,D2:D3,E2:E3) ──
+		enterFormula("STANDARDIZE(A2:A3,D2:D3,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=STANDARDIZE(A2:A3,D2:D3,E2:E3)", "formula stored: =STANDARDIZE(A2:A3,D2:D3,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K100:K101", "spill range (B105:B106): STANDARDIZE(A2:A3,D2:D3,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5, "STANDARDIZE(A2:A3,D2:D3,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.25, "STANDARDIZE(A2:A3,D2:D3,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── STANDARDIZE(A2:A3,0,1) ──
+		enterFormula("STANDARDIZE(A2:A3,0,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=STANDARDIZE(A2:A3,0,1)", "formula stored: =STANDARDIZE(A2:A3,0,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:K108", "spill range (B112:B113): STANDARDIZE(A2:A3,0,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5, "STANDARDIZE(A2:A3,0,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.5, "STANDARDIZE(A2:A3,0,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── STANDARDIZE(0.5,D2:D3,1) ──
+		enterFormula("STANDARDIZE(0.5,D2:D3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=STANDARDIZE(0.5,D2:D3,1)", "formula stored: =STANDARDIZE(0.5,D2:D3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K114:K115", "spill range (B119:B120): STANDARDIZE(0.5,D2:D3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5, "STANDARDIZE(0.5,D2:D3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -0.5, "STANDARDIZE(0.5,D2:D3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── STANDARDIZE(0.5,0,E2:E3) ──
+		enterFormula("STANDARDIZE(0.5,0,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=STANDARDIZE(0.5,0,E2:E3)", "formula stored: =STANDARDIZE(0.5,0,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B126:B127): STANDARDIZE(0.5,0,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5, "STANDARDIZE(0.5,0,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.25, "STANDARDIZE(0.5,0,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── STANDARDIZE("abc",0,1) ──
+		enterFormula("STANDARDIZE(\"abc\",0,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "STANDARDIZE(\"abc\",0,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.DIST(A2:A3,D2:D3,E2:E3,TRUE) ──
+		enterFormula("NORM.DIST(A2:A3,D2:D3,E2:E3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.DIST(A2:A3,D2:D3,E2:E3,TRUE)", "formula stored: =NORM.DIST(A2:A3,D2:D3,E2:E3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B140:B141): NORM.DIST(A2:A3,D2:D3,E2:E3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.6914624612740131, "NORM.DIST(A2:A3,D2:D3,E2:E3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.5987063256829237, "NORM.DIST(A2:A3,D2:D3,E2:E3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.DIST(A2:A3,0,1,TRUE) ──
+		enterFormula("NORM.DIST(A2:A3,0,1,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.DIST(A2:A3,0,1,TRUE)", "formula stored: =NORM.DIST(A2:A3,0,1,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K143", "spill range (B147:B148): NORM.DIST(A2:A3,0,1,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.6914624612740131, "NORM.DIST(A2:A3,0,1,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.9331927987311419, "NORM.DIST(A2:A3,0,1,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.DIST(0.5,D2:D3,1,TRUE) ──
+		enterFormula("NORM.DIST(0.5,D2:D3,1,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.DIST(0.5,D2:D3,1,TRUE)", "formula stored: =NORM.DIST(0.5,D2:D3,1,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K149:K150", "spill range (B154:B155): NORM.DIST(0.5,D2:D3,1,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.6914624612740131, "NORM.DIST(0.5,D2:D3,1,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.3085375387259869, "NORM.DIST(0.5,D2:D3,1,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.DIST(0.5,0,E2:E3,TRUE) ──
+		enterFormula("NORM.DIST(0.5,0,E2:E3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.DIST(0.5,0,E2:E3,TRUE)", "formula stored: =NORM.DIST(0.5,0,E2:E3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K156:K157", "spill range (B161:B162): NORM.DIST(0.5,0,E2:E3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.6914624612740131, "NORM.DIST(0.5,0,E2:E3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.5987063256829237, "NORM.DIST(0.5,0,E2:E3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.DIST("abc",0,1,TRUE) ──
+		enterFormula("NORM.DIST(\"abc\",0,1,TRUE)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "NORM.DIST(\"abc\",0,1,TRUE) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.INV(B2:B3,D2:D3,E2:E3) ──
+		enterFormula("NORM.INV(B2:B3,D2:D3,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.INV(B2:B3,D2:D3,E2:E3)", "formula stored: =NORM.INV(B2:B3,D2:D3,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K171", "spill range (B175:B176): NORM.INV(B2:B3,D2:D3,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -0.8416212335729145, "NORM.INV(B2:B3,D2:D3,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.6832424671458295, "NORM.INV(B2:B3,D2:D3,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.INV(B2:B3,0,1) ──
+		enterFormula("NORM.INV(B2:B3,0,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.INV(B2:B3,0,1)", "formula stored: =NORM.INV(B2:B3,0,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K178", "spill range (B182:B183): NORM.INV(B2:B3,0,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -0.8416212335729145, "NORM.INV(B2:B3,0,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.8416212335729147, "NORM.INV(B2:B3,0,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.INV(0.5,D2:D3,1) ──
+		enterFormula("NORM.INV(0.5,D2:D3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.INV(0.5,D2:D3,1)", "formula stored: =NORM.INV(0.5,D2:D3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K185", "spill range (B189:B190): NORM.INV(0.5,D2:D3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "NORM.INV(0.5,D2:D3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1.0, "NORM.INV(0.5,D2:D3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.INV(0.5,0,E2:E3) ──
+		enterFormula("NORM.INV(0.5,0,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NORM.INV(0.5,0,E2:E3)", "formula stored: =NORM.INV(0.5,0,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K192", "spill range (B196:B197): NORM.INV(0.5,0,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "NORM.INV(0.5,0,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.0, "NORM.INV(0.5,0,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NORM.INV(2,0,1) ──
+		enterFormula("NORM.INV(2,0,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "NORM.INV(2,0,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXPON.DIST(A2:A3,H2:H3,TRUE) ──
+		enterFormula("EXPON.DIST(A2:A3,H2:H3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXPON.DIST(A2:A3,H2:H3,TRUE)", "formula stored: =EXPON.DIST(A2:A3,H2:H3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:K206", "spill range (B210:B211): EXPON.DIST(A2:A3,H2:H3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.22119921692859512, "EXPON.DIST(A2:A3,H2:H3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.8946007754381357, "EXPON.DIST(A2:A3,H2:H3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXPON.DIST(A2:A3,1,TRUE) ──
+		enterFormula("EXPON.DIST(A2:A3,1,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXPON.DIST(A2:A3,1,TRUE)", "formula stored: =EXPON.DIST(A2:A3,1,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:K213", "spill range (B217:B218): EXPON.DIST(A2:A3,1,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.3934693402873666, "EXPON.DIST(A2:A3,1,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.7768698398515702, "EXPON.DIST(A2:A3,1,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXPON.DIST(0.5,H2:H3,TRUE) ──
+		enterFormula("EXPON.DIST(0.5,H2:H3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXPON.DIST(0.5,H2:H3,TRUE)", "formula stored: =EXPON.DIST(0.5,H2:H3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:K220", "spill range (B224:B225): EXPON.DIST(0.5,H2:H3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.22119921692859512, "EXPON.DIST(0.5,H2:H3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.5276334472589853, "EXPON.DIST(0.5,H2:H3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXPON.DIST("abc",1,TRUE) ──
+		enterFormula("EXPON.DIST(\"abc\",1,TRUE)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "EXPON.DIST(\"abc\",1,TRUE) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── POISSON.DIST(F2:F3,A2:A3,TRUE) ──
+		enterFormula("POISSON.DIST(F2:F3,A2:A3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=POISSON.DIST(F2:F3,A2:A3,TRUE)", "formula stored: =POISSON.DIST(F2:F3,A2:A3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K233:K234", "spill range (B238:B239): POISSON.DIST(F2:F3,A2:A3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.9097959895689501, "POISSON.DIST(F2:F3,A2:A3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.9343575456215498, "POISSON.DIST(F2:F3,A2:A3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── POISSON.DIST(F2:F3,1,TRUE) ──
+		enterFormula("POISSON.DIST(F2:F3,1,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=POISSON.DIST(F2:F3,1,TRUE)", "formula stored: =POISSON.DIST(F2:F3,1,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K240:K241", "spill range (B245:B246): POISSON.DIST(F2:F3,1,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.7357588823428848, "POISSON.DIST(F2:F3,1,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.9810118431238462, "POISSON.DIST(F2:F3,1,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── POISSON.DIST(1,A2:A3,TRUE) ──
+		enterFormula("POISSON.DIST(1,A2:A3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=POISSON.DIST(1,A2:A3,TRUE)", "formula stored: =POISSON.DIST(1,A2:A3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K247:K248", "spill range (B252:B253): POISSON.DIST(1,A2:A3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.9097959895689501, "POISSON.DIST(1,A2:A3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.5578254003710746, "POISSON.DIST(1,A2:A3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── POISSON.DIST("abc",1,TRUE) ──
+		enterFormula("POISSON.DIST(\"abc\",1,TRUE)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "POISSON.DIST(\"abc\",1,TRUE) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BINOM.DIST(F2:F3,G2:G3,B2:B3,TRUE) ──
+		enterFormula("BINOM.DIST(F2:F3,G2:G3,B2:B3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BINOM.DIST(F2:F3,G2:G3,B2:B3,TRUE)", "formula stored: =BINOM.DIST(F2:F3,G2:G3,B2:B3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K261:K262", "spill range (B266:B267): BINOM.DIST(F2:F3,G2:G3,B2:B3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.7372799999999999, "BINOM.DIST(F2:F3,G2:G3,B2:B3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.000864358399999999, "BINOM.DIST(F2:F3,G2:G3,B2:B3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BINOM.DIST(F2:F3,5,0.5,TRUE) ──
+		enterFormula("BINOM.DIST(F2:F3,5,0.5,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BINOM.DIST(F2:F3,5,0.5,TRUE)", "formula stored: =BINOM.DIST(F2:F3,5,0.5,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K268:K269", "spill range (B273:B274): BINOM.DIST(F2:F3,5,0.5,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.18750000000000003, "BINOM.DIST(F2:F3,5,0.5,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.8125, "BINOM.DIST(F2:F3,5,0.5,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BINOM.DIST(1,G2:G3,0.5,TRUE) ──
+		enterFormula("BINOM.DIST(1,G2:G3,0.5,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BINOM.DIST(1,G2:G3,0.5,TRUE)", "formula stored: =BINOM.DIST(1,G2:G3,0.5,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K275:K276", "spill range (B280:B281): BINOM.DIST(1,G2:G3,0.5,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.18750000000000003, "BINOM.DIST(1,G2:G3,0.5,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.010742187500000003, "BINOM.DIST(1,G2:G3,0.5,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BINOM.DIST(1,5,B2:B3,TRUE) ──
+		enterFormula("BINOM.DIST(1,5,B2:B3,TRUE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BINOM.DIST(1,5,B2:B3,TRUE)", "formula stored: =BINOM.DIST(1,5,B2:B3,TRUE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K282:K283", "spill range (B287:B288): BINOM.DIST(1,5,B2:B3,TRUE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.7372799999999999, "BINOM.DIST(1,5,B2:B3,TRUE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.006719999999999997, "BINOM.DIST(1,5,B2:B3,TRUE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BINOM.DIST("abc",5,0.5,TRUE) ──
+		enterFormula("BINOM.DIST(\"abc\",5,0.5,TRUE)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BINOM.DIST(\"abc\",5,0.5,TRUE) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+	QUnit.test('Test: "Engineering functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3={0.5,1.0}  B2:B3={0.25,0.75}  C2:C3={0,1}
+		// D2:D3={2,10}  E2:E3={0.3,1.2}  F2:F3={10,1010}
+		// G2:G3={"A","F"}  H2:H3={"2+3i","1-2i"}
+		ws.getRange2("A2").setValue("0.5");
+		ws.getRange2("A3").setValue("1");
+		ws.getRange2("B2").setValue("0.25");
+		ws.getRange2("B3").setValue("0.75");
+		ws.getRange2("C2").setValue("0");
+		ws.getRange2("C3").setValue("1");
+		ws.getRange2("D2").setValue("2");
+		ws.getRange2("D3").setValue("10");
+		ws.getRange2("E2").setValue("0.3");
+		ws.getRange2("E3").setValue("1.2");
+		ws.getRange2("F2").setValue("10");
+		ws.getRange2("F3").setValue("1010");
+		ws.getRange2("G2").setValue("A");
+		ws.getRange2("G3").setValue("F");
+		ws.getRange2("H2").setValue("2+3i");
+		ws.getRange2("H3").setValue("1-2i");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── ERF(A2:A3) ──
+		enterFormula("ERF(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERF(A2:A3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERF(A2:A3,B2:B3) ──
+		enterFormula("ERF(A2:A3,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERF(A2:A3,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERF(A2:A3,1) ──
+		enterFormula("ERF(A2:A3,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERF(A2:A3,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERF("abc") ──
+		enterFormula("ERF(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERF(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERFC(A2:A3) ──
+		enterFormula("ERFC(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERFC(A2:A3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERFC("abc") ──
+		enterFormula("ERFC(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERFC(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERF.PRECISE(A2:A3) ──
+		enterFormula("ERF.PRECISE(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERF.PRECISE(A2:A3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERFC.PRECISE(A2:A3) ──
+		enterFormula("ERFC.PRECISE(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ERFC.PRECISE(A2:A3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DELTA(A2:A3,C2:C3) ──
+		enterFormula("DELTA(A2:A3,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DELTA(A2:A3,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DELTA(A2:A3,0.5) ──
+		enterFormula("DELTA(A2:A3,0.5)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DELTA(A2:A3,0.5) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DELTA(1,C2:C3) ──
+		enterFormula("DELTA(1,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DELTA(1,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GESTEP(A2:A3,E2:E3) ──
+		enterFormula("GESTEP(A2:A3,E2:E3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "GESTEP(A2:A3,E2:E3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GESTEP(A2:A3,0.5) ──
+		enterFormula("GESTEP(A2:A3,0.5)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "GESTEP(A2:A3,0.5) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GESTEP(1,E2:E3) ──
+		enterFormula("GESTEP(1,E2:E3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "GESTEP(1,E2:E3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELI(A2:A3,C2:C3) ──
+		enterFormula("BESSELI(A2:A3,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELI(A2:A3,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELI(A2:A3,1) ──
+		enterFormula("BESSELI(A2:A3,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELI(A2:A3,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELI(0.5,C2:C3) ──
+		enterFormula("BESSELI(0.5,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELI(0.5,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELI("abc",1) ──
+		enterFormula("BESSELI(\"abc\",1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELI(\"abc\",1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELJ(A2:A3,C2:C3) ──
+		enterFormula("BESSELJ(A2:A3,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELJ(A2:A3,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELJ(A2:A3,1) ──
+		enterFormula("BESSELJ(A2:A3,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELJ(A2:A3,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELJ(0.5,C2:C3) ──
+		enterFormula("BESSELJ(0.5,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELJ(0.5,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELJ("abc",1) ──
+		enterFormula("BESSELJ(\"abc\",1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELJ(\"abc\",1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELK(A2:A3,C2:C3) ──
+		enterFormula("BESSELK(A2:A3,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELK(A2:A3,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELK(A2:A3,1) ──
+		enterFormula("BESSELK(A2:A3,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELK(A2:A3,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELK(0.5,C2:C3) ──
+		enterFormula("BESSELK(0.5,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELK(0.5,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELK(-1,1) ──
+		enterFormula("BESSELK(-1,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "BESSELK(-1,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELY(A2:A3,C2:C3) ──
+		enterFormula("BESSELY(A2:A3,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELY(A2:A3,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELY(A2:A3,1) ──
+		enterFormula("BESSELY(A2:A3,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELY(A2:A3,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELY(0.5,C2:C3) ──
+		enterFormula("BESSELY(0.5,C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BESSELY(0.5,C2:C3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELY(-1,1) ──
+		enterFormula("BESSELY(-1,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "BESSELY(-1,1) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEC2BIN(D2:D3) ──
+		enterFormula("DEC2BIN(D2:D3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DEC2BIN(D2:D3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEC2BIN("abc") ──
+		enterFormula("DEC2BIN(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DEC2BIN(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEC2HEX(D2:D3) ──
+		enterFormula("DEC2HEX(D2:D3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DEC2HEX(D2:D3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEC2OCT(D2:D3) ──
+		enterFormula("DEC2OCT(D2:D3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DEC2OCT(D2:D3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BIN2DEC(F2:F3) ──
+		enterFormula("BIN2DEC(F2:F3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "BIN2DEC(F2:F3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BIN2DEC("abc2") ──
+		enterFormula("BIN2DEC(\"abc2\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "BIN2DEC(\"abc2\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── HEX2DEC(G2:G3) ──
+		enterFormula("HEX2DEC(G2:G3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "HEX2DEC(G2:G3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── HEX2DEC("ZZ") ──
+		enterFormula("HEX2DEC(\"ZZ\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "HEX2DEC(\"ZZ\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IMABS(H2:H3) ──
+		enterFormula("IMABS(H2:H3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "IMABS(H2:H3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IMABS("abc") ──
+		enterFormula("IMABS(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "IMABS(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IMAGINARY(H2:H3) ──
+		enterFormula("IMAGINARY(H2:H3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "IMAGINARY(H2:H3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IMREAL(H2:H3) ──
+		enterFormula("IMREAL(H2:H3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "IMREAL(H2:H3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERF({0.5,1}) ──
+		enterFormula("ERF({0.5,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ERF({0.5,1})", "formula stored: =ERF({0.5,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K296:L296", "spill range (B301:C301): ERF({0.5,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5204998778130465, "ERF({0.5,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.8427007929497149, "ERF({0.5,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERF({0.5,1},{0.25,0.75}) ──
+		enterFormula("ERF({0.5,1},{0.25,0.75})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ERF({0.5,1},{0.25,0.75})", "formula stored: =ERF({0.5,1},{0.25,0.75})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K303:L303", "spill range (B308:C308): ERF({0.5,1},{0.25,0.75})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -0.2441734876448095, "ERF({0.5,1},{0.25,0.75})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), -0.1315451592961997, "ERF({0.5,1},{0.25,0.75})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERFC({0.5,1}) ──
+		enterFormula("ERFC({0.5,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ERFC({0.5,1})", "formula stored: =ERFC({0.5,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K310:L310", "spill range (B315:C315): ERFC({0.5,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.4795001221869535, "ERFC({0.5,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.15729920705028513, "ERFC({0.5,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERF.PRECISE({0.5,1}) ──
+		enterFormula("ERF.PRECISE({0.5,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ERF.PRECISE({0.5,1})", "formula stored: =ERF.PRECISE({0.5,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K317:L317", "spill range (B322:C322): ERF.PRECISE({0.5,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.5204998778130465, "ERF.PRECISE({0.5,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.8427007929497149, "ERF.PRECISE({0.5,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERFC.PRECISE({0.5,1}) ──
+		enterFormula("ERFC.PRECISE({0.5,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ERFC.PRECISE({0.5,1})", "formula stored: =ERFC.PRECISE({0.5,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K324:L324", "spill range (B329:C329): ERFC.PRECISE({0.5,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.4795001221869535, "ERFC.PRECISE({0.5,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.15729920705028513, "ERFC.PRECISE({0.5,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DELTA({0.5,1},{0,1}) ──
+		enterFormula("DELTA({0.5,1},{0,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DELTA({0.5,1},{0,1})", "formula stored: =DELTA({0.5,1},{0,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K331:L331", "spill range (B336:C336): DELTA({0.5,1},{0,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.0, "DELTA({0.5,1},{0,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1.0, "DELTA({0.5,1},{0,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── GESTEP({0.5,1},{0.3,1.2}) ──
+		enterFormula("GESTEP({0.5,1},{0.3,1.2})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=GESTEP({0.5,1},{0.3,1.2})", "formula stored: =GESTEP({0.5,1},{0.3,1.2})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K338:L338", "spill range (B343:C343): GESTEP({0.5,1},{0.3,1.2})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0, "GESTEP({0.5,1},{0.3,1.2})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.0, "GESTEP({0.5,1},{0.3,1.2})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELI({0.5,1},{0,1}) ──
+		enterFormula("BESSELI({0.5,1},{0,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BESSELI({0.5,1},{0,1})", "formula stored: =BESSELI({0.5,1},{0,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K345:L345", "spill range (B350:C350): BESSELI({0.5,1},{0,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.0634833439946074, "BESSELI({0.5,1},{0,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.5651590975819435, "BESSELI({0.5,1},{0,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELJ({0.5,1},{0,1}) ──
+		enterFormula("BESSELJ({0.5,1},{0,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BESSELJ({0.5,1},{0,1})", "formula stored: =BESSELJ({0.5,1},{0,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K352:L352", "spill range (B357:C357): BESSELJ({0.5,1},{0,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.9384698074235406, "BESSELJ({0.5,1},{0,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.4400505856771301, "BESSELJ({0.5,1},{0,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELK({0.5,1},{0,1}) ──
+		enterFormula("BESSELK({0.5,1},{0,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BESSELK({0.5,1},{0,1})", "formula stored: =BESSELK({0.5,1},{0,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K359:L359", "spill range (B364:C364): BESSELK({0.5,1},{0,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.9244190350213235, "BESSELK({0.5,1},{0,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.6019072316669057, "BESSELK({0.5,1},{0,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BESSELY({0.5,1},{0,1}) ──
+		enterFormula("BESSELY({0.5,1},{0,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BESSELY({0.5,1},{0,1})", "formula stored: =BESSELY({0.5,1},{0,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K366:L366", "spill range (B371:C371): BESSELY({0.5,1},{0,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -0.44451873376270784, "BESSELY({0.5,1},{0,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), -0.7812128209531197, "BESSELY({0.5,1},{0,1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEC2BIN({2,10}) ──
+		enterFormula("DEC2BIN({2,10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DEC2BIN({2,10})", "formula stored: =DEC2BIN({2,10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K373:L373", "spill range (B378:C378): DEC2BIN({2,10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "10", "DEC2BIN({2,10})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "1010", "DEC2BIN({2,10})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEC2HEX({2,10}) ──
+		enterFormula("DEC2HEX({2,10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DEC2HEX({2,10})", "formula stored: =DEC2HEX({2,10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K380:L380", "spill range (B385:C385): DEC2HEX({2,10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "2", "DEC2HEX({2,10})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "A", "DEC2HEX({2,10})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DEC2OCT({2,10}) ──
+		enterFormula("DEC2OCT({2,10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DEC2OCT({2,10})", "formula stored: =DEC2OCT({2,10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K387:L387", "spill range (B392:C392): DEC2OCT({2,10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "2", "DEC2OCT({2,10})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "12", "DEC2OCT({2,10})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── BIN2DEC({10,1010}) ──
+		enterFormula("BIN2DEC({10,1010})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=BIN2DEC({10,1010})", "formula stored: =BIN2DEC({10,1010})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K394:L394", "spill range (B399:C399): BIN2DEC({10,1010})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "BIN2DEC({10,1010})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 10.0, "BIN2DEC({10,1010})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── HEX2DEC({"A","F"}) ──
+		enterFormula("HEX2DEC({\"A\",\"F\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=HEX2DEC({\"A\",\"F\"})", "formula stored: =HEX2DEC({\"A\",\"F\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K401:L401", "spill range (B406:C406): HEX2DEC({\"A\",\"F\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 10.0, "HEX2DEC({\"A\",\"F\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 15.0, "HEX2DEC({\"A\",\"F\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IMABS({"2+3i","1-2i"}) ──
+		enterFormula("IMABS({\"2+3i\",\"1-2i\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IMABS({\"2+3i\",\"1-2i\"})", "formula stored: =IMABS({\"2+3i\",\"1-2i\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K408:L408", "spill range (B413:C413): IMABS({\"2+3i\",\"1-2i\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.6055512754639896, "IMABS({\"2+3i\",\"1-2i\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 2.23606797749979, "IMABS({\"2+3i\",\"1-2i\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IMAGINARY({"2+3i","1-2i"}) ──
+		enterFormula("IMAGINARY({\"2+3i\",\"1-2i\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IMAGINARY({\"2+3i\",\"1-2i\"})", "formula stored: =IMAGINARY({\"2+3i\",\"1-2i\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K415:L415", "spill range (B420:C420): IMAGINARY({\"2+3i\",\"1-2i\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.0, "IMAGINARY({\"2+3i\",\"1-2i\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), -2.0, "IMAGINARY({\"2+3i\",\"1-2i\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── IMREAL({"2+3i","1-2i"}) ──
+		enterFormula("IMREAL({\"2+3i\",\"1-2i\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=IMREAL({\"2+3i\",\"1-2i\"})", "formula stored: =IMREAL({\"2+3i\",\"1-2i\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K422:L422", "spill range (B427:C427): IMREAL({\"2+3i\",\"1-2i\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "IMREAL({\"2+3i\",\"1-2i\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1.0, "IMREAL({\"2+3i\",\"1-2i\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+
+	QUnit.test('Test: "Financial functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3={0.05,0.10}  B2:B3={2,4}  C2:C3={5,10}
+		// D2:D3={-100,-200}  E2:E3={1000,2000}  F2:F3={100,200}  G2:G3={1500,3000}
+		ws.getRange2("A2").setValue("0.05");
+		ws.getRange2("A3").setValue("0.1");
+		ws.getRange2("B2").setValue("2");
+		ws.getRange2("B3").setValue("4");
+		ws.getRange2("C2").setValue("5");
+		ws.getRange2("C3").setValue("10");
+		ws.getRange2("D2").setValue("-100");
+		ws.getRange2("D3").setValue("-200");
+		ws.getRange2("E2").setValue("1000");
+		ws.getRange2("E3").setValue("2000");
+		ws.getRange2("F2").setValue("100");
+		ws.getRange2("F3").setValue("200");
+		ws.getRange2("G2").setValue("1500");
+		ws.getRange2("G3").setValue("3000");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── EFFECT(A2:A3,B2:B3) ──
+		// enterFormula("EFFECT(A2:A3,B2:B3)", curRow);
+		// checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "EFFECT(A2:A3,B2:B3) (error)");
+		// ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EFFECT(A2:A3,4) ──
+		enterFormula("EFFECT(A2:A3,4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "EFFECT(A2:A3,4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EFFECT(0.05,B2:B3) ──
+		enterFormula("EFFECT(0.05,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "EFFECT(0.05,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EFFECT("abc",4) ──
+		enterFormula("EFFECT(\"abc\",4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "EFFECT(\"abc\",4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NOMINAL(A2:A3,B2:B3) ──
+		enterFormula("NOMINAL(A2:A3,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "NOMINAL(A2:A3,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NOMINAL(A2:A3,4) ──
+		enterFormula("NOMINAL(A2:A3,4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "NOMINAL(A2:A3,4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NOMINAL(0.05,B2:B3) ──
+		enterFormula("NOMINAL(0.05,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "NOMINAL(0.05,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NOMINAL("abc",4) ──
+		enterFormula("NOMINAL(\"abc\",4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "NOMINAL(\"abc\",4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FV(A2:A3,C2:C3,D2:D3) ──
+		enterFormula("FV(A2:A3,C2:C3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FV(A2:A3,C2:C3,D2:D3)", "formula stored: =FV(A2:A3,C2:C3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K58:K59", "spill range (B63:B64): FV(A2:A3,C2:C3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 552.5631250000002, "FV(A2:A3,C2:C3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3187.4849202000037, "FV(A2:A3,C2:C3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FV(A2:A3,5,-100) ──
+		enterFormula("FV(A2:A3,5,-100)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FV(A2:A3,5,-100)", "formula stored: =FV(A2:A3,5,-100)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K65:K66", "spill range (B70:B71): FV(A2:A3,5,-100)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 552.5631250000002, "FV(A2:A3,5,-100)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 610.5100000000006, "FV(A2:A3,5,-100)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FV(0.05,C2:C3,-100) ──
+		enterFormula("FV(0.05,C2:C3,-100)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FV(0.05,C2:C3,-100)", "formula stored: =FV(0.05,C2:C3,-100)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B77:B78): FV(0.05,C2:C3,-100)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 552.5631250000002, "FV(0.05,C2:C3,-100)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1257.789253554883, "FV(0.05,C2:C3,-100)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FV(0.05,5,D2:D3) ──
+		enterFormula("FV(0.05,5,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FV(0.05,5,D2:D3)", "formula stored: =FV(0.05,5,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K79:K80", "spill range (B84:B85): FV(0.05,5,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 552.5631250000002, "FV(0.05,5,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1105.1262500000005, "FV(0.05,5,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PV(A2:A3,C2:C3,D2:D3) ──
+		enterFormula("PV(A2:A3,C2:C3,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PV(A2:A3,C2:C3,D2:D3)", "formula stored: =PV(A2:A3,C2:C3,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B91:B92): PV(A2:A3,C2:C3,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 432.94766706308206, "PV(A2:A3,C2:C3,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1228.913421140937, "PV(A2:A3,C2:C3,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PV(A2:A3,5,-100) ──
+		enterFormula("PV(A2:A3,5,-100)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PV(A2:A3,5,-100)", "formula stored: =PV(A2:A3,5,-100)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K93:K94", "spill range (B98:B99): PV(A2:A3,5,-100)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 432.94766706308206, "PV(A2:A3,5,-100)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 379.07867694084507, "PV(A2:A3,5,-100)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PV(0.05,C2:C3,-100) ──
+		enterFormula("PV(0.05,C2:C3,-100)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PV(0.05,C2:C3,-100)", "formula stored: =PV(0.05,C2:C3,-100)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K100:K101", "spill range (B105:B106): PV(0.05,C2:C3,-100)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 432.94766706308206, "PV(0.05,C2:C3,-100)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 772.1734929184813, "PV(0.05,C2:C3,-100)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PV(0.05,5,D2:D3) ──
+		enterFormula("PV(0.05,5,D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PV(0.05,5,D2:D3)", "formula stored: =PV(0.05,5,D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:K108", "spill range (B112:B113): PV(0.05,5,D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 432.94766706308206, "PV(0.05,5,D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 865.8953341261641, "PV(0.05,5,D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PMT(A2:A3,C2:C3,E2:E3) ──
+		enterFormula("PMT(A2:A3,C2:C3,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PMT(A2:A3,C2:C3,E2:E3)", "formula stored: =PMT(A2:A3,C2:C3,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K114:K115", "spill range (B119:B120): PMT(A2:A3,C2:C3,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -230.9747981282681, "PMT(A2:A3,C2:C3,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -325.49078976502324, "PMT(A2:A3,C2:C3,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PMT(A2:A3,5,1000) ──
+		enterFormula("PMT(A2:A3,5,1000)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PMT(A2:A3,5,1000)", "formula stored: =PMT(A2:A3,5,1000)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B126:B127): PMT(A2:A3,5,1000)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -230.9747981282681, "PMT(A2:A3,5,1000)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -263.7974807947454, "PMT(A2:A3,5,1000)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PMT(0.05,C2:C3,1000) ──
+		enterFormula("PMT(0.05,C2:C3,1000)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PMT(0.05,C2:C3,1000)", "formula stored: =PMT(0.05,C2:C3,1000)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:K129", "spill range (B133:B134): PMT(0.05,C2:C3,1000)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -230.9747981282681, "PMT(0.05,C2:C3,1000)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -129.50457496545667, "PMT(0.05,C2:C3,1000)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PMT(0.05,5,E2:E3) ──
+		enterFormula("PMT(0.05,5,E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PMT(0.05,5,E2:E3)", "formula stored: =PMT(0.05,5,E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B140:B141): PMT(0.05,5,E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -230.9747981282681, "PMT(0.05,5,E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -461.9495962565362, "PMT(0.05,5,E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SLN(E2:E3,F2:F3,C2:C3) ──
+		enterFormula("SLN(E2:E3,F2:F3,C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SLN(E2:E3,F2:F3,C2:C3)", "formula stored: =SLN(E2:E3,F2:F3,C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K143", "spill range (B147:B148): SLN(E2:E3,F2:F3,C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 180.0, "SLN(E2:E3,F2:F3,C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 180.0, "SLN(E2:E3,F2:F3,C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SLN(E2:E3,100,5) ──
+		enterFormula("SLN(E2:E3,100,5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SLN(E2:E3,100,5)", "formula stored: =SLN(E2:E3,100,5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K149:K150", "spill range (B154:B155): SLN(E2:E3,100,5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 180.0, "SLN(E2:E3,100,5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 380.0, "SLN(E2:E3,100,5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SLN(1000,F2:F3,5) ──
+		enterFormula("SLN(1000,F2:F3,5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SLN(1000,F2:F3,5)", "formula stored: =SLN(1000,F2:F3,5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K156:K157", "spill range (B161:B162): SLN(1000,F2:F3,5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 180.0, "SLN(1000,F2:F3,5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 160.0, "SLN(1000,F2:F3,5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SLN(1000,100,C2:C3) ──
+		enterFormula("SLN(1000,100,C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SLN(1000,100,C2:C3)", "formula stored: =SLN(1000,100,C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K163:K164", "spill range (B168:B169): SLN(1000,100,C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 180.0, "SLN(1000,100,C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 90.0, "SLN(1000,100,C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RRI(C2:C3,E2:E3,G2:G3) ──
+		enterFormula("RRI(C2:C3,E2:E3,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RRI(C2:C3,E2:E3,G2:G3)", "formula stored: =RRI(C2:C3,E2:E3,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K171", "spill range (B175:B176): RRI(C2:C3,E2:E3,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.08447177119769855, "RRI(C2:C3,E2:E3,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.04137974399241062, "RRI(C2:C3,E2:E3,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RRI(C2:C3,1000,1500) ──
+		enterFormula("RRI(C2:C3,1000,1500)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RRI(C2:C3,1000,1500)", "formula stored: =RRI(C2:C3,1000,1500)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K178", "spill range (B182:B183): RRI(C2:C3,1000,1500)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.08447177119769855, "RRI(C2:C3,1000,1500)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.04137974399241062, "RRI(C2:C3,1000,1500)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RRI(5,E2:E3,1500) ──
+		enterFormula("RRI(5,E2:E3,1500)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RRI(5,E2:E3,1500)", "formula stored: =RRI(5,E2:E3,1500)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K185", "spill range (B189:B190): RRI(5,E2:E3,1500)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.08447177119769855, "RRI(5,E2:E3,1500)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -0.05591248870509802, "RRI(5,E2:E3,1500)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RRI(5,1000,G2:G3) ──
+		enterFormula("RRI(5,1000,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RRI(5,1000,G2:G3)", "formula stored: =RRI(5,1000,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K192", "spill range (B196:B197): RRI(5,1000,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.08447177119769855, "RRI(5,1000,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 0.2457309396155174, "RRI(5,1000,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RRI(0,1000,1500) ──
+		enterFormula("RRI(0,1000,1500)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#NUM!", "RRI(0,1000,1500) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PDURATION(A2:A3,E2:E3,G2:G3) ──
+		enterFormula("PDURATION(A2:A3,E2:E3,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PDURATION(A2:A3,E2:E3,G2:G3)", "formula stored: =PDURATION(A2:A3,E2:E3,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:K206", "spill range (B210:B211): PDURATION(A2:A3,E2:E3,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 8.310386222520565, "PDURATION(A2:A3,E2:E3,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.254163709905883, "PDURATION(A2:A3,E2:E3,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PDURATION(A2:A3,1000,1500) ──
+		enterFormula("PDURATION(A2:A3,1000,1500)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PDURATION(A2:A3,1000,1500)", "formula stored: =PDURATION(A2:A3,1000,1500)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:K213", "spill range (B217:B218): PDURATION(A2:A3,1000,1500)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 8.310386222520565, "PDURATION(A2:A3,1000,1500)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4.254163709905892, "PDURATION(A2:A3,1000,1500)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PDURATION(0.05,E2:E3,1500) ──
+		enterFormula("PDURATION(0.05,E2:E3,1500)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PDURATION(0.05,E2:E3,1500)", "formula stored: =PDURATION(0.05,E2:E3,1500)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:K220", "spill range (B224:B225): PDURATION(0.05,E2:E3,1500)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 8.310386222520565, "PDURATION(0.05,E2:E3,1500)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), -5.896312860369898, "PDURATION(0.05,E2:E3,1500)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PDURATION(0.05,1000,G2:G3) ──
+		enterFormula("PDURATION(0.05,1000,G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PDURATION(0.05,1000,G2:G3)", "formula stored: =PDURATION(0.05,1000,G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:K227", "spill range (B231:B232): PDURATION(0.05,1000,G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 8.310386222520565, "PDURATION(0.05,1000,G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 22.51708530541101, "PDURATION(0.05,1000,G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PDURATION("abc",1000,1500) ──
+		enterFormula("PDURATION(\"abc\",1000,1500)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "PDURATION(\"abc\",1000,1500) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARDE(A2:A3,B2:B3) ──
+		enterFormula("DOLLARDE(A2:A3,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARDE(A2:A3,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARDE(A2:A3,4) ──
+		enterFormula("DOLLARDE(A2:A3,4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARDE(A2:A3,4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARDE(0.05,B2:B3) ──
+		enterFormula("DOLLARDE(0.05,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARDE(0.05,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARDE("abc",4) ──
+		enterFormula("DOLLARDE(\"abc\",4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARDE(\"abc\",4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARFR(A2:A3,B2:B3) ──
+		enterFormula("DOLLARFR(A2:A3,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARFR(A2:A3,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARFR(A2:A3,4) ──
+		enterFormula("DOLLARFR(A2:A3,4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARFR(A2:A3,4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARFR(0.05,B2:B3) ──
+		enterFormula("DOLLARFR(0.05,B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARFR(0.05,B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARFR("abc",4) ──
+		enterFormula("DOLLARFR(\"abc\",4)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DOLLARFR(\"abc\",4) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EFFECT({0.05,0.1},{2,4}) ──
+		enterFormula("EFFECT({0.05,0.1},{2,4})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EFFECT({0.05,0.1},{2,4})", "formula stored: =EFFECT({0.05,0.1},{2,4})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K296:L296", "spill range (B301:C301): EFFECT({0.05,0.1},{2,4})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.05062499999999992, "EFFECT({0.05,0.1},{2,4})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.10381289062499977, "EFFECT({0.05,0.1},{2,4})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── NOMINAL({0.05,0.1},{2,4}) ──
+		enterFormula("NOMINAL({0.05,0.1},{2,4})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=NOMINAL({0.05,0.1},{2,4})", "formula stored: =NOMINAL({0.05,0.1},{2,4})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K303:L303", "spill range (B308:C308): NOMINAL({0.05,0.1},{2,4})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.04939015319191986, "NOMINAL({0.05,0.1},{2,4})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.09645475633778045, "NOMINAL({0.05,0.1},{2,4})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FV({0.05,0.1},{5,10},{-100,-200}) ──
+		enterFormula("FV({0.05,0.1},{5,10},{-100,-200})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FV({0.05,0.1},{5,10},{-100,-200})", "formula stored: =FV({0.05,0.1},{5,10},{-100,-200})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K310:L310", "spill range (B315:C315): FV({0.05,0.1},{5,10},{-100,-200})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 552.5631250000002, "FV({0.05,0.1},{5,10},{-100,-200})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 3187.4849202000037, "FV({0.05,0.1},{5,10},{-100,-200})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PV({0.05,0.1},{5,10},{-100,-200}) ──
+		enterFormula("PV({0.05,0.1},{5,10},{-100,-200})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PV({0.05,0.1},{5,10},{-100,-200})", "formula stored: =PV({0.05,0.1},{5,10},{-100,-200})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K317:L317", "spill range (B322:C322): PV({0.05,0.1},{5,10},{-100,-200})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 432.94766706308206, "PV({0.05,0.1},{5,10},{-100,-200})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1228.913421140937, "PV({0.05,0.1},{5,10},{-100,-200})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PMT({0.05,0.1},{5,10},{1000,2000}) ──
+		enterFormula("PMT({0.05,0.1},{5,10},{1000,2000})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PMT({0.05,0.1},{5,10},{1000,2000})", "formula stored: =PMT({0.05,0.1},{5,10},{1000,2000})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K324:L324", "spill range (B329:C329): PMT({0.05,0.1},{5,10},{1000,2000})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), -230.9747981282681, "PMT({0.05,0.1},{5,10},{1000,2000})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), -325.49078976502324, "PMT({0.05,0.1},{5,10},{1000,2000})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SLN({1000,2000},{100,200},{5,10}) ──
+		enterFormula("SLN({1000,2000},{100,200},{5,10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SLN({1000,2000},{100,200},{5,10})", "formula stored: =SLN({1000,2000},{100,200},{5,10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K331:L331", "spill range (B336:C336): SLN({1000,2000},{100,200},{5,10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 180.0, "SLN({1000,2000},{100,200},{5,10})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 180.0, "SLN({1000,2000},{100,200},{5,10})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RRI({5,10},{1000,2000},{1500,3000}) ──
+		enterFormula("RRI({5,10},{1000,2000},{1500,3000})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RRI({5,10},{1000,2000},{1500,3000})", "formula stored: =RRI({5,10},{1000,2000},{1500,3000})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K338:L338", "spill range (B343:C343): RRI({5,10},{1000,2000},{1500,3000})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.08447177119769855, "RRI({5,10},{1000,2000},{1500,3000})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.04137974399241062, "RRI({5,10},{1000,2000},{1500,3000})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PDURATION({0.05,0.1},{1000,2000},{1500,3000}) ──
+		enterFormula("PDURATION({0.05,0.1},{1000,2000},{1500,3000})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PDURATION({0.05,0.1},{1000,2000},{1500,3000})", "formula stored: =PDURATION({0.05,0.1},{1000,2000},{1500,3000})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K345:L345", "spill range (B350:C350): PDURATION({0.05,0.1},{1000,2000},{1500,3000})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 8.310386222520565, "PDURATION({0.05,0.1},{1000,2000},{1500,3000})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 4.254163709905883, "PDURATION({0.05,0.1},{1000,2000},{1500,3000})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARDE({0.05,0.1},{2,4}) ──
+		enterFormula("DOLLARDE({0.05,0.1},{2,4})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DOLLARDE({0.05,0.1},{2,4})", "formula stored: =DOLLARDE({0.05,0.1},{2,4})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K352:L352", "spill range (B357:C357): DOLLARDE({0.05,0.1},{2,4})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.25, "DOLLARDE({0.05,0.1},{2,4})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.25, "DOLLARDE({0.05,0.1},{2,4})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── DOLLARFR({0.05,0.1},{2,4}) ──
+		enterFormula("DOLLARFR({0.05,0.1},{2,4})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DOLLARFR({0.05,0.1},{2,4})", "formula stored: =DOLLARFR({0.05,0.1},{2,4})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K359:L359", "spill range (B364:C364): DOLLARFR({0.05,0.1},{2,4})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 0.01, "DOLLARFR({0.05,0.1},{2,4})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0.04, "DOLLARFR({0.05,0.1},{2,4})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+
+
+
+
+
+
+	QUnit.test('Test: "Information functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3={2,4} even  B2:B3={1,3} odd  C2:C3={"hello","world"} text
+		// D2:D3={TRUE,FALSE} logical   E2=#N/A  E3=#DIV/0!
+
+		ws.getRange2("A2").setValue("2");
+		ws.getRange2("A3").setValue("4");
+		ws.getRange2("B2").setValue("1");
+		ws.getRange2("B3").setValue("3");
+		ws.getRange2("C2").setValue("hello");
+		ws.getRange2("C3").setValue("world");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		// helper: enter a formula into an arbitrary cell (for test data setup)
+		const setupCell = function (formula, colLetter, row) {
+			const fillRange = ws.getRange2(colLetter + row);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(colLetter + row).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+		setupCell("TRUE()", "D", 2);
+		setupCell("FALSE()", "D", 3);
+		setupCell("NA()", "E", 2);
+		setupCell("1/0", "E", 3);
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── ISNUMBER(A2:A3) ──
+		enterFormula("ISNUMBER(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISNUMBER(A2:A3)", "formula stored: =ISNUMBER(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K2:K3", "spill range (B7:B8): ISNUMBER(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISNUMBER(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "ISNUMBER(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISNUMBER(C2:C3) ──
+		enterFormula("ISNUMBER(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISNUMBER(C2:C3)", "formula stored: =ISNUMBER(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K9:K10", "spill range (B14:B15): ISNUMBER(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISNUMBER(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISNUMBER(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISTEXT(C2:C3) ──
+		enterFormula("ISTEXT(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISTEXT(C2:C3)", "formula stored: =ISTEXT(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K16:K17", "spill range (B21:B22): ISTEXT(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISTEXT(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "ISTEXT(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISTEXT(A2:A3) ──
+		enterFormula("ISTEXT(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISTEXT(A2:A3)", "formula stored: =ISTEXT(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K23:K24", "spill range (B28:B29): ISTEXT(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISTEXT(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISTEXT(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISLOGICAL(D2:D3) ──
+		enterFormula("ISLOGICAL(D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISLOGICAL(D2:D3)", "formula stored: =ISLOGICAL(D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:K31", "spill range (B35:B36): ISLOGICAL(D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISLOGICAL(D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "ISLOGICAL(D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISLOGICAL(A2:A3) ──
+		enterFormula("ISLOGICAL(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISLOGICAL(A2:A3)", "formula stored: =ISLOGICAL(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K37:K38", "spill range (B42:B43): ISLOGICAL(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISLOGICAL(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISLOGICAL(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISEVEN(A2:A3) ──
+		enterFormula("ISEVEN(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ISEVEN(A2:A3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISEVEN(B2:B3) ──
+		enterFormula("ISEVEN(B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ISEVEN(B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISEVEN("abc") ──
+		enterFormula("ISEVEN(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ISEVEN(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISODD(B2:B3) ──
+		enterFormula("ISODD(B2:B3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ISODD(B2:B3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISODD(A2:A3) ──
+		enterFormula("ISODD(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ISODD(A2:A3) (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISODD("abc") ──
+		enterFormula("ISODD(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "ISODD(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISBLANK(A2:A3) ──
+		enterFormula("ISBLANK(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISBLANK(A2:A3)", "formula stored: =ISBLANK(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B91:B92): ISBLANK(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISBLANK(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISBLANK(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISERROR(E2:E3) ──
+		enterFormula("ISERROR(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISERROR(E2:E3)", "formula stored: =ISERROR(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K93:K94", "spill range (B98:B99): ISERROR(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISERROR(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "ISERROR(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISERROR(A2:A3) ──
+		enterFormula("ISERROR(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISERROR(A2:A3)", "formula stored: =ISERROR(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K100:K101", "spill range (B105:B106): ISERROR(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISERROR(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISERROR(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISNA(E2:E3) ──
+		enterFormula("ISNA(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISNA(E2:E3)", "formula stored: =ISNA(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:K108", "spill range (B112:B113): ISNA(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISNA(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISNA(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISERR(E2:E3) ──
+		enterFormula("ISERR(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISERR(E2:E3)", "formula stored: =ISERR(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K114:K115", "spill range (B119:B120): ISERR(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISERR(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "ISERR(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISNONTEXT(A2:A3) ──
+		enterFormula("ISNONTEXT(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISNONTEXT(A2:A3)", "formula stored: =ISNONTEXT(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B126:B127): ISNONTEXT(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISNONTEXT(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "ISNONTEXT(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISNONTEXT(C2:C3) ──
+		enterFormula("ISNONTEXT(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISNONTEXT(C2:C3)", "formula stored: =ISNONTEXT(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:K129", "spill range (B133:B134): ISNONTEXT(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISNONTEXT(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISNONTEXT(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISFORMULA(E2:E3) ──
+		enterFormula("ISFORMULA(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISFORMULA(E2:E3)", "formula stored: =ISFORMULA(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B140:B141): ISFORMULA(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISFORMULA(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "ISFORMULA(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISFORMULA(A2:A3) ──
+		enterFormula("ISFORMULA(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISFORMULA(A2:A3)", "formula stored: =ISFORMULA(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K143", "spill range (B147:B148): ISFORMULA(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "ISFORMULA(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "ISFORMULA(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── N(A2:A3) ──
+		enterFormula("N(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 2, "N(A2:A3) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── N(D2:D3) ──
+		enterFormula("N(D2:D3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 1, "N(D2:D3) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── N(C2:C3) ──
+		enterFormula("N(C2:C3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 0, "N(C2:C3) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TYPE(A2:A3) ──
+		enterFormula("TYPE(A2:A3)", curRow);
+		//TODO must be array with one cell REF
+		// ElixirOffice computes this like Excel 365 (dynamic arrays): a typed range is not turned into @, and TYPE of an array is 64
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TYPE(A2:A3)", "formula stored: =TYPE(A2:A3)");
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K170", "spill range (B175): TYPE(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 64, "TYPE(A2:A3)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TYPE(C2:C3) ──
+		//TODO must be array with one cell REF
+		enterFormula("TYPE(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TYPE(C2:C3)", "formula stored: =TYPE(C2:C3)"); // typed range kept without @, like Excel 365
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K177", "spill range (B182): TYPE(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 64, "TYPE(C2:C3)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TYPE(D2:D3) ──
+		//TODO must be array with one cell REF
+		enterFormula("TYPE(D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TYPE(D2:D3)", "formula stored: =TYPE(D2:D3)"); // typed range kept without @, like Excel 365
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K184", "spill range (B189): TYPE(D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 64, "TYPE(D2:D3)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERROR.TYPE(E2:E3) ──
+		enterFormula("ERROR.TYPE(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ERROR.TYPE(E2:E3)", "formula stored: =ERROR.TYPE(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K192", "spill range (B196:B197): ERROR.TYPE(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 7, "ERROR.TYPE(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "ERROR.TYPE(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ERROR.TYPE(A2:A3) ──
+		enterFormula("ERROR.TYPE(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ERROR.TYPE(A2:A3)", "formula stored: =ERROR.TYPE(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K198:K199", "spill range (B203:B204): ERROR.TYPE(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#N/A", "ERROR.TYPE(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#N/A", "ERROR.TYPE(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISNUMBER({1,"a"}) ──
+		enterFormula("ISNUMBER({1,\"a\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISNUMBER({1,\"a\"})", "formula stored: =ISNUMBER({1,\"a\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:L205", "spill range (B210:C210): ISNUMBER({1,\"a\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISNUMBER({1,\"a\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "FALSE", "ISNUMBER({1,\"a\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISTEXT({"a",1}) ──
+		enterFormula("ISTEXT({\"a\",1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISTEXT({\"a\",1})", "formula stored: =ISTEXT({\"a\",1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:L212", "spill range (B217:C217): ISTEXT({\"a\",1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISTEXT({\"a\",1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "FALSE", "ISTEXT({\"a\",1})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISEVEN({2,3}) ──
+		enterFormula("ISEVEN({2,3})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISEVEN({2,3})", "formula stored: =ISEVEN({2,3})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:L219", "spill range (B224:C224): ISEVEN({2,3})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISEVEN({2,3})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "FALSE", "ISEVEN({2,3})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISODD({1,2}) ──
+		enterFormula("ISODD({1,2})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISODD({1,2})", "formula stored: =ISODD({1,2})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:L226", "spill range (B231:C231): ISODD({1,2})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISODD({1,2})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "FALSE", "ISODD({1,2})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── ISLOGICAL({TRUE,FALSE}) ──
+		enterFormula("ISLOGICAL({TRUE,FALSE})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ISLOGICAL({TRUE,FALSE})", "formula stored: =ISLOGICAL({TRUE,FALSE})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K233:L233", "spill range (B238:C238): ISLOGICAL({TRUE,FALSE})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "ISLOGICAL({TRUE,FALSE})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "TRUE", "ISLOGICAL({TRUE,FALSE})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── N({1,"a"}) ──
+		enterFormula("N({1,\"a\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=N({1,\"a\"})", "formula stored: =N({1,\"a\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K240:L240", "spill range (B245:C245): N({1,\"a\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "N({1,\"a\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 0, "N({1,\"a\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TYPE({1,"a"}) ──
+		enterFormula("TYPE({1,\"a\"})", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 64, "TYPE({1,\"a\"}) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+
+	QUnit.test('Test: "TextAndData functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A3={"Hello","World"}  B2:B3={2,3}  C2:C3={"hello","world"}
+		// D2:D3={65,90}  E2:E3={"1.5","2.5"}  F2:F3={"  Hi  ","  Bye  "}
+		ws.getRange2("A2").setValue("Hello");
+		ws.getRange2("A3").setValue("World");
+		ws.getRange2("B2").setValue("2");
+		ws.getRange2("B3").setValue("3");
+		ws.getRange2("C2").setValue("hello");
+		ws.getRange2("C3").setValue("world");
+		ws.getRange2("D2").setValue("65");
+		ws.getRange2("D3").setValue("90");
+		ws.getRange2("E2").setValue("1.5");
+		ws.getRange2("E3").setValue("2.5");
+		ws.getRange2("F2").setValue("  Hi  ");
+		ws.getRange2("F3").setValue("  Bye  ");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── LEN(A2:A3) ──
+		enterFormula("LEN(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LEN(A2:A3)", "formula stored: =LEN(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K2:K3", "spill range (B7:B8): LEN(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 5, "LEN(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 5, "LEN(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CODE(A2:A3) ──
+		enterFormula("CODE(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CODE(A2:A3)", "formula stored: =CODE(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K9:K10", "spill range (B14:B15): CODE(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 72, "CODE(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 87, "CODE(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── UNICODE(A2:A3) ──
+		enterFormula("UNICODE(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=UNICODE(A2:A3)", "formula stored: =UNICODE(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K16:K17", "spill range (B21:B22): UNICODE(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 72, "UNICODE(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 87, "UNICODE(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LOWER(A2:A3) ──
+		enterFormula("LOWER(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOWER(A2:A3)", "formula stored: =LOWER(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K23:K24", "spill range (B28:B29): LOWER(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "hello", "LOWER(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "world", "LOWER(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── UPPER(A2:A3) ──
+		enterFormula("UPPER(A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=UPPER(A2:A3)", "formula stored: =UPPER(A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:K31", "spill range (B35:B36): UPPER(A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "HELLO", "UPPER(A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "WORLD", "UPPER(A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── PROPER(C2:C3) ──
+		enterFormula("PROPER(C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=PROPER(C2:C3)", "formula stored: =PROPER(C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K37:K38", "spill range (B42:B43): PROPER(C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "Hello", "PROPER(C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "World", "PROPER(C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TRIM(F2:F3) ──
+		enterFormula("TRIM(F2:F3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TRIM(F2:F3)", "formula stored: =TRIM(F2:F3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K44:K45", "spill range (B49:B50): TRIM(F2:F3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "Hi", "TRIM(F2:F3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Bye", "TRIM(F2:F3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── T(A2:A3) ──
+		enterFormula("T(A2:A3)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "Hello", "T(A2:A3) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CHAR(D2:D3) ──
+		enterFormula("CHAR(D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHAR(D2:D3)", "formula stored: =CHAR(D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K58:K59", "spill range (B63:B64): CHAR(D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "A", "CHAR(D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Z", "CHAR(D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── UNICHAR(D2:D3) ──
+		enterFormula("UNICHAR(D2:D3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=UNICHAR(D2:D3)", "formula stored: =UNICHAR(D2:D3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K65:K66", "spill range (B70:B71): UNICHAR(D2:D3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "A", "UNICHAR(D2:D3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Z", "UNICHAR(D2:D3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LEFT(A2:A3,B2:B3) ──
+		enterFormula("LEFT(A2:A3,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LEFT(A2:A3,B2:B3)", "formula stored: =LEFT(A2:A3,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B77:B78): LEFT(A2:A3,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "He", "LEFT(A2:A3,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Wor", "LEFT(A2:A3,B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LEFT(A2:A3,2) ──
+		enterFormula("LEFT(A2:A3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LEFT(A2:A3,2)", "formula stored: =LEFT(A2:A3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K79:K80", "spill range (B84:B85): LEFT(A2:A3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "He", "LEFT(A2:A3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Wo", "LEFT(A2:A3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LEFT("Hello",B2:B3) ──
+		enterFormula("LEFT(\"Hello\",B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LEFT(\"Hello\",B2:B3)", "formula stored: =LEFT(\"Hello\",B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B91:B92): LEFT(\"Hello\",B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "He", "LEFT(\"Hello\",B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Hel", "LEFT(\"Hello\",B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LEFT("abc","x") ──
+		enterFormula("LEFT(\"abc\",\"x\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "LEFT(\"abc\",\"x\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RIGHT(A2:A3,B2:B3) ──
+		enterFormula("RIGHT(A2:A3,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RIGHT(A2:A3,B2:B3)", "formula stored: =RIGHT(A2:A3,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K100:K101", "spill range (B105:B106): RIGHT(A2:A3,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "lo", "RIGHT(A2:A3,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "rld", "RIGHT(A2:A3,B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RIGHT(A2:A3,2) ──
+		enterFormula("RIGHT(A2:A3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RIGHT(A2:A3,2)", "formula stored: =RIGHT(A2:A3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:K108", "spill range (B112:B113): RIGHT(A2:A3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "lo", "RIGHT(A2:A3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "ld", "RIGHT(A2:A3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RIGHT("Hello",B2:B3) ──
+		enterFormula("RIGHT(\"Hello\",B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RIGHT(\"Hello\",B2:B3)", "formula stored: =RIGHT(\"Hello\",B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K114:K115", "spill range (B119:B120): RIGHT(\"Hello\",B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "lo", "RIGHT(\"Hello\",B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "llo", "RIGHT(\"Hello\",B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXACT(A2:A3,C2:C3) ──
+		enterFormula("EXACT(A2:A3,C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXACT(A2:A3,C2:C3)", "formula stored: =EXACT(A2:A3,C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B126:B127): EXACT(A2:A3,C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "EXACT(A2:A3,C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "EXACT(A2:A3,C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXACT(A2:A3,A2:A3) ──
+		enterFormula("EXACT(A2:A3,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXACT(A2:A3,A2:A3)", "formula stored: =EXACT(A2:A3,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:K129", "spill range (B133:B134): EXACT(A2:A3,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "TRUE", "EXACT(A2:A3,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "TRUE", "EXACT(A2:A3,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXACT("Hello",C2:C3) ──
+		enterFormula("EXACT(\"Hello\",C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXACT(\"Hello\",C2:C3)", "formula stored: =EXACT(\"Hello\",C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B140:B141): EXACT(\"Hello\",C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "EXACT(\"Hello\",C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "FALSE", "EXACT(\"Hello\",C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── VALUE(E2:E3) ──
+		enterFormula("VALUE(E2:E3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=VALUE(E2:E3)", "formula stored: =VALUE(E2:E3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K143", "spill range (B147:B148): VALUE(E2:E3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.5, "VALUE(E2:E3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "VALUE(E2:E3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── VALUE("abc") ──
+		enterFormula("VALUE(\"abc\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "VALUE(\"abc\") (error)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── REPT("ab",B2:B3) ──
+		enterFormula("REPT(\"ab\",B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=REPT(\"ab\",B2:B3)", "formula stored: =REPT(\"ab\",B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K156:K157", "spill range (B161:B162): REPT(\"ab\",B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "abab", "REPT(\"ab\",B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "ababab", "REPT(\"ab\",B2:B3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── REPT(A2:A3,1) ──
+		enterFormula("REPT(A2:A3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=REPT(A2:A3,1)", "formula stored: =REPT(A2:A3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K163:K164", "spill range (B168:B169): REPT(A2:A3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "Hello", "REPT(A2:A3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "World", "REPT(A2:A3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MID(A2:A3,B2:B3,2) ──
+		enterFormula("MID(A2:A3,B2:B3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MID(A2:A3,B2:B3,2)", "formula stored: =MID(A2:A3,B2:B3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K171", "spill range (B175:B176): MID(A2:A3,B2:B3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "el", "MID(A2:A3,B2:B3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "rl", "MID(A2:A3,B2:B3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── MID("Hello",B2:B3,2) ──
+		enterFormula("MID(\"Hello\",B2:B3,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MID(\"Hello\",B2:B3,2)", "formula stored: =MID(\"Hello\",B2:B3,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K178", "spill range (B182:B183): MID(\"Hello\",B2:B3,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "el", "MID(\"Hello\",B2:B3,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "ll", "MID(\"Hello\",B2:B3,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FIND("l",A2:A3) ──
+		enterFormula("FIND(\"l\",A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FIND(\"l\",A2:A3)", "formula stored: =FIND(\"l\",A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K185", "spill range (B189:B190): FIND(\"l\",A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "FIND(\"l\",A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 4, "FIND(\"l\",A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SEARCH("o",A2:A3) ──
+		enterFormula("SEARCH(\"o\",A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SEARCH(\"o\",A2:A3)", "formula stored: =SEARCH(\"o\",A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K192", "spill range (B196:B197): SEARCH(\"o\",A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 5, "SEARCH(\"o\",A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "SEARCH(\"o\",A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SUBSTITUTE(A2:A3,"l","L") ──
+		enterFormula("SUBSTITUTE(A2:A3,\"l\",\"L\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SUBSTITUTE(A2:A3,\"l\",\"L\")", "formula stored: =SUBSTITUTE(A2:A3,\"l\",\"L\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K198:K199", "spill range (B203:B204): SUBSTITUTE(A2:A3,\"l\",\"L\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "HeLLo", "SUBSTITUTE(A2:A3,\"l\",\"L\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "WorLd", "SUBSTITUTE(A2:A3,\"l\",\"L\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── SUBSTITUTE("Hello","l",C2:C3) ──
+		enterFormula("SUBSTITUTE(\"Hello\",\"l\",C2:C3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SUBSTITUTE(\"Hello\",\"l\",C2:C3)", "formula stored: =SUBSTITUTE(\"Hello\",\"l\",C2:C3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:K206", "spill range (B210:B211): SUBSTITUTE(\"Hello\",\"l\",C2:C3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "Hehellohelloo", "SUBSTITUTE(\"Hello\",\"l\",C2:C3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Heworldworldo", "SUBSTITUTE(\"Hello\",\"l\",C2:C3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TEXTBEFORE(A2:A3,"l") ──
+		enterFormula("TEXTBEFORE(A2:A3,\"l\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TEXTBEFORE(A2:A3,\"l\")", "formula stored: =TEXTBEFORE(A2:A3,\"l\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:K213", "spill range (B217:B218): TEXTBEFORE(A2:A3,\"l\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "He", "TEXTBEFORE(A2:A3,\"l\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "Wor", "TEXTBEFORE(A2:A3,\"l\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TEXTAFTER(A2:A3,"l") ──
+		enterFormula("TEXTAFTER(A2:A3,\"l\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TEXTAFTER(A2:A3,\"l\")", "formula stored: =TEXTAFTER(A2:A3,\"l\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:K220", "spill range (B224:B225): TEXTAFTER(A2:A3,\"l\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "lo", "TEXTAFTER(A2:A3,\"l\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "d", "TEXTAFTER(A2:A3,\"l\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── TEXTSPLIT("Hello World"," ") ──
+		enterFormula("TEXTSPLIT(\"Hello World\",\" \")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TEXTSPLIT(\"Hello World\",\" \")", "formula stored: =TEXTSPLIT(\"Hello World\",\" \")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:L226", "spill range (B231:C231): TEXTSPLIT(\"Hello World\",\" \")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "Hello", "TEXTSPLIT(\"Hello World\",\" \")[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "World", "TEXTSPLIT(\"Hello World\",\" \")[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LEN({"Hello","World"}) ──
+		enterFormula("LEN({\"Hello\",\"World\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LEN({\"Hello\",\"World\"})", "formula stored: =LEN({\"Hello\",\"World\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K233:L233", "spill range (B238:C238): LEN({\"Hello\",\"World\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 5, "LEN({\"Hello\",\"World\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 5, "LEN({\"Hello\",\"World\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CODE({"A","Z"}) ──
+		enterFormula("CODE({\"A\",\"Z\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CODE({\"A\",\"Z\"})", "formula stored: =CODE({\"A\",\"Z\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K240:L240", "spill range (B245:C245): CODE({\"A\",\"Z\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 65, "CODE({\"A\",\"Z\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 90, "CODE({\"A\",\"Z\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── CHAR({65,90}) ──
+		enterFormula("CHAR({65,90})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHAR({65,90})", "formula stored: =CHAR({65,90})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K247:L247", "spill range (B252:C252): CHAR({65,90})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "A", "CHAR({65,90})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "Z", "CHAR({65,90})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LOWER({"Hello","World"}) ──
+		enterFormula("LOWER({\"Hello\",\"World\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOWER({\"Hello\",\"World\"})", "formula stored: =LOWER({\"Hello\",\"World\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K254:L254", "spill range (B259:C259): LOWER({\"Hello\",\"World\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "hello", "LOWER({\"Hello\",\"World\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "world", "LOWER({\"Hello\",\"World\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── UPPER({"hello","world"}) ──
+		enterFormula("UPPER({\"hello\",\"world\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=UPPER({\"hello\",\"world\"})", "formula stored: =UPPER({\"hello\",\"world\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K261:L261", "spill range (B266:C266): UPPER({\"hello\",\"world\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "HELLO", "UPPER({\"hello\",\"world\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "WORLD", "UPPER({\"hello\",\"world\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── VALUE({"1.5","2.5"}) ──
+		enterFormula("VALUE({\"1.5\",\"2.5\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=VALUE({\"1.5\",\"2.5\"})", "formula stored: =VALUE({\"1.5\",\"2.5\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K268:L268", "spill range (B273:C273): VALUE({\"1.5\",\"2.5\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1.5, "VALUE({\"1.5\",\"2.5\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 2.5, "VALUE({\"1.5\",\"2.5\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── LEFT({"Hello","World"},{2,3}) ──
+		enterFormula("LEFT({\"Hello\",\"World\"},{2,3})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LEFT({\"Hello\",\"World\"},{2,3})", "formula stored: =LEFT({\"Hello\",\"World\"},{2,3})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K275:L275", "spill range (B280:C280): LEFT({\"Hello\",\"World\"},{2,3})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "He", "LEFT({\"Hello\",\"World\"},{2,3})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "Wor", "LEFT({\"Hello\",\"World\"},{2,3})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── RIGHT({"Hello","World"},{2,3}) ──
+		enterFormula("RIGHT({\"Hello\",\"World\"},{2,3})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=RIGHT({\"Hello\",\"World\"},{2,3})", "formula stored: =RIGHT({\"Hello\",\"World\"},{2,3})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K282:L282", "spill range (B287:C287): RIGHT({\"Hello\",\"World\"},{2,3})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "lo", "RIGHT({\"Hello\",\"World\"},{2,3})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "rld", "RIGHT({\"Hello\",\"World\"},{2,3})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── EXACT({"Hello","World"},{"hello","world"}) ──
+		enterFormula("EXACT({\"Hello\",\"World\"},{\"hello\",\"world\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXACT({\"Hello\",\"World\"},{\"hello\",\"world\"})", "formula stored: =EXACT({\"Hello\",\"World\"},{\"hello\",\"world\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K289:L289", "spill range (B294:C294): EXACT({\"Hello\",\"World\"},{\"hello\",\"world\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "FALSE", "EXACT({\"Hello\",\"World\"},{\"hello\",\"world\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), "FALSE", "EXACT({\"Hello\",\"World\"},{\"hello\",\"world\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		// ── FIND("l",{"Hello","World"}) ──
+		enterFormula("FIND(\"l\",{\"Hello\",\"World\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FIND(\"l\",{\"Hello\",\"World\"})", "formula stored: =FIND(\"l\",{\"Hello\",\"World\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K296:L296", "spill range (B301:C301): FIND(\"l\",{\"Hello\",\"World\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "FIND(\"l\",{\"Hello\",\"World\"})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 4, "FIND(\"l\",{\"Hello\",\"World\"})[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 13).cleanAll();
+		curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+
+
+	QUnit.test('Test: "LookupAndReference functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 500);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A2:A5={3,1,2,1}  B2:B5={30,10,20,10}
+		// C2:C3={"Apple","Banana"}  D2:D5={"Apple","Banana","Cherry","Apple"}
+		// E2:E5={100,200,300,100}
+		ws.getRange2("A2").setValue("3");
+		ws.getRange2("A3").setValue("1");
+		ws.getRange2("A4").setValue("2");
+		ws.getRange2("A5").setValue("1");
+		ws.getRange2("B2").setValue("30");
+		ws.getRange2("B3").setValue("10");
+		ws.getRange2("B4").setValue("20");
+		ws.getRange2("B5").setValue("10");
+		ws.getRange2("C2").setValue("Apple");
+		ws.getRange2("C3").setValue("Banana");
+		ws.getRange2("D2").setValue("Apple");
+		ws.getRange2("D3").setValue("Banana");
+		ws.getRange2("D4").setValue("Cherry");
+		ws.getRange2("D5").setValue("Apple");
+		ws.getRange2("E2").setValue("100");
+		ws.getRange2("E3").setValue("200");
+		ws.getRange2("E4").setValue("300");
+		ws.getRange2("E5").setValue("100");
+		ws.getRange2("G2").setValue("A2");
+		ws.getRange2("G3").setValue("A3");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── SORT(A2:A5) ──
+		enterFormula("SORT(A2:A5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SORT(A2:A5)", "formula stored: =SORT(A2:A5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K2:K5", "spill range (B8:B11): SORT(A2:A5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "SORT(A2:A5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "SORT(A2:A5)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "SORT(A2:A5)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 3, "SORT(A2:A5)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── SORT(A2:A5,1,-1) ──
+		enterFormula("SORT(A2:A5,1,-1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SORT(A2:A5,1,-1)", "formula stored: =SORT(A2:A5,1,-1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K9:K12", "spill range (B15:B18): SORT(A2:A5,1,-1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "SORT(A2:A5,1,-1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "SORT(A2:A5,1,-1)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 1, "SORT(A2:A5,1,-1)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 1, "SORT(A2:A5,1,-1)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── SORT({3;1;2;1}) ──
+		enterFormula("SORT({3;1;2;1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SORT({3;1;2;1})", "formula stored: =SORT({3;1;2;1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K16:K19", "spill range (B22:B25): SORT({3;1;2;1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "SORT({3;1;2;1})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "SORT({3;1;2;1})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "SORT({3;1;2;1})[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 3, "SORT({3;1;2;1})[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── SORT({3,1,2,1}) ──
+		enterFormula("SORT({3,1,2,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SORT({3,1,2,1})", "formula stored: =SORT({3,1,2,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K23:N23", "spill range (B29:E29): SORT({3,1,2,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "SORT({3,1,2,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "SORT({3,1,2,1})[0,1]");
+		checkClose(assert, ws.getRange2("M" + (curRow + 0)).getValue(), 2, "SORT({3,1,2,1})[0,2]");
+		checkClose(assert, ws.getRange2("N" + (curRow + 0)).getValue(), 1, "SORT({3,1,2,1})[0,3]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── SORTBY(A2:A5,B2:B5) ──
+		enterFormula("SORTBY(A2:A5,B2:B5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SORTBY(A2:A5,B2:B5)", "formula stored: =SORTBY(A2:A5,B2:B5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:K33", "spill range (B36:B39): SORTBY(A2:A5,B2:B5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "SORTBY(A2:A5,B2:B5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "SORTBY(A2:A5,B2:B5)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "SORTBY(A2:A5,B2:B5)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 3, "SORTBY(A2:A5,B2:B5)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── SORTBY({3;1;2;1},{30;10;20;10}) ──
+		enterFormula("SORTBY({3;1;2;1},{30;10;20;10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SORTBY({3;1;2;1},{30;10;20;10})", "formula stored: =SORTBY({3;1;2;1},{30;10;20;10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K37:K40", "spill range (B43:B46): SORTBY({3;1;2;1},{30;10;20;10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "SORTBY({3;1;2;1},{30;10;20;10})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "SORTBY({3;1;2;1},{30;10;20;10})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "SORTBY({3;1;2;1},{30;10;20;10})[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 3, "SORTBY({3;1;2;1},{30;10;20;10})[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── SORTBY(A2:A5,{30;10;20;10}) ──
+		enterFormula("SORTBY(A2:A5,{30;10;20;10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=SORTBY(A2:A5,{30;10;20;10})", "formula stored: =SORTBY(A2:A5,{30;10;20;10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K44:K47", "spill range (B50:B53): SORTBY(A2:A5,{30;10;20;10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "SORTBY(A2:A5,{30;10;20;10})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "SORTBY(A2:A5,{30;10;20;10})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "SORTBY(A2:A5,{30;10;20;10})[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 3, "SORTBY(A2:A5,{30;10;20;10})[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── UNIQUE(A2:A5) ──
+		enterFormula("UNIQUE(A2:A5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=UNIQUE(A2:A5)", "formula stored: =UNIQUE(A2:A5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K51:K53", "spill range (B57:B59): UNIQUE(A2:A5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "UNIQUE(A2:A5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "UNIQUE(A2:A5)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "UNIQUE(A2:A5)[2,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── UNIQUE({3;1;2;1}) ──
+		enterFormula("UNIQUE({3;1;2;1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=UNIQUE({3;1;2;1})", "formula stored: =UNIQUE({3;1;2;1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K58:K60", "spill range (B64:B66): UNIQUE({3;1;2;1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "UNIQUE({3;1;2;1})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "UNIQUE({3;1;2;1})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "UNIQUE({3;1;2;1})[2,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── UNIQUE({3,1,2,1}) ──
+		enterFormula("UNIQUE({3,1,2,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=UNIQUE({3,1,2,1})", "formula stored: =UNIQUE({3,1,2,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K65:N65", "spill range (B71:E71): UNIQUE({3,1,2,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "UNIQUE({3,1,2,1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "UNIQUE({3,1,2,1})[0,1]");
+		checkClose(assert, ws.getRange2("M" + (curRow + 0)).getValue(), 2, "UNIQUE({3,1,2,1})[0,2]");
+		checkClose(assert, ws.getRange2("N" + (curRow + 0)).getValue(), 1, "UNIQUE({3,1,2,1})[0,3]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── FILTER(A2:A5,A2:A5>1) ──
+		enterFormula("FILTER(A2:A5,A2:A5>1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FILTER(A2:A5,A2:A5>1)", "formula stored: =FILTER(A2:A5,A2:A5>1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B78:B79): FILTER(A2:A5,A2:A5>1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "FILTER(A2:A5,A2:A5>1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "FILTER(A2:A5,A2:A5>1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── FILTER({3;1;2;1},{1;0;1;0}) ──
+		enterFormula("FILTER({3;1;2;1},{1;0;1;0})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FILTER({3;1;2;1},{1;0;1;0})", "formula stored: =FILTER({3;1;2;1},{1;0;1;0})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K79:K80", "spill range (B85:B86): FILTER({3;1;2;1},{1;0;1;0})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "FILTER({3;1;2;1},{1;0;1;0})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "FILTER({3;1;2;1},{1;0;1;0})[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── FILTER(A2:A5,{1;0;1;0}) ──
+		enterFormula("FILTER(A2:A5,{1;0;1;0})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FILTER(A2:A5,{1;0;1;0})", "formula stored: =FILTER(A2:A5,{1;0;1;0})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B92:B93): FILTER(A2:A5,{1;0;1;0})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "FILTER(A2:A5,{1;0;1;0})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "FILTER(A2:A5,{1;0;1;0})[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── FILTER(A2:A5,A2:A5>10) ──
+		//TODO must be formula array width one cell REF
+		enterFormula("FILTER(A2:A5,A2:A5>10)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=FILTER(A2:A5,A2:A5>10)", "formula stored: =FILTER(A2:A5,A2:A5>10)");
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K93:K93", "spill range (B99): FILTER(A2:A5,A2:A5>10)");
+		// ElixirOffice computes this like Excel 365 (dynamic arrays): FILTER with no match and no if_empty argument gives #CALC!
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#CALC!", "FILTER(A2:A5,A2:A5>10)[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TRANSPOSE(A2:A5) ──
+		//TODO must be formula array width one cell REF
+		enterFormula("TRANSPOSE(A2:A5)", curRow);
+		// ElixirOffice computes this like Excel 365 (dynamic arrays): a typed range is not turned into @
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TRANSPOSE(A2:A5)", "formula stored: =TRANSPOSE(A2:A5)");
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K100:N100", "spill range (B106:E106): TRANSPOSE(A2:A5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TRANSPOSE(A2:A5)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "TRANSPOSE(A2:A5)[0,1]");
+		checkClose(assert, ws.getRange2("M" + (curRow + 0)).getValue(), 2, "TRANSPOSE(A2:A5)[0,2]");
+		checkClose(assert, ws.getRange2("N" + (curRow + 0)).getValue(), 1, "TRANSPOSE(A2:A5)[0,3]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TRANSPOSE({3;1;2;1}) ──
+		enterFormula("TRANSPOSE({3;1;2;1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TRANSPOSE({3;1;2;1})", "formula stored: =TRANSPOSE({3;1;2;1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K107:N107", "spill range (B113:E113): TRANSPOSE({3;1;2;1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TRANSPOSE({3;1;2;1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "TRANSPOSE({3;1;2;1})[0,1]");
+		checkClose(assert, ws.getRange2("M" + (curRow + 0)).getValue(), 2, "TRANSPOSE({3;1;2;1})[0,2]");
+		checkClose(assert, ws.getRange2("N" + (curRow + 0)).getValue(), 1, "TRANSPOSE({3;1;2;1})[0,3]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TRANSPOSE({3,1,2,1}) ──
+		enterFormula("TRANSPOSE({3,1,2,1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TRANSPOSE({3,1,2,1})", "formula stored: =TRANSPOSE({3,1,2,1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K114:K117", "spill range (B120:B123): TRANSPOSE({3,1,2,1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TRANSPOSE({3,1,2,1})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "TRANSPOSE({3,1,2,1})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "TRANSPOSE({3,1,2,1})[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 1, "TRANSPOSE({3,1,2,1})[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TOROW(A2:A5) ──
+		enterFormula("TOROW(A2:A5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TOROW(A2:A5)", "formula stored: =TOROW(A2:A5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:N121", "spill range (B127:E127): TOROW(A2:A5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TOROW(A2:A5)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "TOROW(A2:A5)[0,1]");
+		checkClose(assert, ws.getRange2("M" + (curRow + 0)).getValue(), 2, "TOROW(A2:A5)[0,2]");
+		checkClose(assert, ws.getRange2("N" + (curRow + 0)).getValue(), 1, "TOROW(A2:A5)[0,3]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TOROW({3;1;2;1}) ──
+		enterFormula("TOROW({3;1;2;1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TOROW({3;1;2;1})", "formula stored: =TOROW({3;1;2;1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:N128", "spill range (B134:E134): TOROW({3;1;2;1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TOROW({3;1;2;1})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "TOROW({3;1;2;1})[0,1]");
+		checkClose(assert, ws.getRange2("M" + (curRow + 0)).getValue(), 2, "TOROW({3;1;2;1})[0,2]");
+		checkClose(assert, ws.getRange2("N" + (curRow + 0)).getValue(), 1, "TOROW({3;1;2;1})[0,3]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TOCOL(A2:B3) ──
+		enterFormula("TOCOL(A2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TOCOL(A2:B3)", "formula stored: =TOCOL(A2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K138", "spill range (B141:B144): TOCOL(A2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TOCOL(A2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 30, "TOCOL(A2:B3)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 1, "TOCOL(A2:B3)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 10, "TOCOL(A2:B3)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TOCOL({3,30;1,10}) ──
+		enterFormula("TOCOL({3,30;1,10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TOCOL({3,30;1,10})", "formula stored: =TOCOL({3,30;1,10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K142:K145", "spill range (B148:B151): TOCOL({3,30;1,10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TOCOL({3,30;1,10})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 30, "TOCOL({3,30;1,10})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 1, "TOCOL({3,30;1,10})[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 10, "TOCOL({3,30;1,10})[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TAKE(A2:A5,2) ──
+		enterFormula("TAKE(A2:A5,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TAKE(A2:A5,2)", "formula stored: =TAKE(A2:A5,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K149:K150", "spill range (B155:B156): TAKE(A2:A5,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TAKE(A2:A5,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "TAKE(A2:A5,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TAKE({3;1;2;1},2) ──
+		enterFormula("TAKE({3;1;2;1},2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TAKE({3;1;2;1},2)", "formula stored: =TAKE({3;1;2;1},2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K156:K157", "spill range (B162:B163): TAKE({3;1;2;1},2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "TAKE({3;1;2;1},2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "TAKE({3;1;2;1},2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── TAKE(A2:A5,-2) ──
+		enterFormula("TAKE(A2:A5,-2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=TAKE(A2:A5,-2)", "formula stored: =TAKE(A2:A5,-2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K163:K164", "spill range (B169:B170): TAKE(A2:A5,-2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2, "TAKE(A2:A5,-2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "TAKE(A2:A5,-2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── DROP(A2:A5,2) ──
+		enterFormula("DROP(A2:A5,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DROP(A2:A5,2)", "formula stored: =DROP(A2:A5,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K171", "spill range (B176:B177): DROP(A2:A5,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2, "DROP(A2:A5,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "DROP(A2:A5,2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── DROP({3;1;2;1},2) ──
+		enterFormula("DROP({3;1;2;1},2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DROP({3;1;2;1},2)", "formula stored: =DROP({3;1;2;1},2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:K178", "spill range (B183:B184): DROP({3;1;2;1},2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2, "DROP({3;1;2;1},2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "DROP({3;1;2;1},2)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── EXPAND(A2:A3,4,1,0) ──
+		enterFormula("EXPAND(A2:A3,4,1,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXPAND(A2:A3,4,1,0)", "formula stored: =EXPAND(A2:A3,4,1,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K187", "spill range (B190:B193): EXPAND(A2:A3,4,1,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "EXPAND(A2:A3,4,1,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "EXPAND(A2:A3,4,1,0)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 0, "EXPAND(A2:A3,4,1,0)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 0, "EXPAND(A2:A3,4,1,0)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── EXPAND({3;1},4,1,0) ──
+		enterFormula("EXPAND({3;1},4,1,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=EXPAND({3;1},4,1,0)", "formula stored: =EXPAND({3;1},4,1,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K191:K194", "spill range (B197:B200): EXPAND({3;1},4,1,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "EXPAND({3;1},4,1,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "EXPAND({3;1},4,1,0)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 0, "EXPAND({3;1},4,1,0)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 0, "EXPAND({3;1},4,1,0)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── VSTACK(A2:A3,A4:A5) ──
+		enterFormula("VSTACK(A2:A3,A4:A5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=VSTACK(A2:A3,A4:A5)", "formula stored: =VSTACK(A2:A3,A4:A5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K198:K201", "spill range (B204:B207): VSTACK(A2:A3,A4:A5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "VSTACK(A2:A3,A4:A5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "VSTACK(A2:A3,A4:A5)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "VSTACK(A2:A3,A4:A5)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 1, "VSTACK(A2:A3,A4:A5)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── VSTACK({3;1},{2;1}) ──
+		enterFormula("VSTACK({3;1},{2;1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=VSTACK({3;1},{2;1})", "formula stored: =VSTACK({3;1},{2;1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K205:K208", "spill range (B211:B214): VSTACK({3;1},{2;1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "VSTACK({3;1},{2;1})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "VSTACK({3;1},{2;1})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "VSTACK({3;1},{2;1})[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 1, "VSTACK({3;1},{2;1})[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── VSTACK(A2:A3,{2;1}) ──
+		enterFormula("VSTACK(A2:A3,{2;1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=VSTACK(A2:A3,{2;1})", "formula stored: =VSTACK(A2:A3,{2;1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K212:K215", "spill range (B218:B221): VSTACK(A2:A3,{2;1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "VSTACK(A2:A3,{2;1})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "VSTACK(A2:A3,{2;1})[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 2, "VSTACK(A2:A3,{2;1})[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 1, "VSTACK(A2:A3,{2;1})[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── HSTACK(A2:A3,B2:B3) ──
+		enterFormula("HSTACK(A2:A3,B2:B3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=HSTACK(A2:A3,B2:B3)", "formula stored: =HSTACK(A2:A3,B2:B3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:L220", "spill range (B225:C226): HSTACK(A2:A3,B2:B3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "HSTACK(A2:A3,B2:B3)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 30, "HSTACK(A2:A3,B2:B3)[0,1]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "HSTACK(A2:A3,B2:B3)[1,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 1)).getValue(), 10, "HSTACK(A2:A3,B2:B3)[1,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── HSTACK({3;1},{30;10}) ──
+		enterFormula("HSTACK({3;1},{30;10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=HSTACK({3;1},{30;10})", "formula stored: =HSTACK({3;1},{30;10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:L227", "spill range (B232:C233): HSTACK({3;1},{30;10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "HSTACK({3;1},{30;10})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 30, "HSTACK({3;1},{30;10})[0,1]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "HSTACK({3;1},{30;10})[1,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 1)).getValue(), 10, "HSTACK({3;1},{30;10})[1,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── HSTACK(A2:A3,{30;10}) ──
+		enterFormula("HSTACK(A2:A3,{30;10})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=HSTACK(A2:A3,{30;10})", "formula stored: =HSTACK(A2:A3,{30;10})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K233:L234", "spill range (B239:C240): HSTACK(A2:A3,{30;10})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "HSTACK(A2:A3,{30;10})[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 30, "HSTACK(A2:A3,{30;10})[0,1]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "HSTACK(A2:A3,{30;10})[1,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 1)).getValue(), 10, "HSTACK(A2:A3,{30;10})[1,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── WRAPROWS(A2:A5,2) ──
+		enterFormula("WRAPROWS(A2:A5,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=WRAPROWS(A2:A5,2)", "formula stored: =WRAPROWS(A2:A5,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K240:L241", "spill range (B246:C247): WRAPROWS(A2:A5,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "WRAPROWS(A2:A5,2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "WRAPROWS(A2:A5,2)[0,1]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "WRAPROWS(A2:A5,2)[1,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 1)).getValue(), 1, "WRAPROWS(A2:A5,2)[1,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── WRAPROWS({3;1;2;1},2) ──
+		enterFormula("WRAPROWS({3;1;2;1},2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=WRAPROWS({3;1;2;1},2)", "formula stored: =WRAPROWS({3;1;2;1},2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K247:L248", "spill range (B253:C254): WRAPROWS({3;1;2;1},2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "WRAPROWS({3;1;2;1},2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 1, "WRAPROWS({3;1;2;1},2)[0,1]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "WRAPROWS({3;1;2;1},2)[1,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 1)).getValue(), 1, "WRAPROWS({3;1;2;1},2)[1,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── WRAPCOLS(A2:A5,2) ──
+		enterFormula("WRAPCOLS(A2:A5,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=WRAPCOLS(A2:A5,2)", "formula stored: =WRAPCOLS(A2:A5,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K254:L255", "spill range (B260:C261): WRAPCOLS(A2:A5,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "WRAPCOLS(A2:A5,2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 2, "WRAPCOLS(A2:A5,2)[0,1]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "WRAPCOLS(A2:A5,2)[1,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 1)).getValue(), 1, "WRAPCOLS(A2:A5,2)[1,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── WRAPCOLS({3;1;2;1},2) ──
+		enterFormula("WRAPCOLS({3;1;2;1},2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=WRAPCOLS({3;1;2;1},2)", "formula stored: =WRAPCOLS({3;1;2;1},2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K261:L262", "spill range (B267:C268): WRAPCOLS({3;1;2;1},2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "WRAPCOLS({3;1;2;1},2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 2, "WRAPCOLS({3;1;2;1},2)[0,1]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 1, "WRAPCOLS({3;1;2;1},2)[1,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 1)).getValue(), 1, "WRAPCOLS({3;1;2;1},2)[1,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── CHOOSECOLS(A2:B5,2) ──
+		enterFormula("CHOOSECOLS(A2:B5,2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHOOSECOLS(A2:B5,2)", "formula stored: =CHOOSECOLS(A2:B5,2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K268:K271", "spill range (B274:B277): CHOOSECOLS(A2:B5,2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 30, "CHOOSECOLS(A2:B5,2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 10, "CHOOSECOLS(A2:B5,2)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 20, "CHOOSECOLS(A2:B5,2)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 10, "CHOOSECOLS(A2:B5,2)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── CHOOSECOLS({3,30;1,10;2,20;1,10},2) ──
+		enterFormula("CHOOSECOLS({3,30;1,10;2,20;1,10},2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHOOSECOLS({3,30;1,10;2,20;1,10},2)", "formula stored: =CHOOSECOLS({3,30;1,10;2,20;1,10},2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K275:K278", "spill range (B281:B284): CHOOSECOLS({3,30;1,10;2,20;1,10},2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 30, "CHOOSECOLS({3,30;1,10;2,20;1,10},2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 10, "CHOOSECOLS({3,30;1,10;2,20;1,10},2)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 20, "CHOOSECOLS({3,30;1,10;2,20;1,10},2)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 10, "CHOOSECOLS({3,30;1,10;2,20;1,10},2)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── CHOOSEROWS(A2:B3,1) ──
+		enterFormula("CHOOSEROWS(A2:B3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHOOSEROWS(A2:B3,1)", "formula stored: =CHOOSEROWS(A2:B3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K282:L282", "spill range (B288:C288): CHOOSEROWS(A2:B3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "CHOOSEROWS(A2:B3,1)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 30, "CHOOSEROWS(A2:B3,1)[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── CHOOSEROWS({3,30;1,10},1) ──
+		enterFormula("CHOOSEROWS({3,30;1,10},1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHOOSEROWS({3,30;1,10},1)", "formula stored: =CHOOSEROWS({3,30;1,10},1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K289:L289", "spill range (B295:C295): CHOOSEROWS({3,30;1,10},1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "CHOOSEROWS({3,30;1,10},1)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 30, "CHOOSEROWS({3,30;1,10},1)[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── CHOOSE(A2:A3,"x","y","z") ──
+		enterFormula("CHOOSE(A2:A3,\"x\",\"y\",\"z\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHOOSE(A2:A3,\"x\",\"y\",\"z\")", "formula stored: =CHOOSE(A2:A3,\"x\",\"y\",\"z\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K296:K297", "spill range (B302:B303): CHOOSE(A2:A3,\"x\",\"y\",\"z\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "z", "CHOOSE(A2:A3,\"x\",\"y\",\"z\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "x", "CHOOSE(A2:A3,\"x\",\"y\",\"z\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── CHOOSE({3;1},"x","y","z") ──
+		enterFormula("CHOOSE({3;1},\"x\",\"y\",\"z\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=CHOOSE({3;1},\"x\",\"y\",\"z\")", "formula stored: =CHOOSE({3;1},\"x\",\"y\",\"z\")");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K303:K304", "spill range (B309:B310): CHOOSE({3;1},\"x\",\"y\",\"z\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "z", "CHOOSE({3;1},\"x\",\"y\",\"z\")[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "x", "CHOOSE({3;1},\"x\",\"y\",\"z\")[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── CHOOSE(1,"x","y","z") ──
+		enterFormula("CHOOSE(1,\"x\",\"y\",\"z\")", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "x", "CHOOSE(1,\"x\",\"y\",\"z\") (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── VLOOKUP(C2:C3,D2:E5,2,FALSE) ──
+		enterFormula("VLOOKUP(C2:C3,D2:E5,2,FALSE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=VLOOKUP(C2:C3,D2:E5,2,FALSE)", "formula stored: =VLOOKUP(C2:C3,D2:E5,2,FALSE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K317:K318", "spill range (B323:B324): VLOOKUP(C2:C3,D2:E5,2,FALSE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "VLOOKUP(C2:C3,D2:E5,2,FALSE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "VLOOKUP(C2:C3,D2:E5,2,FALSE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── VLOOKUP({"Apple";"Banana"},D2:E5,2,FALSE) ──
+		enterFormula("VLOOKUP({\"Apple\";\"Banana\"},D2:E5,2,FALSE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=VLOOKUP({\"Apple\";\"Banana\"},D2:E5,2,FALSE)", "formula stored: =VLOOKUP({\"Apple\";\"Banana\"},D2:E5,2,FALSE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K324:K325", "spill range (B330:B331): VLOOKUP({\"Apple\";\"Banana\"},D2:E5,2,FALSE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "VLOOKUP({\"Apple\";\"Banana\"},D2:E5,2,FALSE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "VLOOKUP({\"Apple\";\"Banana\"},D2:E5,2,FALSE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── VLOOKUP("Apple",D2:E5,2,FALSE) ──
+		enterFormula("VLOOKUP(\"Apple\",D2:E5,2,FALSE)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 100, "VLOOKUP(\"Apple\",D2:E5,2,FALSE) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── HLOOKUP(C2:C3,{"Apple","Banana","Cherry";100,200,300},2,FALSE) ──
+		//TODO must be array with one cell ref
+		enterFormula("HLOOKUP(C2:C3,{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=HLOOKUP(C2:C3,{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)", "formula stored: =HLOOKUP(C2:C3,{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)"); // typed range kept without @, like Excel 365
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K338:K339", "spill range (B344:B345): HLOOKUP(C2:C3,{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "HLOOKUP(C2:C3,{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "HLOOKUP(C2:C3,{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── HLOOKUP({"Apple";"Banana"},{"Apple","Banana","Cherry";100,200,300},2,FALSE) ──
+		enterFormula("HLOOKUP({\"Apple\";\"Banana\"},{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=HLOOKUP({\"Apple\";\"Banana\"},{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)", "formula stored: =HLOOKUP({\"Apple\";\"Banana\"},{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K345:K346", "spill range (B351:B352): HLOOKUP({\"Apple\";\"Banana\"},{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "HLOOKUP({\"Apple\";\"Banana\"},{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "HLOOKUP({\"Apple\";\"Banana\"},{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── HLOOKUP("Apple",{"Apple","Banana","Cherry";100,200,300},2,FALSE) ──
+		enterFormula("HLOOKUP(\"Apple\",{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 100, "HLOOKUP(\"Apple\",{\"Apple\",\"Banana\",\"Cherry\";100,200,300},2,FALSE) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── LOOKUP(C2:C3,{"Apple";"Banana";"Cherry"},{100;200;300}) ──
+		enterFormula("LOOKUP(C2:C3,{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOOKUP(C2:C3,{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})", "formula stored: =LOOKUP(C2:C3,{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K359:K360", "spill range (B365:B366): LOOKUP(C2:C3,{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "LOOKUP(C2:C3,{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "LOOKUP(C2:C3,{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── LOOKUP({"Apple";"Banana"},{"Apple";"Banana";"Cherry"},{100;200;300}) ──
+		enterFormula("LOOKUP({\"Apple\";\"Banana\"},{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=LOOKUP({\"Apple\";\"Banana\"},{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})", "formula stored: =LOOKUP({\"Apple\";\"Banana\"},{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K366:K367", "spill range (B372:B373): LOOKUP({\"Apple\";\"Banana\"},{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "LOOKUP({\"Apple\";\"Banana\"},{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "LOOKUP({\"Apple\";\"Banana\"},{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── LOOKUP("Apple",{"Apple";"Banana";"Cherry"},{100;200;300}) ──
+		enterFormula("LOOKUP(\"Apple\",{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300})", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 100, "LOOKUP(\"Apple\",{\"Apple\";\"Banana\";\"Cherry\"},{100;200;300}) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── MATCH(C2:C3,D2:D5,0) ──
+		enterFormula("MATCH(C2:C3,D2:D5,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MATCH(C2:C3,D2:D5,0)", "formula stored: =MATCH(C2:C3,D2:D5,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K380:K381", "spill range (B386:B387): MATCH(C2:C3,D2:D5,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "MATCH(C2:C3,D2:D5,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "MATCH(C2:C3,D2:D5,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── MATCH({"Apple";"Banana"},D2:D5,0) ──
+		enterFormula("MATCH({\"Apple\";\"Banana\"},D2:D5,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=MATCH({\"Apple\";\"Banana\"},D2:D5,0)", "formula stored: =MATCH({\"Apple\";\"Banana\"},D2:D5,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K387:K388", "spill range (B393:B394): MATCH({\"Apple\";\"Banana\"},D2:D5,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "MATCH({\"Apple\";\"Banana\"},D2:D5,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "MATCH({\"Apple\";\"Banana\"},D2:D5,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── MATCH("Apple",D2:D5,0) ──
+		enterFormula("MATCH(\"Apple\",D2:D5,0)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 1, "MATCH(\"Apple\",D2:D5,0) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── XLOOKUP(C2:C3,D2:D5,E2:E5) ──
+		//TODO must be array with one cell ref
+		enterFormula("XLOOKUP(C2:C3,D2:D5,E2:E5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=XLOOKUP(C2:C3,D2:D5,E2:E5)", "formula stored: =XLOOKUP(C2:C3,D2:D5,E2:E5)"); // typed range kept without @, like Excel 365
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K401:K402", "spill range (B407:B408): XLOOKUP(C2:C3,D2:D5,E2:E5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "XLOOKUP(C2:C3,D2:D5,E2:E5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "XLOOKUP(C2:C3,D2:D5,E2:E5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── XLOOKUP({"Apple";"Banana"},D2:D5,E2:E5) ──
+		enterFormula("XLOOKUP({\"Apple\";\"Banana\"},D2:D5,E2:E5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=XLOOKUP({\"Apple\";\"Banana\"},D2:D5,E2:E5)", "formula stored: =XLOOKUP({\"Apple\";\"Banana\"},D2:D5,E2:E5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K408:K409", "spill range (B414:B415): XLOOKUP({\"Apple\";\"Banana\"},D2:D5,E2:E5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 100, "XLOOKUP({\"Apple\";\"Banana\"},D2:D5,E2:E5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 200, "XLOOKUP({\"Apple\";\"Banana\"},D2:D5,E2:E5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── XLOOKUP("Apple",D2:D5,E2:E5) ──
+		enterFormula("XLOOKUP(\"Apple\",D2:D5,E2:E5)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 100, "XLOOKUP(\"Apple\",D2:D5,E2:E5) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── XMATCH(C2:C3,D2:D5) ──
+		enterFormula("XMATCH(C2:C3,D2:D5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=XMATCH(C2:C3,D2:D5)", "formula stored: =XMATCH(C2:C3,D2:D5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K422:K423", "spill range (B428:B429): XMATCH(C2:C3,D2:D5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "XMATCH(C2:C3,D2:D5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "XMATCH(C2:C3,D2:D5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── XMATCH({"Apple";"Banana"},D2:D5) ──
+		enterFormula("XMATCH({\"Apple\";\"Banana\"},D2:D5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=XMATCH({\"Apple\";\"Banana\"},D2:D5)", "formula stored: =XMATCH({\"Apple\";\"Banana\"},D2:D5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K429:K430", "spill range (B435:B436): XMATCH({\"Apple\";\"Banana\"},D2:D5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "XMATCH({\"Apple\";\"Banana\"},D2:D5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2, "XMATCH({\"Apple\";\"Banana\"},D2:D5)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── XMATCH("Apple",D2:D5) ──
+		enterFormula("XMATCH(\"Apple\",D2:D5)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 1, "XMATCH(\"Apple\",D2:D5) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── INDEX(E2:E5,A2:A3) ──
+		enterFormula("INDEX(E2:E5,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=INDEX(E2:E5,A2:A3)", "formula stored: =INDEX(E2:E5,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K443:K444", "spill range (B449:B450): INDEX(E2:E5,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 300, "INDEX(E2:E5,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 100, "INDEX(E2:E5,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── INDEX({100;200;300;100},A2:A3) ──
+		enterFormula("INDEX({100;200;300;100},A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=INDEX({100;200;300;100},A2:A3)", "formula stored: =INDEX({100;200;300;100},A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K450:K451", "spill range (B456:B457): INDEX({100;200;300;100},A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 300, "INDEX({100;200;300;100},A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 100, "INDEX({100;200;300;100},A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── INDEX(E2:E5,1) ──
+		enterFormula("INDEX(E2:E5,1)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 100, "INDEX(E2:E5,1) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── INDIRECT(G2:G3) ──
+		//TODO must be value error!
+		enterFormula("INDIRECT(G2:G3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=INDIRECT(G2:G3)", "formula stored: =INDIRECT(G2:G3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K464:K465", "spill range (B470:B471): INDIRECT(G2:G3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "3", "INDIRECT(G2:G3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "1", "INDIRECT(G2:G3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── INDIRECT({"A2";"A3"}) ──
+		//TODO must be value error!
+		enterFormula("INDIRECT({\"A2\";\"A3\"})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=INDIRECT({\"A2\";\"A3\"})", "formula stored: =INDIRECT({\"A2\";\"A3\"})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K471:K472", "spill range (B477:B478): INDIRECT({\"A2\";\"A3\"})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "3", "INDIRECT({\"A2\";\"A3\"})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "1", "INDIRECT({\"A2\";\"A3\"})[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── INDIRECT("A2") ──
+		//TODO must be
+		enterFormula("INDIRECT(\"A2\")", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=INDIRECT(\"A2\")", "formula stored: =INDIRECT(\"A2\")");
+		//assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K492:K492", "spill range (B484): INDIRECT(\"A2\")");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3, "INDIRECT(\"A2\")[0,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── OFFSET(E2,A2:A3,0) ──
+		//TODO result must be value
+		enterFormula("OFFSET(E2,A2:A3,0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=OFFSET(E2,A2:A3,0)", "formula stored: =OFFSET(E2,A2:A3,0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K485:K486", "spill range (B491:B492): OFFSET(E2,A2:A3,0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "100", "OFFSET(E2,A2:A3,0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "200", "OFFSET(E2,A2:A3,0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── OFFSET(E2,{3;1},0) ──
+		//TODO result must be value
+		enterFormula("OFFSET(E2,{3;1},0)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=OFFSET(E2,{3;1},0)", "formula stored: =OFFSET(E2,{3;1},0)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K492:K493", "spill range (B498:B499): OFFSET(E2,{3;1},0)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "100", "OFFSET(E2,{3;1},0)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "200", "OFFSET(E2,{3;1},0)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── OFFSET(E2,0,0) ──
+		enterFormula("OFFSET(E2,0,0)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 100, "OFFSET(E2,0,0) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── ROW(A2:A5) ──
+		enterFormula("ROW(A2:A5)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ROW(A2:A5)", "formula stored: =ROW(A2:A5)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K506:K509", "spill range (B512:B515): ROW(A2:A5)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2, "ROW(A2:A5)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3, "ROW(A2:A5)[1,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 2)).getValue(), 4, "ROW(A2:A5)[2,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 3)).getValue(), 5, "ROW(A2:A5)[3,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── COLUMN(A2:B2) ──
+		enterFormula("COLUMN(A2:B2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=COLUMN(A2:B2)", "formula stored: =COLUMN(A2:B2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K513:L513", "spill range (B519:C519): COLUMN(A2:B2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 1, "COLUMN(A2:B2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 2, "COLUMN(A2:B2)[0,1]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── ROWS(A2:A5) ──
+		enterFormula("ROWS(A2:A5)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 4, "ROWS(A2:A5) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── COLUMNS(A2:B2) ──
+		enterFormula("COLUMNS(A2:B2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 2, "COLUMNS(A2:B2) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── AREAS(A2:A5) ──
+		enterFormula("AREAS(A2:A5)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 1, "AREAS(A2:A5) (scalar)");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── ADDRESS(2,A2:A3) ──
+		enterFormula("ADDRESS(2,A2:A3)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ADDRESS(2,A2:A3)", "formula stored: =ADDRESS(2,A2:A3)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K541:K542", "spill range (B547:B548): ADDRESS(2,A2:A3)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "$C$2", "ADDRESS(2,A2:A3)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "$A$2", "ADDRESS(2,A2:A3)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── ADDRESS(A2:A3,1) ──
+		enterFormula("ADDRESS(A2:A3,1)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ADDRESS(A2:A3,1)", "formula stored: =ADDRESS(A2:A3,1)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K548:K549", "spill range (B554:B555): ADDRESS(A2:A3,1)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "$A$3", "ADDRESS(A2:A3,1)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "$A$1", "ADDRESS(A2:A3,1)[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── ADDRESS(2,{3;1}) ──
+		enterFormula("ADDRESS(2,{3;1})", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=ADDRESS(2,{3;1})", "formula stored: =ADDRESS(2,{3;1})");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K555:K556", "spill range (B561:B562): ADDRESS(2,{3;1})");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "$C$2", "ADDRESS(2,{3;1})[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "$A$2", "ADDRESS(2,{3;1})[1,0]");
+		ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		curRow += 7;
+
+		// ── FORMULATEXT(B8) ──
+		//TODO recheck difference with ms
+		enterFormula("FORMULATEXT(B8)", curRow);
+		// checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "=SORT(A2:A5)", "FORMULATEXT(B8) (scalar)");
+		// ws.getRange3(curRow - 1, 10, curRow + 7, 14).cleanAll();
+		// curRow += 7;
+
+		clearData(0, 0, 50, 500);
+	});
+
+
+	QUnit.test('Test: "Database functions — dynamic array spill"', function (assert) {
+		if (!AscCommonExcel.bIsSupportDynamicArrays) {
+			assert.ok(true, "Dynamic arrays support is disabled");
+			return;
+		}
+		clearData(0, 0, 50, 700);
+
+		// ── test-data area ──────────────────────────────────────────────
+		// A1:C5 = database: Name/Score/Dept  (Alice×2, Bob×2)
+		// E1:E2 = criteria Name=Alice
+		// F1:F2 = criteria Score>70
+		// G1:G2 = criteria Score=72  (unique, for DGET)
+		// H1:H2 = field range: Score/Score
+		ws.getRange2("A1").setValue("Name");
+		ws.getRange2("B1").setValue("Score");
+		ws.getRange2("C1").setValue("Dept");
+		ws.getRange2("A2").setValue("Alice");
+		ws.getRange2("B2").setValue("85");
+		ws.getRange2("C2").setValue("A");
+		ws.getRange2("A3").setValue("Bob");
+		ws.getRange2("B3").setValue("72");
+		ws.getRange2("C3").setValue("B");
+		ws.getRange2("A4").setValue("Alice");
+		ws.getRange2("B4").setValue("90");
+		ws.getRange2("C4").setValue("A");
+		ws.getRange2("A5").setValue("Bob");
+		ws.getRange2("B5").setValue("65");
+		ws.getRange2("C5").setValue("B");
+		ws.getRange2("E1").setValue("Name");
+		ws.getRange2("E2").setValue("Alice");
+		ws.getRange2("F1").setValue("Score");
+		ws.getRange2("F2").setValue(">70");
+		ws.getRange2("G1").setValue("Score");
+		ws.getRange2("G2").setValue("72");
+		ws.getRange2("H1").setValue("Score");
+		ws.getRange2("H2").setValue("Score");
+
+		const flags = wsView._getCellFlags(0, 0);
+		flags.ctrlKey = false; flags.shiftKey = false;
+
+		const FORMULA_COL = "K";
+		const FORMULA_ROW_START = 2;
+		let curRow = FORMULA_ROW_START;
+
+		const enterFormula = function (formula, row) {
+			const cellRef = FORMULA_COL + row;
+			const fillRange = ws.getRange2(cellRef);
+			wsView.setSelection(fillRange.bbox);
+			const fragment = ws.getRange2(cellRef).getValueForEdit2();
+			fragment[0].setFragmentText("=" + formula);
+			wsView._saveCellValueAfterEdit(fillRange, fragment, flags, null, null);
+		};
+
+		// ── DSUM(A1:C5,"Score",E1:E2) ──
+		enterFormula("DSUM(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 175.0, "DSUM(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DSUM(A1:C5,2,E1:E2) ──
+		enterFormula("DSUM(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 175.0, "DSUM(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DSUM(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DSUM(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DSUM(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DSUM(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DSUM(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSUM(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DSUM(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K23:K24", "spill range (B28:B29): DSUM(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 175.0, "DSUM(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 175.0, "DSUM(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DSUM(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DSUM(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSUM(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DSUM(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K30:L30", "spill range (B35:C35): DSUM(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 175.0, "DSUM(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 175.0, "DSUM(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DSUM(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO  different from ms
+		// enterFormula("DSUM(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSUM(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DSUM(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K37:K38", "spill range (B42:B43): DSUM(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DSUM(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DSUM(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DSUM(A1:C5,"Score",E2) ──
+		enterFormula("DSUM(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DSUM(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DAVERAGE(A1:C5,"Score",E1:E2) ──
+		enterFormula("DAVERAGE(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 87.5, "DAVERAGE(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DAVERAGE(A1:C5,2,E1:E2) ──
+		enterFormula("DAVERAGE(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 87.5, "DAVERAGE(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DAVERAGE(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DAVERAGE(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DAVERAGE(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DAVERAGE(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DAVERAGE(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAVERAGE(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DAVERAGE(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K72:K73", "spill range (B77:B78): DAVERAGE(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 87.5, "DAVERAGE(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 87.5, "DAVERAGE(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DAVERAGE(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DAVERAGE(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAVERAGE(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DAVERAGE(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K79:L79", "spill range (B84:C84): DAVERAGE(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 87.5, "DAVERAGE(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 87.5, "DAVERAGE(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DAVERAGE(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DAVERAGE(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DAVERAGE(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DAVERAGE(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K86:K87", "spill range (B91:B92): DAVERAGE(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DAVERAGE(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DAVERAGE(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DAVERAGE(A1:C5,"Score",E2) ──
+		enterFormula("DAVERAGE(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DAVERAGE(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DCOUNT(A1:C5,"Score",F1:F2) ──
+		enterFormula("DCOUNT(A1:C5,\"Score\",F1:F2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 3.0, "DCOUNT(A1:C5,\"Score\",F1:F2) (scalar)");
+		curRow += 7;
+
+		// ── DCOUNT(A1:C5,2,F1:F2) ──
+		enterFormula("DCOUNT(A1:C5,2,F1:F2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 3.0, "DCOUNT(A1:C5,2,F1:F2) (scalar)");
+		curRow += 7;
+
+		// ── DCOUNT(A1:C5,H1:H2,F1:F2) ──
+		enterFormula("DCOUNT(A1:C5,H1:H2,F1:F2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DCOUNT(A1:C5,H1:H2,F1:F2) (error)");
+		curRow += 7;
+
+		// ── DCOUNT(A1:C5,{"Score";"Score"},F1:F2) ──
+		enterFormula("DCOUNT(A1:C5,{\"Score\";\"Score\"},F1:F2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DCOUNT(A1:C5,{\"Score\";\"Score\"},F1:F2)", "formula stored: =DCOUNT(A1:C5,{\"Score\";\"Score\"},F1:F2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K121:K122", "spill range (B126:B127): DCOUNT(A1:C5,{\"Score\";\"Score\"},F1:F2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.0, "DCOUNT(A1:C5,{\"Score\";\"Score\"},F1:F2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.0, "DCOUNT(A1:C5,{\"Score\";\"Score\"},F1:F2)[1,0]");
+		curRow += 7;
+
+		// ── DCOUNT(A1:C5,{"Score","Score"},F1:F2) ──
+		enterFormula("DCOUNT(A1:C5,{\"Score\",\"Score\"},F1:F2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DCOUNT(A1:C5,{\"Score\",\"Score\"},F1:F2)", "formula stored: =DCOUNT(A1:C5,{\"Score\",\"Score\"},F1:F2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K128:L128", "spill range (B133:C133): DCOUNT(A1:C5,{\"Score\",\"Score\"},F1:F2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.0, "DCOUNT(A1:C5,{\"Score\",\"Score\"},F1:F2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 3.0, "DCOUNT(A1:C5,{\"Score\",\"Score\"},F1:F2)[0,1]");
+		curRow += 7;
+
+		// ── DCOUNT(A1:C5,"Score",{"Score";">70"}) ──
+		//TODO different from ms
+		// enterFormula("DCOUNT(A1:C5,\"Score\",{\"Score\";\">70\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DCOUNT(A1:C5,\"Score\",{\"Score\";\">70\"})", "formula stored: =DCOUNT(A1:C5,\"Score\",{\"Score\";\">70\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K135:K136", "spill range (B140:B141): DCOUNT(A1:C5,\"Score\",{\"Score\";\">70\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DCOUNT(A1:C5,\"Score\",{\"Score\";\">70\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DCOUNT(A1:C5,\"Score\",{\"Score\";\">70\"})[1,0]");
+		curRow += 7;
+
+		// ── DCOUNT(A1:C5,"Score",F2) ──
+		enterFormula("DCOUNT(A1:C5,\"Score\",F2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DCOUNT(A1:C5,\"Score\",F2) (error)");
+		curRow += 7;
+
+		// ── DCOUNTA(A1:C5,"Score",E1:E2) ──
+		enterFormula("DCOUNTA(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 2.0, "DCOUNTA(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DCOUNTA(A1:C5,2,E1:E2) ──
+		enterFormula("DCOUNTA(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 2.0, "DCOUNTA(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DCOUNTA(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DCOUNTA(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DCOUNTA(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DCOUNTA(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DCOUNTA(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DCOUNTA(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DCOUNTA(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K170:K171", "spill range (B175:B176): DCOUNTA(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "DCOUNTA(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.0, "DCOUNTA(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DCOUNTA(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DCOUNTA(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DCOUNTA(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DCOUNTA(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K177:L177", "spill range (B182:C182): DCOUNTA(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.0, "DCOUNTA(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 2.0, "DCOUNTA(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DCOUNTA(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DCOUNTA(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DCOUNTA(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DCOUNTA(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K184:K185", "spill range (B189:B190): DCOUNTA(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DCOUNTA(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DCOUNTA(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DCOUNTA(A1:C5,"Score",E2) ──
+		enterFormula("DCOUNTA(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DCOUNTA(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DMAX(A1:C5,"Score",E1:E2) ──
+		enterFormula("DMAX(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 90.0, "DMAX(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DMAX(A1:C5,2,E1:E2) ──
+		enterFormula("DMAX(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 90.0, "DMAX(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DMAX(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DMAX(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DMAX(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DMAX(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DMAX(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DMAX(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DMAX(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K219:K220", "spill range (B224:B225): DMAX(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 90.0, "DMAX(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 90.0, "DMAX(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DMAX(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DMAX(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DMAX(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DMAX(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K226:L226", "spill range (B231:C231): DMAX(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 90.0, "DMAX(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 90.0, "DMAX(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DMAX(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DMAX(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DMAX(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DMAX(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K233:K234", "spill range (B238:B239): DMAX(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DMAX(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DMAX(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DMAX(A1:C5,"Score",E2) ──
+		enterFormula("DMAX(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DMAX(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DMIN(A1:C5,"Score",E1:E2) ──
+		enterFormula("DMIN(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 85.0, "DMIN(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DMIN(A1:C5,2,E1:E2) ──
+		enterFormula("DMIN(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 85.0, "DMIN(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DMIN(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DMIN(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DMIN(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DMIN(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DMIN(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DMIN(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DMIN(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K268:K269", "spill range (B273:B274): DMIN(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 85.0, "DMIN(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 85.0, "DMIN(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DMIN(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DMIN(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DMIN(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DMIN(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K275:L275", "spill range (B280:C280): DMIN(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 85.0, "DMIN(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 85.0, "DMIN(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DMIN(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DMIN(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DMIN(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DMIN(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K282:K283", "spill range (B287:B288): DMIN(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DMIN(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DMIN(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DMIN(A1:C5,"Score",E2) ──
+		enterFormula("DMIN(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DMIN(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DPRODUCT(A1:C5,"Score",E1:E2) ──
+		enterFormula("DPRODUCT(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 7650.0, "DPRODUCT(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DPRODUCT(A1:C5,2,E1:E2) ──
+		enterFormula("DPRODUCT(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 7650.0, "DPRODUCT(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DPRODUCT(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DPRODUCT(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DPRODUCT(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DPRODUCT(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DPRODUCT(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DPRODUCT(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DPRODUCT(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K317:K318", "spill range (B322:B323): DPRODUCT(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 7650.0, "DPRODUCT(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 7650.0, "DPRODUCT(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DPRODUCT(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DPRODUCT(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DPRODUCT(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DPRODUCT(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K324:L324", "spill range (B329:C329): DPRODUCT(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 7650.0, "DPRODUCT(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 7650.0, "DPRODUCT(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DPRODUCT(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DPRODUCT(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DPRODUCT(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DPRODUCT(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K331:K332", "spill range (B336:B337): DPRODUCT(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DPRODUCT(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DPRODUCT(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DPRODUCT(A1:C5,"Score",E2) ──
+		enterFormula("DPRODUCT(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DPRODUCT(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DSTDEV(A1:C5,"Score",E1:E2) ──
+		enterFormula("DSTDEV(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 3.5355339059327378, "DSTDEV(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DSTDEV(A1:C5,2,E1:E2) ──
+		enterFormula("DSTDEV(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 3.5355339059327378, "DSTDEV(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DSTDEV(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DSTDEV(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DSTDEV(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DSTDEV(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DSTDEV(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSTDEV(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DSTDEV(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K366:K367", "spill range (B371:B372): DSTDEV(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.5355339059327378, "DSTDEV(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 3.5355339059327378, "DSTDEV(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DSTDEV(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DSTDEV(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSTDEV(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DSTDEV(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K373:L373", "spill range (B378:C378): DSTDEV(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 3.5355339059327378, "DSTDEV(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 3.5355339059327378, "DSTDEV(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DSTDEV(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DSTDEV(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSTDEV(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DSTDEV(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K380:K381", "spill range (B385:B386): DSTDEV(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DSTDEV(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DSTDEV(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DSTDEV(A1:C5,"Score",E2) ──
+		enterFormula("DSTDEV(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#DIV/0!"/*"#VALUE!"*/, "DSTDEV(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DSTDEVP(A1:C5,"Score",E1:E2) ──
+		enterFormula("DSTDEVP(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 2.5, "DSTDEVP(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DSTDEVP(A1:C5,2,E1:E2) ──
+		enterFormula("DSTDEVP(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 2.5, "DSTDEVP(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DSTDEVP(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DSTDEVP(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DSTDEVP(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DSTDEVP(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DSTDEVP(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSTDEVP(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DSTDEVP(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K415:K416", "spill range (B420:B421): DSTDEVP(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.5, "DSTDEVP(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 2.5, "DSTDEVP(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DSTDEVP(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DSTDEVP(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSTDEVP(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DSTDEVP(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K422:L422", "spill range (B427:C427): DSTDEVP(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 2.5, "DSTDEVP(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 2.5, "DSTDEVP(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DSTDEVP(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DSTDEVP(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DSTDEVP(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DSTDEVP(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K429:K430", "spill range (B434:B435): DSTDEVP(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DSTDEVP(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DSTDEVP(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DSTDEVP(A1:C5,"Score",E2) ──
+		enterFormula("DSTDEVP(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DSTDEVP(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DVAR(A1:C5,"Score",E1:E2) ──
+		enterFormula("DVAR(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 12.5, "DVAR(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DVAR(A1:C5,2,E1:E2) ──
+		enterFormula("DVAR(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 12.5, "DVAR(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DVAR(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DVAR(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DVAR(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DVAR(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DVAR(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DVAR(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DVAR(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K464:K465", "spill range (B469:B470): DVAR(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 12.5, "DVAR(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 12.5, "DVAR(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DVAR(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DVAR(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DVAR(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DVAR(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K471:L471", "spill range (B476:C476): DVAR(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 12.5, "DVAR(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 12.5, "DVAR(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DVAR(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DVAR(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DVAR(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DVAR(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K478:K479", "spill range (B483:B484): DVAR(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DVAR(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DVAR(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DVAR(A1:C5,"Score",E2) ──
+		enterFormula("DVAR(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#DIV/0!"/*"#VALUE!"*/, "DVAR(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DVARP(A1:C5,"Score",E1:E2) ──
+		enterFormula("DVARP(A1:C5,\"Score\",E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 6.25, "DVARP(A1:C5,\"Score\",E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DVARP(A1:C5,2,E1:E2) ──
+		enterFormula("DVARP(A1:C5,2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 6.25, "DVARP(A1:C5,2,E1:E2) (scalar)");
+		curRow += 7;
+
+		// ── DVARP(A1:C5,H1:H2,E1:E2) ──
+		enterFormula("DVARP(A1:C5,H1:H2,E1:E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DVARP(A1:C5,H1:H2,E1:E2) (error)");
+		curRow += 7;
+
+		// ── DVARP(A1:C5,{"Score";"Score"},E1:E2) ──
+		enterFormula("DVARP(A1:C5,{\"Score\";\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DVARP(A1:C5,{\"Score\";\"Score\"},E1:E2)", "formula stored: =DVARP(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K513:K514", "spill range (B518:B519): DVARP(A1:C5,{\"Score\";\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 6.25, "DVARP(A1:C5,{\"Score\";\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 6.25, "DVARP(A1:C5,{\"Score\";\"Score\"},E1:E2)[1,0]");
+		curRow += 7;
+
+		// ── DVARP(A1:C5,{"Score","Score"},E1:E2) ──
+		enterFormula("DVARP(A1:C5,{\"Score\",\"Score\"},E1:E2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DVARP(A1:C5,{\"Score\",\"Score\"},E1:E2)", "formula stored: =DVARP(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K520:L520", "spill range (B525:C525): DVARP(A1:C5,{\"Score\",\"Score\"},E1:E2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 6.25, "DVARP(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 6.25, "DVARP(A1:C5,{\"Score\",\"Score\"},E1:E2)[0,1]");
+		curRow += 7;
+
+		// ── DVARP(A1:C5,"Score",{"Name";"Alice"}) ──
+		//TODO different from ms
+		// enterFormula("DVARP(A1:C5,\"Score\",{\"Name\";\"Alice\"})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DVARP(A1:C5,\"Score\",{\"Name\";\"Alice\"})", "formula stored: =DVARP(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K527:K528", "spill range (B532:B533): DVARP(A1:C5,\"Score\",{\"Name\";\"Alice\"})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DVARP(A1:C5,\"Score\",{\"Name\";\"Alice\"})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DVARP(A1:C5,\"Score\",{\"Name\";\"Alice\"})[1,0]");
+		curRow += 7;
+
+		// ── DVARP(A1:C5,"Score",E2) ──
+		enterFormula("DVARP(A1:C5,\"Score\",E2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DVARP(A1:C5,\"Score\",E2) (error)");
+		curRow += 7;
+
+		// ── DGET(A1:C5,"Score",G1:G2) ──
+		enterFormula("DGET(A1:C5,\"Score\",G1:G2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 72.0, "DGET(A1:C5,\"Score\",G1:G2) (scalar)");
+		curRow += 7;
+
+		// ── DGET(A1:C5,2,G1:G2) ──
+		enterFormula("DGET(A1:C5,2,G1:G2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), 72.0, "DGET(A1:C5,2,G1:G2) (scalar)");
+		curRow += 7;
+
+		// ── DGET(A1:C5,H1:H2,G1:G2) ──
+		enterFormula("DGET(A1:C5,H1:H2,G1:G2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), "#VALUE!", "DGET(A1:C5,H1:H2,G1:G2) (error)");
+		curRow += 7;
+
+		// ── DGET(A1:C5,{"Score";"Score"},G1:G2) ──
+		enterFormula("DGET(A1:C5,{\"Score\";\"Score\"},G1:G2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DGET(A1:C5,{\"Score\";\"Score\"},G1:G2)", "formula stored: =DGET(A1:C5,{\"Score\";\"Score\"},G1:G2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K562:K563", "spill range (B567:B568): DGET(A1:C5,{\"Score\";\"Score\"},G1:G2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 72.0, "DGET(A1:C5,{\"Score\";\"Score\"},G1:G2)[0,0]");
+		checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), 72.0, "DGET(A1:C5,{\"Score\";\"Score\"},G1:G2)[1,0]");
+		curRow += 7;
+
+		// ── DGET(A1:C5,{"Score","Score"},G1:G2) ──
+		enterFormula("DGET(A1:C5,{\"Score\",\"Score\"},G1:G2)", curRow);
+		assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DGET(A1:C5,{\"Score\",\"Score\"},G1:G2)", "formula stored: =DGET(A1:C5,{\"Score\",\"Score\"},G1:G2)");
+		assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K569:L569", "spill range (B574:C574): DGET(A1:C5,{\"Score\",\"Score\"},G1:G2)");
+		checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), 72.0, "DGET(A1:C5,{\"Score\",\"Score\"},G1:G2)[0,0]");
+		checkClose(assert, ws.getRange2("L" + (curRow + 0)).getValue(), 72.0, "DGET(A1:C5,{\"Score\",\"Score\"},G1:G2)[0,1]");
+		curRow += 7;
+
+		// ── DGET(A1:C5,"Score",{"Score";72}) ──
+		//TODO different from ms
+		// enterFormula("DGET(A1:C5,\"Score\",{\"Score\";72})", curRow);
+		// assert.strictEqual(ws.getRange2(FORMULA_COL + curRow).getValueForEdit(), "=DGET(A1:C5,\"Score\",{\"Score\";72})", "formula stored: =DGET(A1:C5,\"Score\",{\"Score\";72})");
+		// assert.strictEqual(getCell(ws.getRange2(FORMULA_COL + curRow)).getFormulaParsed().getArrayFormulaRef().getName(), "K576:K577", "spill range (B581:B582): DGET(A1:C5,\"Score\",{\"Score\";72})");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 0)).getValue(), "#VALUE!", "DGET(A1:C5,\"Score\",{\"Score\";72})[0,0]");
+		// checkClose(assert, ws.getRange2("K" + (curRow + 1)).getValue(), "#VALUE!", "DGET(A1:C5,\"Score\",{\"Score\";72})[1,0]");
+		curRow += 7;
+
+		// ── DGET(A1:C5,"Score",G2) ──
+		enterFormula("DGET(A1:C5,\"Score\",G2)", curRow);
+		checkClose(assert, ws.getRange2(FORMULA_COL + curRow).getValue(), /*"#VALUE!"*/"#DIV/0!", "DGET(A1:C5,\"Score\",G2) (error)");
+		curRow += 7;
+
+		clearData(0, 0, 50, 700);
 	});
 
 	QUnit.module("Dynamic Arrays Tests");

@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2025
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 
@@ -233,7 +248,7 @@ $(function () {
 		ws.getRange2("B101").setValue("4");
 		ws.getRange2("C101").setValue("5");
 
-		//формируем массив значений
+		// form an array of values
 		const randomArray = [];
 		let randomStrArray = "{";
 		let maxArg = 4;
@@ -3905,6 +3920,15 @@ $(function () {
 		oParser = new parserFormula('CEILING(2.5,1)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CEILING(2.5,1) is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), 3, 'Test: Positive case: Number(2). Rounds 2.5 up to nearest multiple of 1');
+		oParser = new parserFormula('CEILING(-10,0.5)', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: Formula CEILING(-10,0.5) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), -10, 'Test: CEILING(-10,0.5) keeps an exact multiple unchanged');
+		oParser = new parserFormula('CEILING(-1,0.5)', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: Formula CEILING(-1,0.5) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), -1, 'Test: CEILING(-1,0.5) keeps an exact multiple unchanged');
+		oParser = new parserFormula('CEILING(-9.6,0.5)', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: Formula CEILING(-9.6,0.5) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), -9.5, 'Test: CEILING(-9.6,0.5) rounds toward zero');
 		// Case #2: Number(2). Rounds -2.5 up to nearest multiple of -2
 		oParser = new parserFormula('CEILING(-2.5,-2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CEILING(-2.5,-2) is parsed.');
@@ -5256,7 +5280,7 @@ $(function () {
 		// Different result with MS, but MS has mistake
 		oParser = new parserFormula('COMBINA(3,10)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula COMBINA(3,10) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#NUM!', 'Test: Negative case: Number(2). Number < number_chosen return #NUM! error.');
+		assert.strictEqual(oParser.calculate().getValue(), 66, 'Test: Negative case: Number(2). Number < number_chosen return #NUM! error.');
 		// Case #2: Number(2). Number_chosen < 0 return #NUM! error.
 		oParser = new parserFormula('COMBINA(10,-3)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula COMBINA(10,-3) is parsed.');
@@ -5269,7 +5293,7 @@ $(function () {
 		// Different result with MS, but MS has mistake
 		oParser = new parserFormula('COMBINA(3,5)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula COMBINA(3,5) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#NUM!', 'Test: Negative case: Number(2). Number < number_chosen return #NUM! error');
+		assert.strictEqual(oParser.calculate().getValue(), 21, 'Test: Negative case: Number(2). Number < number_chosen return #NUM! error');
 		// Case #5: Number(2). Number_chosen < 0 return #NUM! error
 		oParser = new parserFormula('COMBINA(6,-5)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula COMBINA(6,-5) is parsed.');
@@ -5298,7 +5322,7 @@ $(function () {
 		// Different result with MS, but MS has mistake
 		oParser = new parserFormula('COMBINA(TRUE,2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula COMBINA(TRUE,2) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#NUM!', 'Test: Negative case: Boolean, Number. Number is boolean -> number, but number < number_chosen return #NUM! error');
+		assert.strictEqual(oParser.calculate().getValue(), 1, 'Test: Negative case: Boolean, Number. Number is boolean -> number, but number < number_chosen return #NUM! error');
 		// Case #12: Error, Number. Number is error return #N/A
 		oParser = new parserFormula('COMBINA(#N/A, 2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula COMBINA(#N/A, 2) is parsed.');
@@ -8926,11 +8950,11 @@ $(function () {
 		// Case #11: Name. Named range with valid number. 2 of 2 arguments used.
 		oParser = new parserFormula('FLOOR(TestName,1)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FLOOR(TestName,1) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), "#NUM!", 'Test: Positive case: Name. Named range with valid number. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), -1, 'Test: Positive case: Name. Named range with valid number. 2 of 2 arguments used.');
 		// Case #12: Name3D. 3D named range with valid number. 2 of 2 arguments used.
 		oParser = new parserFormula('FLOOR(TestName3D,1)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FLOOR(TestName3D,1) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), "#NUM!", 'Test: Positive case: Name3D. 3D named range with valid number. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), -1, 'Test: Positive case: Name3D. 3D named range with valid number. 2 of 2 arguments used.');
 		// Case #13: Ref3D. 3D reference to valid number. 2 of 2 arguments used.
 		oParser = new parserFormula('FLOOR(Sheet2!A1,1)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FLOOR(Sheet2!A1,1) is parsed.');
@@ -8992,7 +9016,7 @@ $(function () {
 		// Case #7: Area. Multi-cell range for number returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('FLOOR(A100:A101,1)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FLOOR(A100:A101,1) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), 0, 'Test: Negative case: Area. Multi-cell range for number returns #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Area. Multi-cell range for number returns #VALUE!. 2 of 2 arguments used.');
 		// Case #8: Array. Multi-element array for number returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('FLOOR({123.456,456.789},1)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FLOOR({123.456,456.789},1) is parsed.');
@@ -12496,7 +12520,7 @@ $(function () {
 		assert.ok(oParser.parse(), 'Test: MMULT({1E+307,1E+307;1E+307,1E+307},{1E+307;1E+307}) is parsed.');
 		assert.strictEqual(oParser.calculate().getElementRowCol(0,0).getValue(), '#NUM!', 'Test: Bounded case: Number. Maximum valid values in 2x2 * 2x1 arrays. 2 arguments used.');
 
-		// todo если возвращается одно единственное значение, должно ли оно оборачиваться в массив?
+		// todo if a single value is returned, should it be wrapped in an array?
 		// Need to fix: error handle, IF doesn't return an array, boolean handle
 		// Case #19: Formula. Nested IF returning valid array. 2 arguments used.
 		// Case #4: Error. Propagates #N/A error. 2 arguments used.
@@ -12827,7 +12851,7 @@ $(function () {
 	});
 
 	QUnit.test("Test: \"MROUND\"", function (assert) {
-		var multiple;//должен равняться значению второго аргумента
+		var multiple;// must be equal to the value of the second argument
 		function mroundHelper(num) {
 			var multiplier = Math.pow(10, Math.floor(Math.log(Math.abs(num)) / Math.log(10)) - AscCommonExcel.cExcelSignificantDigits + 1);
 			var nolpiat = 0.5 * (num > 0 ? 1 : num < 0 ? -1 : 0) * multiplier;
@@ -14014,7 +14038,15 @@ $(function () {
 
 		oParser = new parserFormula("POWER(0,0)", "A1", ws);
 		assert.ok(oParser.parse(), "POWER(0,0)");
-		assert.strictEqual(oParser.calculate().getValue(), 1, "Result of POWER(0,0)");	// ms - #NUM!, js - 1, LO - 1, gs - 1
+		assert.strictEqual(oParser.calculate().getValue(), "#NUM!", "Result of POWER(0,0)");
+
+		oParser = new parserFormula("POWER(0,A200)", "A1", ws);
+		assert.ok(oParser.parse(), "POWER(0,A200)");
+		assert.strictEqual(oParser.calculate().getValue(), "#NUM!", "Result of POWER(0,A200)");
+
+		oParser = new parserFormula("0^0", "A1", ws);
+		assert.ok(oParser.parse(), "0^0");
+		assert.strictEqual(oParser.calculate().getValue(), "#NUM!", "Result of 0^0");
 
 		oParser = new parserFormula("POWER(0,1)", "A1", ws);
 		assert.ok(oParser.parse(), "POWER(0,1)");
@@ -17288,7 +17320,7 @@ $(function () {
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue().toFixed(4) - 0, 2.1123);
 
-		//TODO в хроме при расчёте разница, временно убираю
+		// TODO in Chrome the calculation gives a difference, temporarily removing
 		oParser = new parserFormula("ROUNDUP(2,4)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual( oParser.calculate().getValue(), 2);
@@ -18642,7 +18674,7 @@ $(function () {
 		assert.strictEqual(oParser.calculate().getValue(), 6, 'Test: Bounded case: Number(3), Array. Maximum integer values for n and m (Excelâ??s 32-bit integer limit). 4 of 4 arguments used.');
 
 
-		//TODO нужна другая функция для тестирования
+		// TODO another function is needed for testing
 		//testArrayFormula2(assert, "SERIESSUM", 4, 4);
 	});
 
@@ -20323,7 +20355,7 @@ $(function () {
 		assert.ok(oParser.parse(), 'Test: SUBTOTAL(-1E+307,A100) is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Bounded case: Number. Maximum negative number.');
 
-		// TODO много отрицательных кейсов по парсингу формулы, добавить ошибку при отсутсвии нужного типа reference в аргументах
+		// TODO many negative cases for formula parsing, add an error when the required reference type is missing in the arguments
 		// Need to fix:
 		// Case #2: Reference link. Reference link to single cell.
 		// Case #3: Area. Range of 2 cells.
@@ -20743,6 +20775,16 @@ $(function () {
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), 400);
 
+		ws.getRange2("A902").setValue("east");
+		ws.getRange2("A903").setValue("west");
+		ws.getRange2("B901").setValue("1");
+		ws.getRange2("B902").setValue("2");
+		ws.getRange2("B903").setValue("4");
+
+		oParser = new parserFormula("SUMIF(A901:A903,\"<>west\",B901:B903)", "A22", ws);
+		assert.ok(oParser.parse());
+		assert.strictEqual(oParser.calculate().getValue(), 3);
+
 	});
 
 	QUnit.test("Test: \"SUMIFS\"", function (assert) {
@@ -20817,6 +20859,16 @@ $(function () {
 		oParser = new parserFormula("SUMIFS(A2:A9,A2:A9,A2,A2:A9*2,A2)", "A11", ws);
 		assert.ok(oParser.parse(), 'SUMIFS(A2:A9,A2:A9,A2,A2:A9*2,A2) - wrong argument type check');
 		assert.strictEqual(oParser.calculate(null, null, null, null, calculateResult).getValue(), "#NULL!", 'Result of SUMIFS(A2:A9,A2:A9,A2,A2:A9*2,A2) - wrong argument type check');
+
+		ws.getRange2("A902").setValue("east");
+		ws.getRange2("A903").setValue("west");
+		ws.getRange2("B901").setValue("1");
+		ws.getRange2("B902").setValue("2");
+		ws.getRange2("B903").setValue("4");
+
+		oParser = new parserFormula("SUMIFS(B901:B903,A901:A903,\"<>west\")", "A11", ws);
+		assert.ok(oParser.parse());
+		assert.strictEqual(oParser.calculate().getValue(), 3);
 
 
 	});
@@ -21664,7 +21716,7 @@ $(function () {
 
 		oParser = new parserFormula("SUMX2MY2(A103,B103)", "A1", ws);
 		assert.ok(oParser.parse());
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
+		assert.strictEqual(oParser.calculate().getValue(), "#DIV/0!");
 
 		oParser = new parserFormula("SUMX2MY2(A101:A102,B101:B102)", "A1", ws);
 		assert.ok(oParser.parse());
@@ -21676,7 +21728,7 @@ $(function () {
 
 		oParser = new parserFormula("SUMX2MY2(A105,B105)", "A1", ws);
 		assert.ok(oParser.parse());
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
+		assert.strictEqual(oParser.calculate().getValue(), "#DIV/0!");
 
 		ws.getRange2("A1:C214").cleanAll();
 		// Data for reference link. Use A100-A111
@@ -21828,7 +21880,7 @@ $(function () {
 		// Case #8: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2MY2(A110,A111)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2MY2(A110,A111) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#DIV/0!', 'Test: Negative case: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.');
 		// Case #9: Area. Multi-cell ranges with non-numeric data return #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2MY2(A102:A103,A104:A105)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2MY2(A102:A103,A104:A105) is parsed.');
@@ -21860,7 +21912,7 @@ $(function () {
 		// Case #16: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2MY2(A110,A111)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2MY2(A110,A111) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#DIV/0!', 'Test: Negative case: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.');
 		// Case #17: Formula. Formula resulting in #DIV/0! propagates error. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2MY2(A100/0,A101)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2MY2(A100/0,A101) is parsed.');
@@ -21930,7 +21982,7 @@ $(function () {
 
 		oParser = new parserFormula("SUMX2PY2(A103,B103)", "A1", ws);
 		assert.ok(oParser.parse());
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
+		assert.strictEqual(oParser.calculate().getValue(), "#DIV/0!");
 
 		oParser = new parserFormula("SUMX2PY2(A101:A102,B101:B102)", "A1", ws);
 		assert.ok(oParser.parse());
@@ -21938,7 +21990,7 @@ $(function () {
 
 		oParser = new parserFormula("SUMX2PY2(A105,B105)", "A1", ws);
 		assert.ok(oParser.parse());
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
+		assert.strictEqual(oParser.calculate().getValue(), "#DIV/0!");
 
 		ws.getRange2("A1:C214").cleanAll();
 		// Data for reference link. Use A100-A111
@@ -22090,7 +22142,7 @@ $(function () {
 		// Case #8: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2PY2(A110,A111)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2PY2(A110,A111) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#DIV/0!', 'Test: Negative case: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.');
 		// Case #9: Area. Multi-cell ranges with non-numeric data return #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2PY2(A102:A103,A104:A105)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2PY2(A102:A103,A104:A105) is parsed.');
@@ -22098,7 +22150,7 @@ $(function () {
 		// Case #10: Table. Table columns with non-numeric data return #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2PY2(Table1[Column2],Table1[Column2])', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2PY2(Table1[Column2],Table1[Column2]) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Table. Table columns with non-numeric data return #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#DIV/0!', 'Test: Negative case: Table. Table columns with non-numeric data return #VALUE!. 2 of 2 arguments used.');
 		// Case #11: Ref3D. 3D references to non-numeric data return #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2PY2(Sheet2!A5,Sheet2!A6)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2PY2(Sheet2!A5,Sheet2!A6) is parsed.');
@@ -22122,7 +22174,7 @@ $(function () {
 		// Case #16: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2PY2(A110,A111)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2PY2(A110,A111) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#DIV/0!', 'Test: Negative case: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.');
 		// Case #17: Formula. Formula resulting in #DIV/0! propagates error. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMX2PY2(A100/0,A101)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMX2PY2(A100/0,A101) is parsed.');
@@ -22179,7 +22231,7 @@ $(function () {
 
 		oParser = new parserFormula("SUMXMY2(A103,B103)", "A1", ws);
 		assert.ok(oParser.parse());
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
+		assert.strictEqual(oParser.calculate().getValue(), "#DIV/0!");
 
 		oParser = new parserFormula("SUMXMY2(A101:A102,B101:B102)", "A1", ws);
 		assert.ok(oParser.parse());
@@ -22187,7 +22239,7 @@ $(function () {
 
 		oParser = new parserFormula("SUMXMY2(A105,B105)", "A1", ws);
 		assert.ok(oParser.parse());
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
+		assert.strictEqual(oParser.calculate().getValue(), "#DIV/0!");
 
 		oParser = new parserFormula("SUMXMY2({2,3,9,1,8,7,5},{6,5,11,7,5,4,4})", "A1", ws);
 		assert.ok(oParser.parse());
@@ -22351,7 +22403,7 @@ $(function () {
 		// Case #8: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMXMY2(A110,A111)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMXMY2(A110,A111) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#DIV/0!', 'Test: Negative case: Reference link. Reference to cells with non-numeric data returns #VALUE!. 2 of 2 arguments used.');
 		// Case #9: Area. Multi-cell ranges with non-numeric data return #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMXMY2(A102:A103,A104:A105)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMXMY2(A102:A103,A104:A105) is parsed.');
@@ -22359,7 +22411,7 @@ $(function () {
 		// Case #10: Table. Table columns with non-numeric data return #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMXMY2(Table1[Column2],Table1[Column2])', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMXMY2(Table1[Column2],Table1[Column2]) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), 	"#VALUE!", 'Test: Negative case: Table. Table columns with non-numeric data return #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), 	"#DIV/0!", 'Test: Negative case: Table. Table columns with non-numeric data return #VALUE!. 2 of 2 arguments used.');
 		// Case #11: Ref3D. 3D references to non-numeric data return #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMXMY2(Sheet2!A5,Sheet2!A6)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMXMY2(Sheet2!A5,Sheet2!A6) is parsed.');
@@ -22383,7 +22435,7 @@ $(function () {
 		// Case #16: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMXMY2(A110,A111)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMXMY2(A110,A111) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#DIV/0!', 'Test: Negative case: Reference link. Reference to empty cells returns #VALUE!. 2 of 2 arguments used.');
 		// Case #17: Formula. Formula resulting in #DIV/0! propagates error. 2 of 2 arguments used.
 		oParser = new parserFormula('SUMXMY2(A100/0,A101)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: SUMXMY2(A100/0,A101) is parsed.');

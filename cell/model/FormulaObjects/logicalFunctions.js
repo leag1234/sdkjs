@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -39,13 +54,15 @@ function (window, undefined) {
 	var cArea3D = AscCommonExcel.cArea3D;
 	var cEmpty = AscCommonExcel.cEmpty;
 	var cArray = AscCommonExcel.cArray;
+	var cRef = AscCommonExcel.cRef;
+	var cRef3D = AscCommonExcel.cRef3D;
 	var cBaseFunction = AscCommonExcel.cBaseFunction;
 	var cFormulaFunctionGroup = AscCommonExcel.cFormulaFunctionGroup;
 	var cElementType = AscCommonExcel.cElementType;
 	var argType = Asc.c_oAscFormulaArgumentType;
 
 	cFormulaFunctionGroup['Logical'] = cFormulaFunctionGroup['Logical'] || [];
-	cFormulaFunctionGroup['Logical'].push(cAND, cFALSE, cIF, cIFERROR, cIFNA, cIFS, cNOT, cOR, cSWITCH, cTRUE, cXOR);
+	cFormulaFunctionGroup['Logical'].push(cAND, cFALSE, cIF, cIFERROR, cIFNA, cIFS, cLAMBDA, cLET, cNOT, cOR, cSWITCH, cTRUE, cXOR);
 
 	/**
 	 * @constructor
@@ -61,67 +78,64 @@ function (window, undefined) {
 	cAND.prototype.argumentsMin = 1;
 	cAND.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cAND.prototype.argumentsType = [[argType.logical]];
-	cAND.prototype.Calculate = function (arg) {
-		var argResult = null;
-		for (var i = 0; i < arg.length; i++) {
-			if (arg[i] instanceof cArea || arg[i] instanceof cArea3D) {
-				var argArr = arg[i].getValue();
-				for (var j = 0; j < argArr.length; j++) {
-					if (argArr[j] instanceof cError) {
-						return argArr[j];
-					} else if (!(argArr[j] instanceof cString || argArr[j] instanceof cEmpty)) {
-						if (argResult === null) {
-							argResult = argArr[j].tocBool();
-						} else {
-							argResult = new cBool(argResult.value && argArr[j].tocBool().value);
-						}
-						if (argResult.value === false) {
-							return new cBool(false);
-						}
-					}
+	cAND.prototype.enabledToSingle = {"*": true};
+	function collectLogicalArguments(arg) {
+		const values = [];
+		let error;
+
+		const addValue = function (elem, isRange) {
+			if (elem instanceof cError) {
+				error = elem;
+			} else if (elem instanceof cEmpty) {
+				if (!isRange) {
+					values.push(false);
+				}
+			} else if (elem instanceof cString) {
+				if (!isRange) {
+					error = new cError(cErrorType.wrong_value_type);
 				}
 			} else {
-				if (arg[i].type === cElementType.cell || arg[i].type === cElementType.cell3D) {
-					arg[i] = arg[i].getValue();
-				}
-				if (arg[i] instanceof cString) {
-					return new cError(cErrorType.wrong_value_type);
-				} else if (arg[i] instanceof cError) {
-					return arg[i];
-				} else if (arg[i] instanceof cArray) {
-					arg[i].foreach(function (elem) {
-						if (elem instanceof cError) {
-							argResult = elem;
-							return true;
-						} else if (elem instanceof cString || elem instanceof cEmpty) {
-							return false;
-						} else {
-							if (argResult === null) {
-								argResult = elem.tocBool();
-							} else {
-								argResult = new cBool(argResult.value && elem.tocBool().value);
-							}
-							if (argResult.value === false) {
-								return true;
-							}
-						}
-					});
+				const boolValue = elem.tocBool();
+				if (boolValue instanceof cError) {
+					error = boolValue;
 				} else {
-					if (argResult === null) {
-						argResult = arg[i].tocBool();
-					} else {
-						argResult = new cBool(argResult.value && arg[i].tocBool().value);
-					}
-					if (argResult.value === false) {
-						return new cBool(false);
-					}
+					values.push(boolValue.value);
 				}
 			}
+		};
+
+		for (let i = 0; i < arg.length; i++) {
+			const argI = arg[i];
+			if (argI instanceof cArea || argI instanceof cArea3D) {
+				argI.getValue().forEach(function (elem) {
+					addValue(elem, true);
+				});
+			} else if (argI instanceof cArray) {
+				argI.foreach(function (elem) {
+					addValue(elem, true);
+				});
+			} else if (argI instanceof cRef || argI instanceof cRef3D) {
+				addValue(argI.getValue(), true);
+			} else {
+				addValue(argI, false);
+			}
+			if (error) {
+				return {values: values, error: error};
+			}
 		}
-		if (argResult === null) {
+
+		return {values: values, error: error};
+	}
+
+	cAND.prototype.Calculate = function (arg) {
+		const collected = collectLogicalArguments(arg);
+		if (collected.error) {
+			return collected.error;
+		}
+		if (collected.values.length === 0) {
 			return new cError(cErrorType.wrong_value_type);
 		}
-		return argResult;
+		return new cBool(collected.values.every(function (value) { return value; }));
 	};
 
 	/**
@@ -173,6 +187,7 @@ function (window, undefined) {
 		}
 		return res;
 	};
+	cIF.prototype.enabledToSingle = {"1": true, "2": true};
 	cIF.prototype.Calculate = function (arg) {
 		var arg0 = arg[0], arg1 = arg[1], arg2 = arg[2];
 
@@ -212,6 +227,7 @@ function (window, undefined) {
 	cIFERROR.prototype.argumentsMin = 2;
 	cIFERROR.prototype.argumentsMax = 2;
 	cIFERROR.prototype.argumentsType = [argType.any, argType.any];
+	cIFERROR.prototype.enabledToSingle = {"1": true};
 	cIFERROR.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (arg0 instanceof cArray) {
@@ -246,6 +262,7 @@ function (window, undefined) {
 	cIFNA.prototype.argumentsMax = 2;
 	cIFNA.prototype.isXLFN = true;
 	cIFNA.prototype.argumentsType = [argType.any, argType.any];
+	cIFNA.prototype.enabledToSingle = {"1": true};
 	cIFNA.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (arg0 instanceof cArray) {
@@ -279,6 +296,7 @@ function (window, undefined) {
 	cIFS.prototype.argumentsMin = 2;
 	cIFS.prototype.isXLFN = true;
 	cIFS.prototype.argumentsType = [[argType.logical, argType.any]];
+	cIFS.prototype.enabledToSingle = {"odd": true};
 	cIFS.prototype.Calculate = function (arg) {
 		var oArguments = this._prepareArguments(arg, arguments[1], true);
 		var argClone = oArguments.args;
@@ -370,61 +388,16 @@ function (window, undefined) {
 	cOR.prototype.argumentsMin = 1;
 	cOR.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cOR.prototype.argumentsType = [[argType.logical]];
+	cOR.prototype.enabledToSingle = {"*": true};
 	cOR.prototype.Calculate = function (arg) {
-		var argResult = null;
-		for (var i = 0; i < arg.length; i++) {
-			if (arg[i] instanceof cArea || arg[i] instanceof cArea3D) {
-				var argArr = arg[i].getValue();
-				for (var j = 0; j < argArr.length; j++) {
-					if (argArr[j] instanceof cError) {
-						return argArr[j];
-					} else if (argArr[j] instanceof cString || argArr[j] instanceof cEmpty) {
-						if (argResult === null) {
-							argResult = argArr[j].tocBool();
-						} else {
-							argResult = new cBool(argResult.value || argArr[j].tocBool().value);
-						}
-						if (argResult.value === true) {
-							return new cBool(true);
-						}
-					}
-				}
-			} else {
-				if (arg[i] instanceof cString) {
-					return new cError(cErrorType.wrong_value_type);
-				} else if (arg[i] instanceof cError) {
-					return arg[i];
-				} else if (arg[i] instanceof cArray) {
-					arg[i].foreach(function (elem) {
-						if (elem instanceof cError) {
-							argResult = elem;
-							return true;
-						} else if (elem instanceof cString || elem instanceof cEmpty) {
-							return false;
-						} else {
-							if (argResult === null) {
-								argResult = elem.tocBool();
-							} else {
-								argResult = new cBool(argResult.value || elem.tocBool().value);
-							}
-						}
-					})
-				} else {
-					if (argResult == null) {
-						argResult = arg[i].tocBool();
-					} else {
-						argResult = new cBool(argResult.value || arg[i].tocBool().value);
-					}
-					if (argResult.value === true) {
-						return new cBool(true);
-					}
-				}
-			}
+		const collected = collectLogicalArguments(arg);
+		if (collected.error) {
+			return collected.error;
 		}
-		if (argResult == null) {
+		if (collected.values.length === 0) {
 			return new cError(cErrorType.wrong_value_type);
 		}
-		return argResult;
+		return new cBool(collected.values.some(function (value) { return value; }));
 	};
 
 	/**
@@ -442,12 +415,14 @@ function (window, undefined) {
 	cSWITCH.prototype.argumentsMax = 126;
 	cSWITCH.prototype.isXLFN = true;
 	cSWITCH.prototype.argumentsType = [argType.any, argType.any, argType.any, [argType.any, argType.any]];
+	cSWITCH.prototype.enabledToSingle = {"evenFrom2": true};
 	cSWITCH.prototype.Calculate = function (arg) {
 		var oArguments = this._prepareArguments(arg, arguments[1], true);
 		var argClone = oArguments.args;
 
 		var argError;
-		if (argError = this._checkErrorArg(argClone)) {
+		// only the value and the cases compared before the match count: an unused result or default can be an error
+		if (argError = this._checkErrorArg([argClone[0]])) {
 			return argError;
 		}
 
@@ -463,13 +438,12 @@ function (window, undefined) {
 			if (cElementType.cell === argClone[i].type || cElementType.cell3D === argClone[i].type) {
 				argN = argN.getValue();
 			}
-			if (arg0 === argN) {
-				if (!argClone[i + 1]) {
-					return new cError(cErrorType.not_available);
-				} else {
-					res = argClone[i + 1];
-					break;
-				}
+			if (i < argClone.length - 1 && (argError = this._checkErrorArg([argClone[i]]))) {
+				return argError;
+			}
+			if (arg0 === argN && i < argClone.length - 1) {
+				res = argClone[i + 1];
+				break;
 			}
 			if (i === argClone.length - 1) {
 				res = argClone[i];
@@ -517,89 +491,43 @@ function (window, undefined) {
 	cXOR.prototype.isXLFN = true;
 	cXOR.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cXOR.prototype.argumentsType = [[argType.logical]];
+	cXOR.prototype.enabledToSingle = {"*": true};
 	cXOR.prototype.Calculate = function (arg) {
-		var argResult = null;
-		var nTrueValues = 0;
-		for (var i = 0; i < arg.length; i++) {
-			if (arg[i] instanceof cArea || arg[i] instanceof cArea3D) {
-				var allCellsEmpty = true;
-				var argArr = arg[i].getValue();
-				for (var j = 0; j < argArr.length; j++) {
-					var emptyArg = argArr[j] instanceof cEmpty;
-					if (argArr[j] instanceof cError) {
-						return argArr[j];
-					} else if (argArr[j] instanceof cString || emptyArg || argArr[j] instanceof cBool) {
-						argResult = new cBool(true);
-						nTrueValues++;
-					} else if (argArr.length === 1 && argArr[j] instanceof cNumber) {
-						if (argResult == null) {
-							argResult = argArr[j].tocBool();
-						} else {
-							argResult = new cBool(argArr[j].tocBool().value);
-						}
-
-						if (argResult.value === true) {
-							nTrueValues++;
-						}
-					}
-					if (!emptyArg) {
-						allCellsEmpty = false;
-					}
-				}
-				//если диапазон пустой - выдаём ошибку
-				//если диапазон содержит хоть одну непустую ячейку(без ошибки) - результат false
-				if (argResult == null && !allCellsEmpty) {
-					argResult = new cBool(false);
-				} else if (allCellsEmpty) {
-					argResult = null;
-				}
-			} else {
-				if (arg[i] instanceof cString) {
-					return new cError(cErrorType.wrong_value_type);
-				} else if (arg[i] instanceof cError) {
-					return arg[i];
-				} else if (arg[i] instanceof cArray) {
-					arg[i].foreach(function (elem) {
-						if (elem instanceof cError) {
-							argResult = elem;
-							return true;
-						} else if (elem instanceof cString || elem instanceof cEmpty) {
-							return false;
-						} else {
-							if (argResult === null) {
-								argResult = elem.tocBool();
-							} else {
-								argResult = new cBool(elem.tocBool().value);
-							}
-						}
-
-						if (argResult.value === true) {
-							nTrueValues++;
-						}
-					})
-				} else {
-					if (argResult == null) {
-						argResult = arg[i].tocBool();
-					} else {
-						argResult = new cBool(arg[i].tocBool().value);
-					}
-
-					if (argResult.value === true) {
-						nTrueValues++;
-					}
-				}
-			}
+		const collected = collectLogicalArguments(arg);
+		if (collected.error) {
+			return collected.error;
 		}
-		if (argResult == null) {
+		if (collected.values.length === 0) {
 			return new cError(cErrorType.wrong_value_type);
-		} else {
-			if (nTrueValues % 2) {
-				argResult = new cBool(true);
-			} else {
-				argResult = new cBool(false);
-			}
 		}
+		return new cBool(collected.values.filter(function (value) { return value; }).length % 2 === 1);
+	};
 
-		return argResult;
+	function cLET() {
+	}
+
+	cLET.prototype = Object.create(cBaseFunction.prototype);
+	cLET.prototype.constructor = cLET;
+	cLET.prototype.name = 'LET';
+	cLET.prototype.argumentsMin = 3;
+	cLET.prototype.argumentsMax = 253;
+	cLET.prototype.isXLFN = true;
+	cLET.prototype.argumentsType = [[argType.any]];
+	cLET.prototype.Calculate = function () {
+		return new AscCommonExcel.cError(AscCommonExcel.cErrorType.wrong_value_type);
+	};
+
+	function cLAMBDA() {
+	}
+
+	cLAMBDA.prototype = Object.create(cBaseFunction.prototype);
+	cLAMBDA.prototype.constructor = cLAMBDA;
+	cLAMBDA.prototype.name = 'LAMBDA';
+	cLAMBDA.prototype.argumentsMin = 1;
+	cLAMBDA.prototype.argumentsMax = 254;
+	cLAMBDA.prototype.isXLFN = true;
+	cLAMBDA.prototype.argumentsType = [[argType.any]];
+	cLAMBDA.prototype.Calculate = function () {
+		return new AscCommonExcel.cError(AscCommonExcel.cErrorType.array_not_calc);
 	};
 })(window);

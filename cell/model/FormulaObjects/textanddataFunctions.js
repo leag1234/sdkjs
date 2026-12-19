@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -61,6 +76,41 @@ function (window, undefined) {
 	cFormulaFunctionGroup['NotRealised'].push(cBAHTTEXT, cJIS, cPHONETIC);
 
 	const MAX_UNSIGNED_INT_16 = 65535;
+
+	// Windows-1252 characters of the codes 128 to 159; the codes without character keep their value
+	const ANSI_CHARS = [0x20AC, 0x81, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6, 0x2030, 0x0160, 0x2039, 0x0152, 0x8D, 0x017D, 0x8F,
+		0x90, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161, 0x203A, 0x0153, 0x9D, 0x017E, 0x0178];
+
+	function getCharByCode(code) {
+		code = Math.floor(code);
+		return String.fromCharCode(code >= 128 && code < 160 ? ANSI_CHARS[code - 128] : code);
+	}
+
+	function getCodeByChar(text) {
+		const code = text.charCodeAt(0), index = code > 255 ? ANSI_CHARS.indexOf(code) : -1;
+		return -1 !== index ? index + 128 : code;
+	}
+
+	// "1.23E+10": the format parser only knows plain numbers; null if the text is not in this notation
+	function parseScientific(text) {
+		const separator = AscCommon.g_oDefaultCultureInfo.NumberDecimalSeparator;
+		text = text.trim();
+		if ("." !== separator) {
+			if (-1 !== text.indexOf(".")) {
+				return null;
+			}
+			text = text.replace(separator, ".");
+		}
+		if (!/^[+-]?(\d+\.?\d*|\.\d+)e[+-]?\d+$/i.test(text)) {
+			return null;
+		}
+		const res = parseFloat(text), size = Math.abs(res);
+		// the limits of Excel
+		return res === 0 || (size >= 2.2250738585072014E-308 && size <= 9.99999999999999E+307) ? new cNumber(res) : new cError(cErrorType.wrong_value_type);
+	}
+
+	const MAX_TEXT_POSITION = 2147483647;
+	const MAX_DECIMALS = 127;
 
 	function calcBeforeAfterText(arg, arg1, isAfter) {
 		let newArgs = cBaseFunction.prototype._prepareArguments.call(this, arg, arg1, null, null, true).args;
@@ -111,7 +161,7 @@ function (window, undefined) {
 			return needIndex;
 		};
 
-		//instance_num - при отрицательном вхождении поиск с конца начинается
+		// instance_num - with a negative occurrence the search starts from the end
 		let instance_num = newArgs[2] && !(newArgs[2].type === cElementType.empty) ? newArgs[2] : new cNumber(1);
 		let match_mode = newArgs[3] && !(newArgs[3].type === cElementType.empty) ? newArgs[3] : new cBool(false);
 		let match_end = newArgs[4] && !(newArgs[4].type === cElementType.empty) ? newArgs[4] : new cBool(false);
@@ -132,7 +182,7 @@ function (window, undefined) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 
-		instance_num = instance_num.toNumber ? instance_num.toNumber() : 0;
+		instance_num = instance_num.toNumber ? Math.trunc(instance_num.toNumber()) : instance_num.type === cElementType.bool && instance_num.toBool() ? 1 : 0;
 		if (instance_num === 0 || (instance_num > text.length && newArgs[2] && newArgs[2].type !== cElementType.empty)) {
 			//Excel returns a #VALUE! error if instance_num = 0 or if instance_num is greater than the length of text.
 			return new cError(cErrorType.wrong_value_type);
@@ -239,6 +289,7 @@ function (window, undefined) {
 	cARRAYTOTEXT.prototype.argumentsMax = 2;
 	cARRAYTOTEXT.prototype.arrayIndexes = {0: 1};
 	cARRAYTOTEXT.prototype.argumentsType = [argType.reference, argType.number];
+	cARRAYTOTEXT.prototype.enabledToSingle = {"0": true};
 	cARRAYTOTEXT.prototype.Calculate = function (arg) {
 		function arrayToTextGeneral(args, isRange) {
 			let array = args[0],
@@ -432,7 +483,7 @@ function (window, undefined) {
 				if (_elem instanceof cError) {
 					ret.addElement(_elem);
 				} else {
-					ret.addElement(new cString(String.fromCharCode(_elem.getValue())));
+					ret.addElement(new cString(getCharByCode(_elem.getValue())));
 				}
 			});
 			return ret;
@@ -444,7 +495,11 @@ function (window, undefined) {
 			return arg0;
 		}
 
-		return new cString(String.fromCharCode(arg0.getValue()));
+		if (arg0.getValue() < 1 || arg0.getValue() >= 256) {
+			return new cError(cErrorType.wrong_value_type);
+		}
+
+		return new cString(getCharByCode(arg0.getValue()));
 	};
 
 	/**
@@ -519,7 +574,7 @@ function (window, undefined) {
 				if (elem instanceof cError) {
 					ret.addElement(elem);
 				} else {
-					ret.addElement(new cNumber(elem.toLocaleString().charCodeAt()));
+					ret.addElement(new cNumber(getCodeByChar(elem.toLocaleString())));
 				}
 			});
 			return ret;
@@ -529,7 +584,11 @@ function (window, undefined) {
 			return arg0;
 		}
 
-		return new cNumber(arg0.toLocaleString().charCodeAt());
+		if (arg0.type === cElementType.empty || arg0.toLocaleString() === "") {
+			return new cError(cErrorType.wrong_value_type);
+		}
+
+		return new cNumber(getCodeByChar(arg0.toLocaleString()));
 	};
 
 	/**
@@ -540,7 +599,7 @@ function (window, undefined) {
 	}
 
 	//***array-formula***
-	//TODO пересмотреть функцию!!!
+	// TODO review the function!!!
 	cCONCATENATE.prototype = Object.create(cBaseFunction.prototype);
 	cCONCATENATE.prototype.constructor = cCONCATENATE;
 	cCONCATENATE.prototype.name = 'CONCATENATE';
@@ -595,6 +654,7 @@ function (window, undefined) {
 	cCONCAT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cCONCAT.prototype.argumentsType = [[argType.text]];
 	cCONCAT.prototype.isXLFN = true;
+	cCONCAT.prototype.enabledToSingle = {"*": true};
 	cCONCAT.prototype.Calculate = function (arg) {
 		let arg0 = new cString(""), argI;
 
@@ -779,8 +839,6 @@ function (window, undefined) {
 			arg0 = arg0.getValue();
 			if (arg0 instanceof cError) {
 				return arg0;
-			} else if (arg0 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg0 = arg0.tocNumber();
 			}
@@ -792,13 +850,25 @@ function (window, undefined) {
 			arg1 = arg1.getValue();
 			if (arg1 instanceof cError) {
 				return arg1;
-			} else if (arg1 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg1 = arg1.tocNumber();
 			}
 		} else {
 			arg1 = arg1.tocNumber();
+		}
+
+		if (arg0 instanceof cError) {
+			return arg0;
+		}
+		if (arg1 instanceof cError) {
+			return arg1;
+		}
+		if (arg1 instanceof cNumber) {
+			// more decimals would build an endless number format
+			if (arg1.getValue() > MAX_DECIMALS) {
+				return new cError(cErrorType.wrong_value_type);
+			}
+			arg1 = new cNumber(Math.trunc(arg1.getValue()));
 		}
 
 		if (arg0 instanceof cArray && arg1 instanceof cArray) {
@@ -810,7 +880,7 @@ function (window, undefined) {
 					let b = arg1.getElementRowCol(r, c);
 					if (a instanceof cNumber && b instanceof cNumber) {
 						let res = roundHelper(a.getValue(), b.getValue());
-						this.array[r][c] = toFix(res.toString(), arg2.toBool());
+						this.array[r][c] = new cString(toFix(String(res.getValue()), arg2.toBool()));
 					} else {
 						this.array[r][c] = new cError(cErrorType.wrong_value_type);
 					}
@@ -823,7 +893,7 @@ function (window, undefined) {
 				let b = arg1;
 				if (a instanceof cNumber && b instanceof cNumber) {
 					let res = roundHelper(a.getValue(), b.getValue());
-					this.array[r][c] = toFix(res.toString(), arg2.toBool());
+					this.array[r][c] = new cString(toFix(String(res.getValue()), arg2.toBool()));
 				} else {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
@@ -835,7 +905,7 @@ function (window, undefined) {
 				let b = elem;
 				if (a instanceof cNumber && b instanceof cNumber) {
 					let res = roundHelper(a.getValue(), b.getValue());
-					this.array[r][c] = toFix(res.toString(), arg2.toBool());
+					this.array[r][c] = new cString(toFix(String(res.getValue()), arg2.toBool()));
 				} else {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
@@ -967,7 +1037,7 @@ function (window, undefined) {
 				return arg2;
 			}
 
-			pos = arg2.getValue();
+			pos = Math.floor(arg2.getValue());
 
 			if (pos <= 0) {
 				return new cError(cErrorType.wrong_value_type);
@@ -1121,7 +1191,7 @@ function (window, undefined) {
 			return "" + _tmp + (res.length == 2 ? "." + _dec + "" : "");
 		}
 
-		var arg0 = arg[0], arg1 = arg[1] ? arg[1] : new cNumber(2), arg2 = arg[2] ? arg[2] : new cBool(false);
+		var arg0 = arg[0], arg1 = arg[1] && !(arg[1] instanceof cEmpty) ? arg[1] : new cNumber(2), arg2 = arg[2] ? arg[2] : new cBool(false);
 
 		if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
 			arg0 = arg0.cross(arguments[1]);
@@ -1149,10 +1219,11 @@ function (window, undefined) {
 			arg0 = arg0.getValue();
 			if (arg0 instanceof cError) {
 				return arg0;
-			} else if (arg0 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg0 = arg0.tocNumber();
+				if (arg0 instanceof cError) {
+					return arg0;
+				}
 			}
 		} else {
 			arg0 = arg0.tocNumber();
@@ -1162,13 +1233,25 @@ function (window, undefined) {
 			arg1 = arg1.getValue();
 			if (arg1 instanceof cError) {
 				return arg1;
-			} else if (arg1 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg1 = arg1.tocNumber();
 			}
 		} else {
 			arg1 = arg1.tocNumber();
+		}
+
+		if (arg0 instanceof cError) {
+			return arg0;
+		}
+		if (arg1 instanceof cError) {
+			return arg1;
+		}
+		if (arg1 instanceof cNumber) {
+			// more decimals would build an endless number format
+			if (arg1.getValue() > MAX_DECIMALS) {
+				return new cError(cErrorType.wrong_value_type);
+			}
+			arg1 = new cNumber(Math.trunc(arg1.getValue()));
 		}
 
 		if (arg0 instanceof cArray && arg1 instanceof cArray) {
@@ -1180,7 +1263,7 @@ function (window, undefined) {
 					var b = arg1.getElementRowCol(r, c);
 					if (a instanceof cNumber && b instanceof cNumber && arg2.toBool) {
 						var res = roundHelper(a.getValue(), b.getValue());
-						this.array[r][c] = toFix(res.toString(), arg2.toBool());
+						this.array[r][c] = new cString(toFix(String(res.getValue()), arg2.toBool()));
 					} else {
 						this.array[r][c] = new cError(cErrorType.wrong_value_type);
 					}
@@ -1193,7 +1276,7 @@ function (window, undefined) {
 				var b = arg1;
 				if (a instanceof cNumber && b instanceof cNumber && arg2.toBool) {
 					var res = roundHelper(a.getValue(), b.getValue());
-					this.array[r][c] = toFix(res.toString(), arg2.toBool());
+					this.array[r][c] = new cString(toFix(String(res.getValue()), arg2.toBool()));
 				} else {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
@@ -1205,7 +1288,7 @@ function (window, undefined) {
 				var b = elem;
 				if (a instanceof cNumber && b instanceof cNumber && arg2.toBool) {
 					var res = roundHelper(a.getValue(), b.getValue());
-					this.array[r][c] = toFix(res.toString(), arg2.toBool());
+					this.array[r][c] = new cString(toFix(String(res.getValue()), arg2.toBool()));
 				} else {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
@@ -1244,6 +1327,7 @@ function (window, undefined) {
 	cIMPORTRANGE.prototype.argumentsMax = 2;
 	cIMPORTRANGE.prototype.isXLUDF = true;
 	cIMPORTRANGE.prototype.argumentsType = [argType.text, argType.text];
+	cIMPORTRANGE.prototype.enabledToSingle = {"0": true, "1": true};
 	cIMPORTRANGE.prototype.Calculate = function (arg) {
 		//gs -> allow array(get first element), cRef, cRef3D, cName, cName3d
 		//not allow area/area3d
@@ -1378,6 +1462,7 @@ function (window, undefined) {
 	cJIS.prototype.name = 'JIS';
 	cJIS.prototype.argumentsMin = 1;
 	cJIS.prototype.argumentsMax = 1;
+	cJIS.prototype.enabledToSingle = {"0": true};
 	cJIS.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 
@@ -1600,6 +1685,9 @@ function (window, undefined) {
 			arg2 = arg2.cross(arguments[1]);
 		}
 
+		if (arg0 instanceof cError) {
+			return arg0;
+		}
 		arg0 = arg0.toLocaleString();
 		arg1 = arg1.tocNumber();
 		arg2 = arg2.tocNumber();
@@ -1623,7 +1711,7 @@ function (window, undefined) {
 		if (arg2 instanceof cError) {
 			return arg2;
 		}
-		if (arg1.getValue() < 0) {
+		if (arg1.getValue() < 1 || arg1.getValue() > MAX_TEXT_POSITION || arg2.getValue() > MAX_TEXT_POSITION) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 		if (arg2.getValue() < 0) {
@@ -1636,7 +1724,7 @@ function (window, undefined) {
 			return new cString("");
 		}
 
-		return new cString(arg0.substr(arg1.getValue() == 0 ? 0 : arg1.getValue() - 1, arg2.getValue()));
+		return new cString(arg0.substr(Math.floor(arg1.getValue()) - 1, arg2.getValue()));
 	};
 
 	/**
@@ -1708,10 +1796,10 @@ function (window, undefined) {
 			}
 
 			if (aInputString.length === 0) {
-				return new cError(cErrorType.wrong_value_type)
+				return new cNumber(0);
 			}
 
-			//считаем количество вхождений cDecimalSeparator в строке
+			// we count the number of occurrences of cDecimalSeparator in the string
 			var count = 0;
 			for (var i = 0; i < aInputString.length; i++) {
 				if (cDecimalSeparator === aInputString[i]) {
@@ -1761,7 +1849,11 @@ function (window, undefined) {
 				nPercentCount++;
 			}
 
-			var fVal = AscCommon.g_oFormatParser.parse(aInputString, AscCommon.g_oDefaultCultureInfo);
+			var scientific = parseScientific(aInputString);
+			if (scientific && cElementType.error === scientific.type) {
+				return scientific;
+			}
+			var fVal = scientific ? {value: scientific.getValue()} : AscCommon.g_oFormatParser.parse(aInputString, AscCommon.g_oDefaultCultureInfo);
 			if (fVal) {
 				fVal = fVal.value;
 				if (nPercentCount) {
@@ -1788,6 +1880,7 @@ function (window, undefined) {
 	cPHONETIC.prototype = Object.create(cBaseFunction.prototype);
 	cPHONETIC.prototype.constructor = cPHONETIC;
 	cPHONETIC.prototype.name = 'PHONETIC';
+	cPHONETIC.prototype.enabledToSingle = {"0": true};
 
 	//
 
@@ -1918,7 +2011,7 @@ function (window, undefined) {
 			return arg3;
 		}
 
-		if (arg1.getValue() < 1 || arg2.getValue() < 0) {
+		if (arg1.getValue() < 1 || arg2.getValue() < 0 || arg1.getValue() > MAX_TEXT_POSITION || arg2.getValue() > MAX_TEXT_POSITION) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 
@@ -2053,7 +2146,7 @@ function (window, undefined) {
 		if (arg1.getValue() < 0) {
 			return new cError(cErrorType.wrong_value_type);
 		}
-		var l = arg0.getValue().length, _number = l - arg1.getValue();
+		var l = arg0.getValue().length, _number = l - Math.floor(arg1.getValue());
 		return new cString(arg0.getValue().substring(_number < 0 ? 0 : _number, l))
 
 	};
@@ -2155,17 +2248,26 @@ function (window, undefined) {
 			for (let row = 0; row < maxArray.row; row++) {
 				resArr.addRow();
 				for (let col = 0; col < maxArray.col; col++) {
-					textVal = getValue(text, row, col).tocString();
+					let _text = getValue(text, row, col);
+					let _pattern = getValue(pattern, row, col);
+					let _caseSensitivity = getValue(caseSensitivity, row, col);
+
+					if (_text === undefined || _pattern === undefined || _caseSensitivity === undefined) {
+						resArr.addElement(new cError(cErrorType.not_available));
+						continue;
+					}
+
+					textVal = _text.tocString();
 					if (textVal.type === cElementType.error) {
 						return textVal;
 					}
 
-					patternVal = getValue(pattern, row, col).tocString();
+					patternVal = _pattern.tocString();
 					if (patternVal.type === cElementType.error) {
 						return patternVal;
 					}
 
-					caseSensitivityVal = getValue(caseSensitivity, row, col).tocNumber();
+					caseSensitivityVal = _caseSensitivity.tocNumber();
 					if (caseSensitivityVal.type === cElementType.error) {
 						return caseSensitivityVal;
 					}
@@ -2390,22 +2492,32 @@ function (window, undefined) {
 			for (let row = 0; row < maxArray.row; row++) {
 				resArr.addRow();
 				for (let col = 0; col < maxArray.col; col++) {
-					textVal = getValue(text, row, col).tocString();
+					let _text = getValue(text, row, col);
+					let _pattern = getValue(pattern, row, col);
+					let _returnMode = getValue(returnMode, row, col);
+					let _caseSensitivity = getValue(caseSensitivity, row, col);
+
+					if (_text === undefined || _pattern === undefined || _returnMode === undefined || _caseSensitivity === undefined) {
+						resArr.addElement(new cError(cErrorType.not_available));
+						continue;
+					}
+
+					textVal = _text.tocString();
 					if (textVal.type === cElementType.error) {
 						return textVal;
 					}
 
-					patternVal = getValue(pattern, row, col).tocString();
+					patternVal = _pattern.tocString();
 					if (patternVal.type === cElementType.error) {
 						return patternVal;
 					}
 
-					returnModeVal = getValue(returnMode, row, col).tocNumber();
+					returnModeVal = _returnMode.tocNumber();
 					if (returnModeVal.type === cElementType.error) {
 						return returnModeVal;
 					}
 
-					caseSensitivityVal = getValue(caseSensitivity, row, col).tocNumber();
+					caseSensitivityVal = _caseSensitivity.tocNumber();
 					if (caseSensitivityVal.type === cElementType.error) {
 						return caseSensitivityVal;
 					}
@@ -2628,27 +2740,38 @@ function (window, undefined) {
 			for (let row = 0; row < maxArray.row; row++) {
 				resArr.addRow();
 				for (let col = 0; col < maxArray.col; col++) {
-					textVal = getValue(text, row, col).tocString();
+					let _text = getValue(text, row, col);
+					let _pattern = getValue(pattern, row, col);
+					let _replacement = getValue(replacement, row, col);
+					let _occurence = getValue(occurence, row, col);
+					let _caseSensitivity = getValue(caseSensitivity, row, col);
+
+					if (_text === undefined || _pattern === undefined || _replacement === undefined || _occurence === undefined || _caseSensitivity === undefined) {
+						resArr.addElement(new cError(cErrorType.not_available));
+						continue;
+					}
+
+					textVal = _text.tocString();
 					if (textVal.type === cElementType.error) {
 						return textVal;
 					}
 
-					patternVal = getValue(pattern, row, col).tocString();
+					patternVal = _pattern.tocString();
 					if (patternVal.type === cElementType.error) {
 						return patternVal;
 					}
 
-					replacementVal = getValue(replacement, row, col).tocString();
+					replacementVal = _replacement.tocString();
 					if (replacementVal.type === cElementType.error) {
 						return replacementVal;
 					}
 
-					occurenceVal = getValue(occurence, row, col).tocNumber();
+					occurenceVal = _occurence.tocNumber();
 					if (occurenceVal.type === cElementType.error) {
 						return occurenceVal;
 					}
 
-					caseSensitivityVal = getValue(caseSensitivity, row, col).tocNumber();
+					caseSensitivityVal = _caseSensitivity.tocNumber();
 					if (caseSensitivityVal.type === cElementType.error) {
 						return caseSensitivityVal;
 					}
@@ -2811,6 +2934,7 @@ function (window, undefined) {
 	cSEARCH.prototype.Calculate = function (arg) {
 
 		const searchString = function (find_text, within_text, start_num) {
+			start_num = Math.floor(start_num);
 			if (start_num < 1 || start_num > within_text.length) {
 				return new cError(cErrorType.wrong_value_type);
 			}
@@ -3144,6 +3268,7 @@ function (window, undefined) {
 	cT.prototype.argumentsMax = 1;
 	cT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.replace_only_array;
 	cT.prototype.argumentsType = [argType.any];
+	cT.prototype.enabledToSingle = {"0": true};
 	cT.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (arg0 instanceof cRef || arg0 instanceof cRef3D) {
@@ -3151,13 +3276,13 @@ function (window, undefined) {
 		} else if (arg0 instanceof cString || arg0 instanceof cError) {
 			return arg0;
 		} else if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
-			return arg0.getValue2(0, 0);
+			arg0 = arg0.getValue2(0, 0);
 		} else if (arg[0] instanceof cArray) {
 			arg0 = arg[0].getElementRowCol(0, 0);
 		}
 
 		if (arg0 instanceof cString || arg0 instanceof cError) {
-			return arg[0];
+			return arg[0] instanceof cArray ? arg[0] : arg0;
 		} else {
 			return new cString("");
 		}
@@ -3252,7 +3377,7 @@ function (window, undefined) {
 	cTEXTJOIN.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cTEXTJOIN.prototype.isXLFN = true;
 	cTEXTJOIN.prototype.argumentsType = [argType.text, argType.logical, argType.text, [argType.text]];
-	//TODO все, кроме 2 аргумента - массивы
+	// TODO all, except the 2nd argument, are arrays
 	cTEXTJOIN.prototype.arrayIndexes = {0: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1, 8: 1};
 	cTEXTJOIN.prototype.getArrayIndex = function (index) {
 		if (index === 1) {
@@ -3260,6 +3385,7 @@ function (window, undefined) {
 		}
 		return 1;
 	};
+	cTEXTJOIN.prototype.enabledToSingle = {"0": true, "allFrom": 2};
 	cTEXTJOIN.prototype.Calculate = function (arg) {
 
 		let argClone = [arg[0], arg[1]];
@@ -3411,7 +3537,12 @@ function (window, undefined) {
 				return new cError(cErrorType.wrong_value_type);
 			}
 
-			var res = String.fromCharCode(num);
+			// surrogates and the last two codes of each plane are not characters
+			if ((num >= 0xD800 && num <= 0xDFFF) || (num & 0xFFFE) === 0xFFFE) {
+				return new cError(cErrorType.not_available);
+			}
+
+			var res = String.fromCodePoint(num);
 			if ("" === res) {
 				return new cError(cErrorType.wrong_value_type);
 			}
@@ -3451,8 +3582,7 @@ function (window, undefined) {
 
 		function _func(argArray) {
 			var str = argArray[0].toLocaleString();
-			var res = str.charCodeAt(0);
-			return new cNumber(res);
+			return "" === str ? new cError(cErrorType.wrong_value_type) : new cNumber(str.codePointAt(0));
 		}
 
 		return this._findArrayInNumberArguments(oArguments, _func, true);
@@ -3523,10 +3653,19 @@ function (window, undefined) {
 			arg0 = arg0.getElementRowCol(0, 0);
 		}
 
+		if ((arg0 instanceof cRef || arg0 instanceof cRef3D) && arg0.getValue().type === cElementType.empty) {
+			return new cNumber(0);
+		}
+
 		arg0 = arg0.tocString();
 
 		if (arg0 instanceof cError) {
 			return arg0;
+		}
+
+		var scientific = parseScientific(arg0.getValue());
+		if (scientific) {
+			return scientific;
 		}
 
 		var res = g_oFormatParser.parse(arg0.getValue());
@@ -3601,17 +3740,17 @@ function (window, undefined) {
 	cTEXTSPLIT.prototype.isXLFN = true;
 	cTEXTSPLIT.prototype.Calculate = function (arg) {
 
-		//функция должна возвращать массив
+		// the function must return an array
 		let text = arg[0];
 		if (text.type === cElementType.error) {
 			return text;
 		}
 
-		//второй/третий аргумент тоже может быть массивом, каждый из элементов каторого может быть разделителем
+		// the second/third argument can also be an array, each element of which can be a delimiter
 		let col_delimiter = arg[1];
 		let row_delimiter = arg[2] ? arg[2] : null;
 
-		//если оба empty или хотя бы один из разделителей - пустая строка - ошибка
+		// if both are empty or at least one of the delimiters is an empty string - error
 		if (col_delimiter && row_delimiter && col_delimiter.type === cElementType.empty && row_delimiter.type === cElementType.empty) {
 			return new cError(cErrorType.wrong_value_type);
 		}
@@ -3660,7 +3799,7 @@ function (window, undefined) {
 		}
 		match_mode = match_mode.toBool();
 
-		//заполняющее_значение. Значение по умолчанию: #Н/Д.
+		// pad_with. Default value: #N/A.
 		let pad_with = arg[5] ? arg[5] : new cError(cErrorType.not_available);
 		if (pad_with.type === cElementType.cell3D || pad_with.type === cElementType.cell) {
 			pad_with = pad_with.getValue();
@@ -3715,7 +3854,7 @@ function (window, undefined) {
 			return res;
 		};
 
-		//обрабатываю первый аргумент - диапазон выше, если сюда он приходит в виже диапазона, то беру первый элемент
+		// the first argument is processed - the range above; if it arrives here as a range, the first element is taken
 		var res;
 		if (cElementType.cellsRange3D === text.type || cElementType.cellsRange === text.type) {
 			text = text.getValue2(0, 0);
@@ -3737,7 +3876,7 @@ function (window, undefined) {
 		//let array = AscCommon.parseText(text, options);
 		let array = splitText(text, row_delimiter, col_delimiter);
 		if (array) {
-			//проверяем массив на пустые элементы +  дополняем массив pad_with
+			// we check the array for empty elements + pad the array with pad_with
 
 			let rowCount = array.length;
 			let colCount = 0, i, j;

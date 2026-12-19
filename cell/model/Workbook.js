@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -80,7 +95,7 @@
 	var cErrorType = AscCommonExcel.cErrorType;
 
 	var g_nVerticalTextAngle = 255;
-	//определяется в WorksheetView.js
+	// defined in WorksheetView.js
 	var oDefaultMetrics = {
 		ColWidthChars: 0,
 		RowHeight: 0
@@ -96,6 +111,7 @@
 		Parse: true,
 		DigitSep: true
 	};
+	const aRefTypes = [cElementType.cell, cElementType.cell3D, cElementType.cellsRange, cElementType.cellsRange3D];
 
 	(function(){
 		aStandartNumFormats[0] = "General";
@@ -471,9 +487,9 @@
 			if(!opt_noRemoveDependencies){
 				this.removeDependencies();
 			}
-			//для R1C1: ref - всегда строка в виде A1B1
-			//флаг opt_open - на открытие, undo/redo, принятие изменений - строка приходит в виде A1B1 - преобразовывать не нужно
-			//во всех остальных случаях парсим ref и заменяем на формат A1B1
+			// for R1C1: ref is always a string in the form A1B1
+			// the opt_open flag - on open, undo/redo, accepting changes - the string comes in the form A1B1 - no conversion needed
+			// in all other cases we parse ref and replace it with the A1B1 format
 			opt_open = opt_open || this.wb.bRedoChanges || this.wb.bUndoChanges;
 
 			this.ref = ref;
@@ -493,13 +509,13 @@
 			} else {
 				if(!opt_open) {
 					this.parsedRef.parse();
-					this.ref = this.parsedRef.assemble();
+					this.ref = this.parsedRef.assemble(true);
 				}
 				this.wb.dependencyFormulas.addToBuildDependencyDefName(this);
 			}
 		},
 		getRef: function(bLocale) {
-			//R1C1 - отдаём в зависимости от флага bLocale(для меню в виде R1C1)
+			// R1C1 - returned depending on the bLocale flag (for the menu in the R1C1 form)
 			var res, t = this;
 			if(!this.parsedRef.isParsed) {
 				AscCommonExcel.executeInR1C1Mode(false, function () {
@@ -509,7 +525,7 @@
 			if(bLocale) {
 				res = this.parsedRef.assembleLocale(AscCommonExcel.cFormulaFunctionToLocale, true);
 			} else {
-				res = this.parsedRef.assemble();
+				res = this.parsedRef.assemble(true);
 			}
 			return res;
 		},
@@ -522,9 +538,9 @@
 				var sheet = this.wb.getWorksheetById(this.sheetId);
 				index = sheet.getIndex();
 			}
-			//теперь тип используется ещё и при получении результата вычисления именованного диапазона
-			//так же заполняю при отркытии
-			//TODO - проверить, возможно необходимо убрать
+			// the type is now also used when getting the result of evaluating a named range
+			// also filling it on open
+			// TODO - check, maybe it needs to be removed
 			if (!this.type && this.wb && this.wb.getSlicerCacheByName(this.name)) {
 				this.type = Asc.c_oAscDefNameType.slicer;
 			}
@@ -576,8 +592,8 @@
 
 	function getVertexIndex(bbox) {
 		//without $
-		//значения в areaMap хранятся в виде A1B1
-		//данная функция используется только для получения данных из areaMap
+		// values in areaMap are stored in the A1B1 form
+		// this function is used only to get data from areaMap
 		var res;
 		AscCommonExcel.executeInR1C1Mode(false, function () {
 			res = bbox.getName(AscCommonExcel.referenceType.R);
@@ -585,10 +601,16 @@
 		return res;
 	}
 
+	// Area listeners are indexed in blocks of rows (or, for tall areas, columns), see DependencyGraph._buildAreaIndex
+	var AREA_INDEX_ROW_SHIFT = 6; // 64 rows per block
+	var AREA_INDEX_COL_SHIFT = 4; // 16 columns per block
+	var AREA_INDEX_MAX_BLOCKS = 64; // at most 64 blocks per area, so at most 4,096 rows or 1,024 columns
+
 	function DependencyGraph(wb) {
 		this.wb = wb;
 		//listening
 		this.sheetListeners = {};
+		this.areaSeq = 0;
 		this.volatileListeners = {};
 		this.defNameListeners = {};
 		this.tempGetByCells = [];
@@ -627,7 +649,7 @@
 			var listenerId = listener.getListenerId();
 			var sheetContainer = this.sheetListeners[sheetId];
 			if (!sheetContainer) {
-				sheetContainer = {cellMap: {}, areaMap: {}, defName3d: {}, rangesTopFrom: null, rangesTopTo: null, rangesBottomFrom: null, rangesBottomTo: null, cells: null };
+				sheetContainer = {cellMap: {}, areaMap: {}, defName3d: {}, rangesTopFrom: null, rangesTopTo: null, rangesBottomFrom: null, rangesBottomTo: null, cells: null, areaIndex: null };
 				this.sheetListeners[sheetId] = sheetContainer;
 			}
 			if (bbox.isOneCell()) {
@@ -648,11 +670,12 @@
 				if (!areaSheetElem) {
 					//todo clone inside or outside startListeningRange?
 					bbox = bbox.clone();
-					areaSheetElem = {index: 0, bbox: bbox, count: 0, listeners: {}, isActive: true};
+					areaSheetElem = {index: 0, bbox: bbox, count: 0, listeners: {}, isActive: true, seq: this.areaSeq++};
 					if (true) {
 						areaSheetElem.sharedBroadcast = {changedBBox: null, prevChangedBBox: null, recursion: 0};
 					}
 					sheetContainer.areaMap[vertexIndex] = areaSheetElem;
+					sheetContainer.areaIndex = null;
 					sheetContainer.rangesTopFrom = null;
 					sheetContainer.rangesTopTo = null;
 					sheetContainer.rangesBottomFrom = null;
@@ -688,6 +711,7 @@
 							areaSheetElem.count--;
 							if (areaSheetElem.count <= 0) {
 								delete sheetContainer.areaMap[vertexIndex];
+								sheetContainer.areaIndex = null;
 								sheetContainer.rangesTopFrom = null;
 								sheetContainer.rangesTopTo = null;
 								sheetContainer.rangesBottomFrom = null;
@@ -697,6 +721,94 @@
 					}
 				}
 			}
+		},
+		/**
+		 * Builds a spatial index of the area listeners of a sheet. Each area is put into the buckets of the row blocks
+		 * it covers; areas that are too tall go into the buckets of the column blocks instead, and areas that are both
+		 * too tall and too wide go into a plain list. Every list is in the order of registration (seq), which
+		 * findAreaListeners relies on to stop at the first match.
+		 * @param sheetContainer
+		 * @returns {{rows: object, cols: object, rest: Array}}
+		 * @private
+		 */
+		_buildAreaIndex: function(sheetContainer) {
+			var index = {rows: {}, cols: {}, rest: []};
+			var elems = [];
+			for (var key in sheetContainer.areaMap) {
+				elems.push(sheetContainer.areaMap[key]);
+			}
+			elems.sort(function(a, b) {
+				return a.seq - b.seq;
+			});
+			for (var n = 0; n < elems.length; n++) {
+				var elem = elems[n];
+				var bbox = elem.bbox;
+				var buckets, from, to;
+				var r1 = bbox.r1 >> AREA_INDEX_ROW_SHIFT, r2 = bbox.r2 >> AREA_INDEX_ROW_SHIFT;
+				var c1 = bbox.c1 >> AREA_INDEX_COL_SHIFT, c2 = bbox.c2 >> AREA_INDEX_COL_SHIFT;
+				if (r2 - r1 < AREA_INDEX_MAX_BLOCKS) {
+					buckets = index.rows;
+					from = r1;
+					to = r2;
+				} else if (c2 - c1 < AREA_INDEX_MAX_BLOCKS) {
+					buckets = index.cols;
+					from = c1;
+					to = c2;
+				} else {
+					index.rest.push(elem);
+					continue;
+				}
+				for (var i = from; i <= to; i++) {
+					var bucket = buckets[i];
+					if (bucket) {
+						bucket.push(elem);
+					} else {
+						buckets[i] = [elem];
+					}
+				}
+			}
+			sheetContainer.areaIndex = index;
+			return index;
+		},
+		/**
+		 * Returns the area listeners element that was registered first among the ones that contain the cell and are
+		 * accepted by fIsValid. It is the same element that a linear search over areaMap would return.
+		 * @param sheetContainer
+		 * @param {number} nCol
+		 * @param {number} nRow
+		 * @param {function(object): boolean} fIsValid
+		 * @returns {object|undefined}
+		 */
+		findAreaListeners: function(sheetContainer, nCol, nRow, fIsValid) {
+			var index = sheetContainer.areaIndex || this._buildAreaIndex(sheetContainer);
+			var res = this._findFirstAreaListeners(index.rows[nRow >> AREA_INDEX_ROW_SHIFT], nCol, nRow, fIsValid, undefined);
+			res = this._findFirstAreaListeners(index.cols[nCol >> AREA_INDEX_COL_SHIFT], nCol, nRow, fIsValid, res);
+			return this._findFirstAreaListeners(index.rest, nCol, nRow, fIsValid, res);
+		},
+		/**
+		 * Returns the first element of the list that contains the cell and is accepted by fIsValid, if it was registered
+		 * before res, otherwise returns res. The lists of the index are in the order of registration.
+		 * @param {Array|undefined} list
+		 * @param {number} nCol
+		 * @param {number} nRow
+		 * @param {function(object): boolean} fIsValid
+		 * @param {object|undefined} res
+		 * @returns {object|undefined}
+		 * @private
+		 */
+		_findFirstAreaListeners: function(list, nCol, nRow, fIsValid, res) {
+			if (list) {
+				for (var i = 0; i < list.length; i++) {
+					var elem = list[i];
+					if (res && elem.seq > res.seq) {
+						break;
+					}
+					if (elem.bbox.contains(nCol, nRow) && fIsValid(elem)) {
+						return elem;
+					}
+				}
+			}
+			return res;
 		},
 		startListeningVolatile: function(listener) {
 			var listenerId = listener.getListenerId();
@@ -743,7 +855,7 @@
 			if(opt_sheetId){
 				var sheetContainer = this.sheetListeners[opt_sheetId];
 				if (!sheetContainer) {
-					sheetContainer = {cellMap: {}, areaMap: {}, defName3d: {}, rangesTopFrom: null, rangesTopTo: null, rangesBottomFrom: null, rangesBottomTo: null, cells: null };
+					sheetContainer = {cellMap: {}, areaMap: {}, defName3d: {}, rangesTopFrom: null, rangesTopTo: null, rangesBottomFrom: null, rangesBottomTo: null, cells: null, areaIndex: null };
 					this.sheetListeners[opt_sheetId] = sheetContainer;
 				}
 				sheetContainer.defName3d[listenerId] = listener;
@@ -880,7 +992,7 @@
 				tableNamesMap[tableName] = 1;
 				this.wb.deleteSlicersByTable(tableName, true);
 			}
-			//удаляю срезы, которые остались на данном листе, но привязаны к таблицам других листов
+			// deleting the slicers that remained on this sheet but are bound to tables of other sheets
 			if (ws.aSlicers) {
 				for (i = 0; i < ws.aSlicers.length; i++) {
 					ws.deleteSlicer(ws.aSlicers[i].name, true);
@@ -1116,7 +1228,7 @@
 			var range = AscCommonExcel.g_oRangeCache.getRange3D(name) ||
 				AscCommonExcel.g_oRangeCache.getAscRange(name);
 			if(!range) {
-				//проверяем на совпадение с именем диапазона в другом формате
+				// checking for a match with a named range name in another format
 				AscCommonExcel.executeInR1C1Mode(!AscCommonExcel.g_R1C1Mode, function () {
 					range = AscCommonExcel.g_oRangeCache.getRange3D(name) ||
 						AscCommonExcel.g_oRangeCache.getAscRange(name);
@@ -1153,8 +1265,8 @@
 			var sheetContainerFrom;
 			var opt_df = opt_sheet && opt_sheet.workbook && opt_sheet.workbook.dependencyFormulas ? opt_sheet.workbook.dependencyFormulas : null;
 			if(opt_df && opt_df.defNames && opt_df.defNames.sheet && opt_df.defNames.sheet[wsFrom.getId()]) {
-				//TODO пересмотреть!
-				//пока делаю только для им. диапазонов листа. в случае книгой - необходимо хранить map преообразований для redo
+				// TODO reconsider!
+				// for now doing it only for sheet-level named ranges. in the case of a workbook, a map of conversions must be stored for redo
 				sheetContainerFrom = opt_df.defNames.sheet[wsFrom.getId()];
 			} else {
 				sheetContainerFrom = this.defNames.sheet[wsFrom.getId()];
@@ -1219,7 +1331,7 @@
 				return false;
 			}
 
-			//временная правка - не пишем именованный диапазоны, которые ссылаются на другие листы
+			// temporary fix - we do not write named ranges that refer to other sheets
 			var parsedRef = defName.parsedRef;
 			if (parsedRef) {
 				for (var i = 0; i < parsedRef.outStack.length; i++) {
@@ -1398,7 +1510,7 @@
 			}
 			var changedSheet = this.changedRange[sheetId];
 			if (!changedSheet) {
-				//{}, а не [], потому что при сборке может придти сразу много одинаковых ячеек
+				// {} and not [], because many identical cells may arrive at once during assembly
 				changedSheet = {};
 				this.changedRange[sheetId] = changedSheet;
 			}
@@ -1424,7 +1536,7 @@
 			}
 			var changedSheet = this.changedCell[sheetId];
 			if (!changedSheet) {
-				//{}, а не [], потому что при сборке может придти сразу много одинаковых ячеек
+				// {} and not [], because many identical cells may arrive at once during assembly
 				changedSheet = {};
 				this.changedCell[sheetId] = changedSheet;
 			}
@@ -1504,7 +1616,7 @@
 			var sheetId = cell.ws.getId();
 			var unparsedSheet = this.buildCell[sheetId];
 			if (!unparsedSheet) {
-				//{}, а не [], потому что при сборке может придти сразу много одинаковых ячеек
+				// {} and not [], because many identical cells may arrive at once during assembly
 				unparsedSheet = {};
 				this.buildCell[sheetId] = unparsedSheet;
 			}
@@ -1517,9 +1629,9 @@
 			this.buildShared[shared.getIndexNumber()] = shared;
 		},
 		addToBuildDependencyArray: function(f) {
-			//TODO переммотреть! добавлять по индексу!
-			//добавляю не по индексу потому на момент вызова(setValue) ещё не проставились индексы формулам
-			//происходит это позже - в Cell.prototype.saveContent
+			// TODO reconsider! add by index!
+			// not adding by index because at the time of the call (setValue) the indices have not yet been assigned to the formulas
+			// this happens later - in Cell.prototype.saveContent
 			this.buildArrayFormula.push(f);
 		},
 		addToBuildDependencyPivot: function(f) {
@@ -1863,11 +1975,17 @@
 			// TODO do notify below only when we rename the table?
 			if (isDefnameTable /*&& notifyData.type === c_oNotifyType.RenameTableColumn*/) {
 				// we are getting table info and notify all range listeners that intersects with the table ref
-				let table = wb.getTableByName(nameIndex);
+				let tableWithIndex = wb.getTableByName(nameIndex, true);
+				let table = tableWithIndex && tableWithIndex.table;
 				if (table) {
 					let tableRef = table.Ref;
-					let sheetId = defNameObj.parsedRef && defNameObj.parsedRef.outStack && 
+					let sheetId = defNameObj.parsedRef && defNameObj.parsedRef.outStack &&
 						defNameObj.parsedRef.outStack[0] && defNameObj.parsedRef.outStack[0].getWsId && defNameObj.parsedRef.outStack[0].getWsId();
+					// parsedRef may be unparsed (e.g. on redo) - take sheetId from the table's worksheet
+					if (sheetId === undefined || sheetId === false || sheetId === null) {
+						let tableWs = wb.aWorksheets[tableWithIndex.index];
+						sheetId = tableWs && tableWs.getId();
+					}
 					let areaMap = sheetId !== undefined && this.sheetListeners[sheetId] && this.sheetListeners[sheetId].areaMap;
 					let cellMap = sheetId !== undefined && this.sheetListeners[sheetId] && this.sheetListeners[sheetId].cellMap;
 
@@ -2891,7 +3009,7 @@
 		return sortedIndex;
 	}
 	BroadcastHelper.prototype._mergeDeleteSorted = function (events, eventsLen, del, delLen) {
-		//todo нельзя рассчитывать, что в addDelete будут приходить элементы из curElems и в порядке forEach(есть другие вызовы addDelete)
+		// todo cannot assume that addDelete will receive elements from curElems and in the forEach order (there are other addDelete calls)
 		//The forEach() method executes per each pair in insertion order.
 		let eventsIndex = 0;
 		let delIndex = 0;
@@ -3179,6 +3297,12 @@
 		this.showHorizontalScroll = null;
 		this.App = null;
 		this.Core = null;
+		// File type (Asc.c_oAscFileType) of the document the workbook was converted from, when the
+		// converter recorded it; null otherwise.
+		this.sourceFileType = null;
+		// Sheets the editor cannot show (Excel 4.0 macro sheets), as an opaque Uint8Array
+		// that is written back unchanged on save.
+		this.preservedSheets = null;
 
 		// A snapshot or a pasted workbook (isMainLogicDocument === false) must not be registered in the table of ids:
 		// the table lives as long as the editor, and what is registered there keeps the whole workbook alive.
@@ -3199,7 +3323,7 @@
 		this.DrawingDocument = new AscCommon.CDrawingDocument();
 		this.mathTrackHandler = new AscWord.CMathTrackHandler(this.DrawingDocument, oApi);
 
-		this.aComments = [];	// Комментарии к документу
+		this.aComments = [];	// Comments on the document
 		this.aWorksheets = [];
 		this.aWorksheetsById = {};
 		this.aCollaborativeActions = [];
@@ -3227,9 +3351,9 @@
 			this.oleSize = new AscCommonExcel.OleSizeSelectionRange(null, new Asc.Range(0, 0, 6, 9));
 		}
 
-		//при копировании листа с одного wb на другой необходимо менять в стеке
-		// формул лист и книгу(на которые ссылаемся) - например у элементов cStrucTable
-		//временно добавляю новый вставляемый лист, чтобы не передавать параметры через большое количество функций
+		// when copying a sheet from one wb to another, the stack must be changed
+		// formula sheet and workbook (which we refer to) - for example for cStrucTable elements
+		// temporarily adding the new inserted sheet so as not to pass parameters through a large number of functions
 		this.addingWorksheet = null;
 
 		this.workbookProtection = null;
@@ -3311,6 +3435,16 @@
 
 		if(!bNoBuildDep){
 			this.dependencyFormulas.initOpen();
+		}
+		if(!bNoBuildDep && this.calcPr && this.calcPr.fullCalcOnLoad){
+			let bHistoryOn = AscCommon.History.Is_On();
+			if (bHistoryOn) {
+				AscCommon.History.TurnOff();
+			}
+			this._recalculateAllFormulas();
+			if (bHistoryOn) {
+				AscCommon.History.TurnOn();
+			}
 		}
 		//external references
 		this.externalReferences.forEach(function(elem){
@@ -3930,18 +4064,18 @@
 		//insertBefore - optional
 		var renameParams;
 		if(index >= 0 && index < this.aWorksheets.length){
-			//buildRecalc вызываем чтобы пересчиталося cwf(может быть пустым если сделать сдвиг формул и скопировать лист)
+			// calling buildRecalc so that cwf is recalculated (it may be empty if a formula shift is done and the sheet is copied)
 			this.dependencyFormulas.buildDependency();
 			AscCommon.History.TurnOff();
 			var wsActive = this.getActiveWs();
 			var wsFrom = opt_sheet ? opt_sheet : this.aWorksheets[index];
 			var newSheet = new Worksheet(this, -1, sId);
 			if(null != insertBefore && insertBefore >= 0 && insertBefore < this.aWorksheets.length){
-				//помещаем новый sheet перед insertBefore
+				// placing the new sheet before insertBefore
 				this.aWorksheets.splice(insertBefore, 0, newSheet);
 			}
 			else{
-				//помещаем новый sheet в конец
+				// placing the new sheet at the end
 				this.aWorksheets.push(newSheet);
 			}
 
@@ -3972,7 +4106,7 @@
 			if (opt_sheet /*&& !bFromRedo*/) {
 				this.dependencyFormulas.copyDefNameByWorkbook(wsFrom, newSheet, renameParams, opt_sheet);
 			}
-			//для формул. создаем копию this.cwf[this.Id] для нового листа.
+			// for formulas. creating a copy of this.cwf[this.Id] for the new sheet.
 			//newSheet._BuildDependencies(wsFrom.getCwf());
 
 			//now insertBefore is index of inserted sheet
@@ -4018,18 +4152,18 @@
 	Workbook.prototype.insertWorksheet = function (index, sheet) {
 		var wsActive = this.getActiveWs();
 		if(null != index && index >= 0 && index < this.aWorksheets.length){
-			//помещаем новый sheet перед insertBefore
+			// placing the new sheet before insertBefore
 			this.aWorksheets.splice(index, 0, sheet);
 		}
 		else{
-			//помещаем новый sheet в конец
+			// placing the new sheet at the end
 			this.aWorksheets.push(sheet);
 		}
 		this.aWorksheetsById[sheet.getId()] = sheet;
 		this._updateWorksheetIndexes(wsActive);
 		this._insertWorksheetFormula(index);
 		this._insertTablePartsName(sheet);
-		//восстанавливаем список ячеек с формулами для sheet
+		// restoring the list of cells with formulas for the sheet
 		sheet._BuildDependencies(sheet.getCwf());
 		this.sortDependency();
 	};
@@ -4098,7 +4232,7 @@
 				break;
 			}
 		}
-		// Не нашли справа, ищем слева от текущего
+		// Not found on the right, looking to the left of the current one
 		if (!bFound) {
 			for (i = nIndex - 1; i >= 0; --i) {
 				ws = this.getWorksheet(i);
@@ -4111,7 +4245,7 @@
 		return oRes;
 	};
 	Workbook.prototype.removeWorksheet=function(nIndex, outputParams, moveSheet){
-		//проверяем останется ли хоть один нескрытый sheet
+		// checking whether at least one non-hidden sheet remains
 		var bEmpty = true;
 		for(var i = 0, length = this.aWorksheets.length; i < length; ++i)
 		{
@@ -4298,21 +4432,26 @@
 			ws.reassignImageUrls(oImages);
 		});
 	};
+	Workbook.prototype._recalculateAllFormulas = function () {
+		let formulas = this.getAllFormulas();
+		AscCommonExcel.executeInR1C1Mode(false, function () {
+			for (let i = 0; i < formulas.length; ++i) {
+				let formula = formulas[i];
+				let caTemp = formula.ca;
+				formula.removeDependencies();
+				formula.setFormula(formula.getFormula());
+				formula.parse();
+				formula.ca = caTemp;
+				formula.buildDependencies();
+			}
+		});
+		this.dependencyFormulas.notifyChanged(formulas);
+		this.dependencyFormulas.calcTree();
+	};
 	Workbook.prototype.calculate = function (type, sheetId) {
 		let formulas;
 		if (type === Asc.c_oAscCalculateType.All) {
-			formulas = this.getAllFormulas();
-			AscCommonExcel.executeInR1C1Mode(false, function () {
-				for (let i = 0; i < formulas.length; ++i) {
-					let formula = formulas[i];
-					let caTemp = formula.ca;
-					formula.removeDependencies();
-					formula.setFormula(formula.getFormula());
-					formula.parse();
-					formula.ca = caTemp;
-					formula.buildDependencies();
-				}
-			});
+			this._recalculateAllFormulas();
 		} else if (type === Asc.c_oAscCalculateType.ActiveSheet) {
 			formulas = [];
 			let ws = sheetId !== undefined ? this.getWorksheetById(sheetId) : this.getActiveWs();
@@ -4337,6 +4476,15 @@
 	};
 	Workbook.prototype.getDefinedNamesWS = function (sheetId) {
 		return this.dependencyFormulas.getDefinedNamesWS(sheetId);
+	};
+	Workbook.prototype.getAllDefinedNames = function (skipTables) {
+		var names = [];
+		this.dependencyFormulas._foreachDefName(function (defName) {
+			if (defName.ref && !(skipTables && defName.type === Asc.c_oAscDefNameType.table)) {
+				names.push(defName);
+			}
+		});
+		return names;
 	};
 	Workbook.prototype.addDefName = function (name, ref, sheetId, hidden, isTable) {
 		return this.dependencyFormulas.addDefName(name, ref, sheetId, hidden, isTable);
@@ -4418,11 +4566,11 @@
 	Workbook.prototype.SerializeHistory = function(){
 		var aResData = [];
 		var aResSerializable = [];
-		//соединяем изменения, которые были до приема данных с теми, что получились после.
+		// merging the changes that were made before receiving the data with those that resulted after.
 
 		var t, j, length2;
 
-		// Пересчитываем позиции
+		// Recalculating positions
 		AscCommon.CollaborativeEditing.Refresh_DCChanges();
 
 		var aActions = this.aCollaborativeActions.concat(AscCommon.History.GetSerializeArray());
@@ -4434,9 +4582,9 @@
 				let items = aActions[i];
 				for (j = 0, length2 = items.length; j < length2; ++j) {
 					var item = items[j];
-					// Пересчитываем позиции
+					// Recalculating positions
 					if (item.Data && item.Data.applyCollaborative) {
-						//не делаем копию oData, а сдвигаем в ней, потому что все равно после сериализации изменения потруться
+						// we do not make a copy of oData, but shift within it, because the changes will be lost after serialization anyway
 						if (item.Data.applyCollaborative(item.SheetId, this.oApi.collaborativeEditing)) {
 							AscCommon.History.Refresh_SpreadsheetChanges(item);
 						}
@@ -4700,12 +4848,12 @@
 	}
 	Workbook.prototype.DeserializeHistory = function(aChanges, fCallback, oColor){
 		var oThis = this;
-		//сохраняем те изменения, которые были до приема данных, потому что дальше undo/redo будет очищено
+		// saving the changes that were made before receiving the data, because undo/redo will be cleared afterwards
 		this.aCollaborativeActions = this.aCollaborativeActions.concat(AscCommon.History.GetSerializeArray());
 		if(aChanges.length > 0)
 		{
 			this.bCollaborativeChanges = true;
-			//собираем общую длину
+			// collecting the total length
 			var i, length = aChanges.length;
 
 			var aUndoRedoElems = this._DeserializeUndoRedoElems(aChanges);
@@ -4844,7 +4992,7 @@
 
 			var stream = new AscCommon.FT_Stream2(data, data.length);
 			stream.obj = null;
-			// Применяем изменения, пока они есть
+			// Applying changes while there are any
 			var _count = stream.GetLong();
 			var _pos = 4;
 			for (var i = 0; i < _count; i++)
@@ -4888,7 +5036,7 @@
 		var res = false;
 		var aSkipChanges = [[AscCommonExcel.g_oUndoRedoWorkbook.getClassType(), AscCH.historyitem_Workbook_Date1904]];
 
-		//при десериализации пропускаем изменение, если такое же есть в списке текущих у данного юзера
+		// on deserialization we skip the change if the same one is in the current user's list
 		var isNeededChange = function (_change, _actionType, _classType) {
 			if (_change && _change.oClass) {
 				if (_actionType === undefined || _classType === undefined) {
@@ -4940,9 +5088,9 @@
 		{
 			var ws = this.aWorksheets[i];
 			res = ws.getTableIndexColumnByName(tableName, columnName);
-			//получаем имя через getTableNameColumnByIndex поскольку tableName приходит в том виде
-			//в котором набрал пользователь, те регистр может быть произвольным
-			//todo для того, чтобы два раза не бежать по колонкам можно сделать функцию которая возвращает полную информацию о колонке
+			// getting the name via getTableNameColumnByIndex because tableName arrives
+			// in the form the user typed it, i.e. the case may be arbitrary
+			// todo to avoid iterating over the columns twice, a function that returns full information about the column can be made
 			//
 			if(res !== null){
 				res = {wsID:ws.getId(), index: res, name: ws.getTableNameColumnByIndex(tableName, res)};
@@ -4989,9 +5137,9 @@
 		this.dependencyFormulas.calcTree();
 	};
 	/**
-	 * Вычисляет ширину столбца для заданного количества символов
-	 * @param {Number} count  Количество символов
-	 * @returns {Number}      Ширина столбца в символах
+	 * Calculates the column width for a given number of characters
+	 * @param {Number} count  Number of characters
+	 * @returns {Number}      Column width in characters
 	 */
 	Workbook.prototype.charCountToModelColWidth = function (count) {
 		if (count <= 0) {
@@ -5000,21 +5148,21 @@
 		return Asc.floor((count * this.maxDigitWidth + this.paddingPlusBorder) / this.maxDigitWidth * 256) / 256;
 	};
 	/**
-	 * Вычисляет ширину столбца в px
-	 * @param {Number} mcw  Количество символов
-	 * @returns {Number}    Ширина столбца в px
+	 * Calculates the column width in px
+	 * @param {Number} mcw  Number of characters
+	 * @returns {Number}    Column width in px
 	 */
 	Workbook.prototype.modelColWidthToColWidth = function (mcw) {
 		return Asc.floor(((256 * mcw + Asc.floor(128 / this.maxDigitWidth)) / 256) * this.maxDigitWidth);
 	};
 	/**
-	 * Вычисляет количество символов по ширине столбца
-	 * @param {Number} w  Ширина столбца в px
-	 * @returns {Number}  Количество символов
+	 * Calculates the number of characters from the column width
+	 * @param {Number} w  Column width in px
+	 * @returns {Number}  Number of characters
 	 */
 	Workbook.prototype.colWidthToCharCount = function (w) {
 		var pxInOneCharacter = this.maxDigitWidth + this.paddingPlusBorder;
-		// Когда меньше 1 символа, то просто считаем по пропорции относительно размера 1-го символа
+		// When less than 1 character, we simply calculate proportionally to the size of 1 character
 		return w < pxInOneCharacter ?
 			(1 - Asc.floor(100 * (pxInOneCharacter - w) / pxInOneCharacter + 0.49999) / 100) :
 			Asc.floor((w - this.paddingPlusBorder) / this.maxDigitWidth * 100 + 0.5) / 100;
@@ -5036,7 +5184,7 @@
 			return;
 		}
 		AscCommon.History.Create_NewPoint();
-		//не делаем Duplicate потому что предполагаем что схема не будет менять частями, а только обьектом целиком.
+		// we do not Duplicate because we assume the scheme will not be changed in parts, only as a whole object.
 		AscCommon.History.Add(AscCommonExcel.g_oUndoRedoWorkbook, AscCH.historyitem_Workbook_ChangeColorScheme, null,
 			null, new AscCommonExcel.UndoRedoData_ClrScheme(this.theme.themeElements.clrScheme, scheme));
 		this.theme.changeColorScheme(scheme);
@@ -5050,7 +5198,7 @@
 			return;
 		}
 		AscCommon.History.Create_NewPoint();
-		//не делаем Duplicate потому что предполагаем что схема не будет менять частями, а только обьектом целиком.
+		// we do not Duplicate because we assume the scheme will not be changed in parts, only as a whole object.
 		AscCommon.History.Add(AscCommonExcel.g_oUndoRedoWorkbook, AscCH.historyitem_Workbook_ChangeColorScheme, null,
 			null, new AscCommonExcel.UndoRedoData_ClrScheme(this.theme.themeElements.clrScheme, scheme));
 		this.theme.changeColorScheme(scheme);
@@ -5063,13 +5211,13 @@
 		this.lastFindCells = {};
 	};
 	Workbook.prototype.findCellText = function (options, searchEngine) {
-		var ws = this.getActiveWs();
+		var ws = (options.wsIndex !== -1 && options.wsIndex != null && Asc.c_oAscSearchBy.Workbook !== options.scanOnOnlySheet) ? (this.getWorksheet(options.wsIndex) || this.getActiveWs()) : this.getActiveWs();
 		var result = ws.findCellText(options, searchEngine), result2 = null;
 		if (Asc.c_oAscSearchBy.Workbook === options.scanOnOnlySheet) {
 			// Search on workbook
 			var key = result && (result.col + "-" + result.row);
 			if (!key || (options.isEqual(this.lastFindOptions) && this.lastFindCells[key])) {
-				// Мы уже находили данную ячейку, попробуем на другом листе
+				// We have already found this cell, let's try on another sheet
 				var i, active = this.getActive(), start = 0, end = this.getWorksheetCount();
 				var inc = options.scanForward ? +1 : -1;
 				for (i = active + inc; i < end && i >= start; i += inc) {
@@ -5083,7 +5231,7 @@
 					}
 				}
 				if (!result2 || searchEngine) {
-					// Мы дошли до конца или начала (в зависимости от направления, теперь пойдем до активного)
+					// We reached the end or the beginning (depending on the direction, now we will go to the active one)
 					if (options.scanForward) {
 						i = 0;
 						end = active;
@@ -5777,6 +5925,11 @@
 		return res;
 	};
 
+	Workbook.prototype.isOpenDocumentSource = function () {
+		let fileType = this.sourceFileType;
+		return fileType === Asc.c_oAscFileType.ODS || fileType === Asc.c_oAscFileType.FODS ||
+			fileType === Asc.c_oAscFileType.OTS;
+	};
 	Workbook.prototype.getPrintOptionsJson = function () {
 		var res = [];
 		for(var i = 0; i < this.aWorksheets.length; ++i) {
@@ -5817,7 +5970,7 @@
 			} else {
 				ws = this.getActiveWs();
 				range = AscCommonExcel.g_oRangeCache.getAscRange(sRange);
-				//может быть именованный диапазон
+				// may be a named range
 				if (!range) {
 					var dN = this.dependencyFormulas.getDefNameByName(sRange, ws.getId());
 					if (dN && dN.parsedRef) {
@@ -5904,16 +6057,16 @@
 	};
 
 	//*****external links*****
-	//при открытии ждём ссылок в виде [1]Sheet1!A1:A2, но если пользователь введёт такую ссылку, то текст самой ссылки будет уже "1", а индекс самой ссылки увеличится length + 1
-	//далее отображаем в таком виде в зависимости от самой ссылки 'https://s3.amazonaws.com/xlsx/[ExternalLinksDestination.xlsx]Sheet1'!A1:A2
-	//при вводе с клавиатуры сложнее - мс пропускает ссылки в достаточно странном виде 'abracadabra1://abracadabra2:[file.abracadabra3]Sheet1'!A1:A2
+	// on open we expect references in the form [1]Sheet1!A1:A2, but if the user enters such a reference, the text of the reference itself will be "1", and the index of the reference itself will increase by length + 1
+	// then we display it in this form depending on the reference itself 'https://s3.amazonaws.com/xlsx/[ExternalLinksDestination.xlsx]Sheet1'!A1:A2
+	// keyboard input is harder - ms accepts references in a rather strange form 'abracadabra1://abracadabra2:[file.abracadabra3]Sheet1'!A1:A2
 	Workbook.prototype.getExternalLinkByIndex = function (index, needSplit) {
 		var res = this.externalReferences && this.externalReferences[index];
 		if (needSplit && res) {
-			//разбиваем на имя и путь
-			//ms обрабатывает http:/https:/ftp: и любая конструкция до : -  ..test..:
-			//предполагаем, что здесь уже лежит ссылка в грамотном виде
-			//ищем последний слэш или двоеточие и разделяем на части
+			// splitting into name and path
+			// ms handles http:/https:/ftp: and any construct up to : -  ..test..:
+			// we assume that a well-formed reference is already here
+			// looking for the last slash or colon and splitting into parts
 			res = res.Id;
 			var lastSlash = "/";
 			var checkPrefix = "file:///";
@@ -6070,7 +6223,7 @@
 	};
 
 	Workbook.prototype.removeExternalReferences = function (arr) {
-		//пока предполагаю, что здесь будет массив asc_CExternalReference
+		// for now assuming that an array of asc_CExternalReference will be here
 		if (arr) {
 			var isChanged = false;
 			AscCommon.History.Create_NewPoint();
@@ -6079,11 +6232,11 @@
 				var eRIndex = this.getExternalLinkIndexByName(arr[i].externalReference.Id);
 				if (eRIndex != null) {
 
-					//TODO при undo кладутся в массив в обратном порядке - нужно всегда в одном порядке добавлять
+					// TODO on undo they are put into the array in reverse order - they should always be added in the same order
 					this.removeExternalReference(eRIndex, true);
 					isChanged = true;
 
-					//TODO нужно заменить все ячейки просто значениями, где есть формулы, которые ссылаются на эту книгу
+					// TODO need to replace with plain values all cells that have formulas referring to this workbook
 					for (var j in arr[i].externalReference.worksheets) {
 						var removedSheet = arr[i].externalReference.worksheets[j];
 						if (removedSheet) {
@@ -6093,7 +6246,7 @@
 								if (parsed) {
 									var cell = parsed.parent;
 									if (cell && cell.nCol != null && cell.nRow != null) {
-										//нужно удалить формулу из этой ячейки
+										// need to remove the formula from this cell
 										parsed.ws._getCellNoEmpty(cell.nRow, cell.nCol, function(cell) {
 											var valueData = cell.getValueData();
 											valueData.formula = null;
@@ -6260,7 +6413,7 @@
 	};
 
 	Workbook.prototype.getExternalReferenceSheetsFromZip = function (stream) {
-		//TODO зачитать sharedStrings
+		// TODO read sharedStrings
 		const wb = this;
 		const oApi = Asc.editor;
 		if (!stream || !(oApi && oApi["asc_isSupportFeature"]("ooxml"))) {
@@ -6321,7 +6474,7 @@
 				var wsParts = [];
 
 				wbXml.sheets.forEach(function (wbSheetXml) {
-					//TODO нужно отсеять только необходимые листы
+					// TODO need to filter out only the necessary sheets
 					if (null !== wbSheetXml.id && wbSheetXml.name) {
 						var wsPart = wbPart.getPartById(wbSheetXml.id);
 						wsParts.push({wsPart: wsPart, id: wbSheetXml.id, name: wbSheetXml.name, bHidden: wbSheetXml.bHidden, sheetId: wbSheetXml.sheetId});
@@ -6329,7 +6482,7 @@
 				});
 
 				wsParts.forEach(function (wbSheetXml) {
-					//TODO нужно отсеять только необходимые дипапазоны
+					// TODO need to filter out only the necessary ranges
 					if (null !== wbSheetXml.id && wbSheetXml.name) {
 						var wsPart = wbSheetXml.wsPart;
 						var contentSheetXml = wsPart && wsPart.getDocumentContent();
@@ -6386,13 +6539,13 @@
 					xmlParserContext.InitOpenManager.tmp = tmp;
 
 					sheetDataElem.reader.setState(sheetDataElem.state);
-					//TODO пересмотреть фунцию fromXml
+					// TODO reconsider the fromXml function
 					sheetData.fromXml2(sheetDataElem.reader);
 
 					if (!bNoBuildDep) {
-						//TODO возможно стоит делать это в worksheet после полного чтения
+						// TODO maybe this should be done in worksheet after the full read
 						//***array-formula***
-						//добавление ко всем ячейкам массива головной формулы
+						// adding the array's head formula to all cells
 						for (var j = 0; j < tmp.formulaArray.length; j++) {
 							var curFormula = tmp.formulaArray[j];
 							var ref = curFormula.ref;
@@ -6433,7 +6586,7 @@
 	};
 
 	Workbook.prototype.removeExternalReferenceBySheet = function (sheetId) {
-		//пока предполагаю, что здесь будет массив asc_CExternalReference
+		// for now assuming that an array of asc_CExternalReference will be here
 		let index = this.getExternalLinkIndexBySheetId(sheetId);
 		if (index !== null) {
 			let eR = this.externalReferences[index - 1];
@@ -6441,7 +6594,7 @@
 			this.removeExternalReference(index, true);
 
 			// if (eR.SheetNames.length === 1) {
-			// 	//удаляем ссылку
+			// 	// removing the reference
 			// 	this.removeExternalReference(index, true);
 			// } else {
 			// 	let to = eR.clone();
@@ -6531,7 +6684,7 @@
 
 	Workbook.prototype.checkUserProtectedRangeName = function (name) {
 		var res = c_oAscDefinedNameReason.OK;
-		//TODO пересмотреть проверку на rx_defName
+		// TODO reconsider the check for rx_defName
 		if (!AscCommon.rx_protectedRangeName.test(name.toLowerCase()) || name.length > g_nDefNameMaxLength) {
 			return c_oAscDefinedNameReason.WrongName;
 		}
@@ -6731,7 +6884,7 @@
 			if (oPastedLinkInfo) {
 				if (oPastedLinkInfo.type === -1) {
 					const pasteSheetLinkName = oPastedLinkInfo.sheet;
-					//необходимо положить нужные данные в SheetDataSet
+					// need to put the required data into SheetDataSet
 					oMainExternalReference = this.externalReferences[oPastedLinkInfo.index - 1];
 					if (oMainExternalReference) {
 						oMainExternalReference.updateSheetData(pasteSheetLinkName, oPastedWS, arrRanges);
@@ -6847,7 +7000,7 @@
 					oHistoryRange = to;
 				AscCommon.History.Add(AscCommonExcel.g_oUndoRedoWorksheet, AscCH.historyitem_Worksheet_ChangeMerge, oThis.getId(), oHistoryRange, new UndoRedoData_FromTo(new UndoRedoData_BBox(from), new UndoRedoData_BBox(to)));
 			}
-			//расширяем границы
+			// expanding the boundaries
 			if(null != to){
 				var maxRow = gc_nMaxRow0 !== to.r2 ? to.r2 : to.r1;
 				var maxCol = gc_nMaxCol0 !== to.c2 ? to.c2 : to.c1;
@@ -6877,7 +7030,7 @@
 				data.Ref = oThis.getRange3(to.r1, to.c1, to.r2, to.c2);
 			else if (oChangeParam && oChangeParam.removeStyle && null != data.Ref)
 				data.Ref.cleanFormat();
-			//расширяем границы
+			// expanding the boundaries
 			if(null != to){
 				var maxRow = gc_nMaxRow0 !== to.r2 ? to.r2 : to.r1;
 				var maxCol = gc_nMaxCol0 !== to.c2 ? to.c2 : to.c1;
@@ -6917,16 +7070,16 @@
 
 		this.PagePrintOptions = new Asc.asc_CPageOptions(this);
 		//***array-formula***
-		//TODO пересмотреть. нужно для того, чтобы хранить ссылку на parserFormula главной ячейки при проходе по range массива
+		// TODO reconsider. needed to store a reference to the parserFormula of the main cell while iterating over the range of the array
 		this.formulaArrayLink = null;
 
 		this.lastFindOptions = null;
 
-		//чтобы разделять ситуации, когда группы скрываются/открываются из меню(в данном случае не скрываются внутренние группы)
-		//и ситуацию, когда группы скрываются/открываются при скрытии строк/столбцов(все внутренние группы скрываются)
-		//этот флаг проставляются в true при скрытии групп из меню группировки(нажатие на +/- и скрытие целиком всего уровня)
-		//в данном случае не нужно при скрытии строк делать setCollapsed(из-за внутренних групп) и заносить данные в историю
-		//во всех остальных ситуациях это делать необходимо
+		// to distinguish the situations when groups are hidden/shown from the menu (in this case the inner groups are not hidden)
+		// and the situation when groups are hidden/shown when hiding rows/columns (all inner groups are hidden)
+		// this flag is set to true when hiding groups from the grouping menu (clicking +/- and hiding the entire level)
+		// in this case there is no need to call setCollapsed when hiding rows (because of inner groups) and to put data into history
+		// in all other situations this must be done
 		this.bExcludeCollapsed = false;
 
 		this.oNumFmtsOpen = {};
@@ -6993,6 +7146,31 @@
 	Worksheet.prototype.getColDataLength = function() {
 		return this.cellsByCol.length;
 	};
+	// A chart sheet (xl/chartsheets in xlsx) is opened as a sheet without cells whose only drawing is a
+	// chart in an absolute anchor, the anchor Excel writes for chart sheets. ODS has no chart sheets, its
+	// charts anchored to the page come in absolute anchors too.
+	Worksheet.prototype.isChartSheet = function() {
+		if (this.Drawings.length !== 1 || this.workbook.isOpenDocumentSource()) {
+			return false;
+		}
+		let drawing = this.Drawings[0];
+		if (drawing.Type !== AscCommon.c_oAscCellAnchorType.cellanchorAbsolute || !drawing.graphicObject ||
+			drawing.graphicObject.getObjectType() !== AscDFH.historyitem_type_ChartSpace) {
+			return false;
+		}
+		// A cell typed in and cleared or undone stays in the storage, empty: look for one that is not.
+		// The search stops at the first such cell.
+		let hasCells = false;
+		if (this.getColDataLength() > 0) {
+			this._forEachCell(function (cell) {
+				if (!cell.isEmpty()) {
+					hasCells = true;
+					return true;
+				}
+			});
+		}
+		return !hasCells;
+	};
 	//returns minimal range containing all no empty cells
 	Worksheet.prototype.getMinimalRange = function() {
 		var oRange = null;
@@ -7034,7 +7212,7 @@
 		}
 	};
 	Worksheet.prototype.generateFontMap=function(oFontMap){
-		//пробегаемся по Drawing
+		// iterating over Drawing
 		for(var i = 0, length = this.Drawings.length; i < length; ++i)
 		{
 			var drawing = this.Drawings[i];
@@ -7042,7 +7220,7 @@
 				drawing.getAllFonts(oFontMap);
 		}
 
-		//пробегаемся по header/footer
+		// iterating over header/footer
 		if(this.headerFooter){
 			this.headerFooter.getAllFonts(oFontMap);
 		}
@@ -7145,7 +7323,7 @@
 		}
 
 		for (i = 0; i < wsFrom.aSlicers.length; ++i) {
-			//пока только для таблиц
+			// for now only for tables
 			var _slicer = wsFrom.aSlicers[i];
 			var _table = _slicer.getTableSlicerCache();
 			var pivotCache = _slicer.getPivotCache();
@@ -7194,13 +7372,10 @@
 
 		// Copy allFormulasCountMap only for same-workbook copy
 		// For cross-workbook copy, it will be regenerated with new indexes
-		if (AscCommonExcel.bIsSupportDynamicArrays && wsFrom.dynamicArrayManager && wsFrom.dynamicArrayManager.allFormulasCountMap) {
+		if (AscCommonExcel.bIsSupportDynamicArrays && wsFrom.dynamicArrayManager) {
 			var isCrossWorkbookCopy = (wsFrom.workbook !== this.workbook);
 			if (!isCrossWorkbookCopy) {
-				this.dynamicArrayManager.allFormulasCountMap = {};
-				for (var cmIndex in wsFrom.dynamicArrayManager.allFormulasCountMap) {
-					this.dynamicArrayManager.allFormulasCountMap[cmIndex] = wsFrom.dynamicArrayManager.allFormulasCountMap[cmIndex];
-				}
+				this.dynamicArrayManager.copyCountMapFrom(wsFrom.dynamicArrayManager);
 			}
 		}
 
@@ -7241,7 +7416,7 @@
 				}
 
 				if(renameSheetMap && AscCommon.History.Is_On()) {
-					//пишем в историю для того, чтобы для случая redo не делать отложенное действия для всех листов
+					// writing to history so that in the redo case we do not have to make a deferred action for all sheets
 					var _oldF = parsed.Formula;
 					parsed.parse(null, null, null, null, renameSheetMap);
 					var _newF = parsed.Formula;
@@ -7313,15 +7488,7 @@
 					if (dynamicProps) {
 						if (dynamicProps.cmIndex != null) {
 							parsed.setCm(dynamicProps.cmIndex);
-							// Update allFormulasCountMap for the new index
-							if (!t.dynamicArrayManager.allFormulasCountMap) {
-								t.dynamicArrayManager.allFormulasCountMap = {};
-							}
-							if (!t.dynamicArrayManager.allFormulasCountMap[dynamicProps.cmIndex]) {
-								t.dynamicArrayManager.allFormulasCountMap[dynamicProps.cmIndex] = 1;
-							} else {
-								t.dynamicArrayManager.allFormulasCountMap[dynamicProps.cmIndex]++;
-							}
+							t.dynamicArrayManager.addDynamicFormula(dynamicProps.cmIndex);
 						}
 						if (dynamicProps.vmIndex != null && beforeSpillRange) {
 							parsed.setVm(dynamicProps.vmIndex);
@@ -7431,7 +7598,7 @@
 
 		// Sheet Views
 		if (0 === this.sheetViews.length) {
-			// Даже если не было, создадим
+			// Even if there was none, we will create it
 			this.sheetViews.push(new AscCommonExcel.asc_CSheetViewSettings());
 		}
 		//this.setTableFormulaAfterOpen();
@@ -7482,7 +7649,7 @@
 		} else if (range && range.isNull && range.isNull()) {
 			return;
 		} else if (range.ranges && range.getUnionRange) {
-			//объединяю в один
+			// merging into one
 			range = new AscCommonExcel.MultiplyRange([range.getUnionRange()]);
 		}
 		if (this.updateConditionalFormattingRange) {
@@ -7674,6 +7841,26 @@
 						if (!oRule.dxf) {
 							continue;
 						}
+						let doExpression = function () {
+							bboxCf = oRule.getBBox();
+							compareFunction = getCacheFunction(oRule, (function(rule, formulaCF, formulaParent, rowLT, colLT) {
+								return function(row, col) {
+									var offset = new AscCommon.CellBase(row - rowLT, col - colLT);
+									var bboxCell = new Asc.Range(col, row, col, row);
+									var res = formulaCF && formulaCF.getValue(t, formulaParent, bboxCell, offset, true);
+									if (res && res.tocBool) {
+										res = res.tocBool();
+										if (res && res.toBool) {
+											return res.toBool();
+										}
+									}
+									return false;
+								};
+							})(oRule, oRule.aRuleElements[0],
+								new AscCommonExcel.CConditionalFormattingFormulaParent(t, oRule, true),
+								bboxCf ? bboxCf.r1 : 0, bboxCf ? bboxCf.c1 : 0));
+						};
+
 						switch (oRule.type) {
 							case Asc.ECfType.duplicateValues:
 							case Asc.ECfType.uniqueValues:
@@ -7726,6 +7913,9 @@
 									})(oRule, operator,
 										new AscCommonExcel.CConditionalFormattingFormulaParent(this, oRule, true),
 										bboxCf ? bboxCf.r1 : 0, bboxCf ? bboxCf.c1 : 0));
+								} else if (oRule.aRuleElements && oRule.aRuleElements[0] && oRule.aRuleElements[0]._f && !oRule.aRuleElements[1]) {
+									doExpression();
+									break;
 								} else {
 									compareFunction = (function(rule, operator, v1) {
 										return function(row, col) {
@@ -7845,23 +8035,7 @@
 								}
 								break;
 							case Asc.ECfType.expression:
-								bboxCf = oRule.getBBox();
-								compareFunction = getCacheFunction(oRule, (function(rule, formulaCF, formulaParent, rowLT, colLT) {
-									return function(row, col) {
-										var offset = new AscCommon.CellBase(row - rowLT, col - colLT);
-										var bboxCell = new Asc.Range(col, row, col, row);
-										var res = formulaCF && formulaCF.getValue(t, formulaParent, bboxCell, offset, true);
-										if (res && res.tocBool) {
-											res = res.tocBool();
-											if (res && res.toBool) {
-												return res.toBool();
-											}
-										}
-										return false;
-									};
-								})(oRule, oRule.aRuleElements[0],
-									new AscCommonExcel.CConditionalFormattingFormulaParent(this, oRule, true),
-									bboxCf ? bboxCf.r1 : 0, bboxCf ? bboxCf.c1 : 0));
+								doExpression();
 								break;
 							default:
 								break;
@@ -8210,10 +8384,10 @@
 			t._removeCell(null, null, cell);
 		});
 
-		//ms не удаляет collapsed с удаляемой строки, он наследует это свойство следующей
+		// ms does not remove collapsed from the row being deleted, it passes this property to the next one
 		if(collapsedInfo !== null && lastRowIndex === stop) {
 			this._getRow(stop + 1, function(row) {
-				//TODO проверить!!!
+				// TODO check!!!
 				//if(collapsedInfo >= row.getOutlineLevel()) {
 					//row.setCollapsed(true);
 					t.setCollapsedRow(true, null, row);
@@ -8395,7 +8569,7 @@
 
 		if(collapsedInfo !== null && lastRowIndex === stop) {
 			var curCol = this._getCol(stop + 1);
-			//TODO проверить!!!
+			// TODO check!!!
 			if(curCol /*&& collapsedInfo >= curCol.getOutlineLevel()*/) {
 				t.setCollapsedCol(true, null, curCol);
 			}
@@ -8532,7 +8706,7 @@
 		return this.workbook.getDefaultSize();
 	};
 	Worksheet.prototype.getBaseColWidth = function () {
-		return this.oSheetFormatPr.nBaseColWidth || 8; // Число символов для дефалтовой ширины (по умолчинию 8)
+		return this.oSheetFormatPr.nBaseColWidth || 8; // Number of characters for the default width (8 by default)
 	};
 	Worksheet.prototype.charCountToModelColWidth = function (count) {
 		return this.workbook.charCountToModelColWidth(count);
@@ -8545,7 +8719,7 @@
 	};
 	Worksheet.prototype.getColWidth=function(index){
 		//index 0 based
-		//Результат в пунктах
+		// Result in points
 		var col = this._getColNoEmptyWithAll(index);
 		if(null != col && null != col.width)
 			return col.width;
@@ -8722,7 +8896,7 @@
 			}
 		}
 	};
-	//TODO если collapsed не будет выставляться и заносится, удалить
+	// TODO if collapsed is not going to be set and recorded, delete
 	Worksheet.prototype.setCollapsedCol = function (bCollapse, colIndex, curCol) {
 		var oThis = this;
 		var fProcessCol = function(col){
@@ -8871,9 +9045,9 @@
 		}
 	};
 	Worksheet.prototype.getDefaultHeight=function(){
-		// ToDo http://bugzilla.onlyoffice.com/show_bug.cgi?id=19666 (флага CustomHeight нет)
+		// ToDo http://bugzilla.onlyoffice.com/show_bug.cgi?id=19666 (there is no CustomHeight flag)
 		var dRes = null;
-		// Нужно возвращать выставленную, только если флаг CustomHeight = true
+		// Need to return the set value only if the CustomHeight flag = true
 		if(null != this.oSheetFormatPr.oAllRow && this.oSheetFormatPr.oAllRow.getCustomHeight())
 			dRes = this.oSheetFormatPr.oAllRow.h;
 		return dRes;
@@ -9015,7 +9189,7 @@
 			};
 			if(0 == _start && gc_nMaxRow0 == _stop)
 			{
-				// ToDo реализовать скрытие всех строк!
+				// ToDo implement hiding all rows!
 			}
 			else
 			{
@@ -9039,7 +9213,7 @@
 					});
 				}
 
-				if(startIndex !== null)//заносим последние строки
+				if(startIndex !== null)// recording the last rows
 				{
 					updateRange = new Asc.Range(0, startIndex, gc_nMaxCol0, endIndex);
 					AscCommon.History.Add(AscCommonExcel.g_oUndoRedoWorksheet, AscCH.historyitem_Worksheet_RowHide, oThis.getId(),updateRange, new UndoRedoData_FromToRowCol(bHidden, startIndex, endIndex));
@@ -9173,7 +9347,7 @@
 		return this.getRange3(r1, c1, r1, c1);
 	};
 	Worksheet.prototype.getRange=function(cellAdd1, cellAdd2){
-		//Если range находится за границами ячеек расширяем их
+		// If the range is outside the cell boundaries, expand them
 		var nRow1 = cellAdd1.getRow0();
 		var nCol1 = cellAdd1.getCol0();
 		var nRow2 = cellAdd2.getRow0();
@@ -9541,7 +9715,7 @@
 			bbox.setOffset(offset);
 			wsTo.mergeManager.add(bbox, elem.data);
 		}
-		//todo сделать для пересечения
+		// todo do it for intersection
 		if (!copyRange || null === intersection) {
 			for (i = 0; i < prepared.hyperlinks.length; i++) {
 				elem = prepared.hyperlinks[i];
@@ -9560,12 +9734,12 @@
 		AscCommon.History.LocalChange = false;
 	};
 	Worksheet.prototype._moveCleanRanges = function(oBBoxFrom, oBBoxTo, copyRange, wsTo) {
-		//удаляем to через историю, для undo
+		// deleting to via history, for undo
 		var cleanRanges = this._prepareMoveRangeGetCleanRanges(oBBoxFrom, oBBoxTo, wsTo);
 		for (var i = 0; i < cleanRanges.length; i++) {
 			var range = cleanRanges[i];
 			range.cleanAll();
-			//выставляем для slave refError
+			// setting refError for slave
 			if (!copyRange)
 				this.workbook.dependencyFormulas.deleteNodes(wsTo.getId(), range.getBBox0());
 		}
@@ -9672,13 +9846,13 @@
 				moveCells(copyRange, oBBoxFrom.c1 + i, oBBoxTo.c1 + i, oBBoxFrom.r1, oBBoxTo.r1, oBBoxFrom.r2 - oBBoxFrom.r1 + 1);
 			}
 		}
-		// ToDo возможно нужно уменьшить диапазон обновления
+		// ToDo maybe the update range needs to be reduced
 		AscCommon.History.Add(AscCommonExcel.g_oUndoRedoWorksheet, AscCH.historyitem_Worksheet_MoveRange,
 			this.getId(), new Asc.Range(0, 0, gc_nMaxCol0, gc_nMaxRow0),
 			new UndoRedoData_FromTo(new UndoRedoData_BBox(oBBoxFrom), new UndoRedoData_BBox(oBBoxTo), copyRange, wsTo.getId()));
 		if(moveToOtherSheet) {
-			//сделано для того, чтобы происходил пересчет/обновление данных на другом листе
-			//таким образом заносим диапазон обновления в UpdateRigions
+			// done so that recalculation/data update happens on the other sheet
+			// thus we put the update range into UpdateRigions
 			AscCommon.History.Add(AscCommonExcel.g_oUndoRedoWorksheet, AscCH.historyitem_Worksheet_Null, wsTo.getId(), oBBoxTo, new UndoRedoData_FromTo(null, null));
 		}
 
@@ -9721,7 +9895,7 @@
 					AscCommon.History.TurnOn();
 				} else {
 					//***array-formula***
-					//TODO возможно стоит это делать в dependencyFormulas.move
+					// TODO maybe this should be done in dependencyFormulas.move
 					if(arrayFormula) {
 						if(isFirstCellArray) {
 							newFormula = oThis._moveCellsFormula(cell, formula, cellWithFormula, copyRange, oBBoxFrom, wsTo);
@@ -9812,7 +9986,7 @@
 		return true;
 	};
 	Worksheet.prototype._shiftCellsLeft=function(oBBox){
-		//todo удаление когда есть замерженые ячейки
+		// todo deletion when there are merged cells
 		var t = this;
 		var nLeft = oBBox.c1;
 		var nRight = oBBox.c2;
@@ -9856,7 +10030,7 @@
 		if (this.workbook.handlers) {
 			this.workbook.handlers.trigger("changeDocument", AscCommonExcel.docChangedType.sheetContent, this, null, this.getId());
 		}
-		//todo проверить не уменьшились ли границы таблицы
+		// todo check whether the table boundaries have shrunk
 	};
 	Worksheet.prototype._shiftCellsUp=function(oBBox){
 		var t = this;
@@ -9899,7 +10073,7 @@
 		if (this.workbook.handlers) {
 			this.workbook.handlers.trigger("changeDocument", AscCommonExcel.docChangedType.sheetContent, this, null, this.getId());
 		}
-		//todo проверить не уменьшились ли границы таблицы
+		// todo check whether the table boundaries have shrunk
 	};
 	Worksheet.prototype._shiftCellsRight=function(oBBox, displayNameFormatTable){
 		var nLeft = oBBox.c1;
@@ -10026,8 +10200,8 @@
 		this.workbook.dependencyFormulas.notifyChanged(renameRes.changed);
 		AscCommon.History.Add(AscCommonExcel.g_oUndoRedoWorksheet, AscCH.historyitem_Worksheet_ShiftCellsBottom, this.getId(), oActualRange, new UndoRedoData_BBox(oBBox));
 
-		//пока перенес добавление только последней строки(в данном случае порядок занесения в истрию должен быть именно в таком порядке)
-		//TODO возможно стоит полностью перенести сюда обработку для ф/т и а/ф
+		// for now moved over only the addition of the last row (in this case the order of recording into history must be exactly this)
+		// TODO maybe the handling for formatted tables and autoshapes should be fully moved here
 		if (!this.workbook.bUndoChanges && undefined !== displayNameFormatTable) {
 			redrawTablesArr = this.autoFilters.insertRows("insCell", oBBox, c_oAscInsertOptions.InsertCellsAndShiftDown,
 				displayNameFormatTable);
@@ -10049,7 +10223,7 @@
 	};
 	Worksheet.prototype._BuildDependencies=function(cellRange){
 		/*
-		 Построение графа зависимостей.
+		 Building the dependency graph.
 		 */
 		var ca;
 		for (var i in cellRange) {
@@ -10235,7 +10409,7 @@
 	};
 	Worksheet.prototype._expandRangeByMergedGetOuter = function(range){
 		var aOuter = [];
-		//смотрим только границы
+		// looking only at the boundaries
 		this._expandRangeByMergedAddToOuter(aOuter, range, this.mergeManager.get(new Asc.Range(range.c1, range.r1, range.c1, range.r2)));
 		if(range.c1 != range.c2)
 		{
@@ -10347,7 +10521,7 @@
 						isChange = true;
 					}
 
-					//необходимо ещё сдвинуть _f
+					// also need to shift _f
 					if ((offset.row < 0 || offset.col < 0) && _elem && _elem._f && range.containsRange(_elem._f)) {
 						_elem.f = null;
 						_elem._f = null;
@@ -10385,8 +10559,8 @@
 				wsFrom = this;
 			}
 
-			//TODO проверить, необходимо ли чистить?
-			//чистим ту область, куда переносим
+			// TODO check whether clearing is necessary?
+			// clearing the area we are moving to
 			//wsTo.removeSparklineGroup
 
 			wsFrom.aSparklineGroups.forEach(function (val) {
@@ -10411,7 +10585,7 @@
 							}
 						} else {
 							if (oBBoxFrom.containsRange(cloneElem.sqRef)) {
-								//тут необходимо добавить новый спакрлайн на новом листе
+								// here a new sparkline needs to be added on the new sheet
 								moveOnNewSheet = true;
 								cloneElem.sqRef.setOffset(offset);
 								aSparkLinesToSheet.push(cloneElem);
@@ -10419,7 +10593,7 @@
 							}
 						}
 
-						//необходимо ещё сдвинуть _f
+						// also need to shift _f
 						if (_elem && _elem._f && cloneElem._f) {
 							if (wsTo === wsFrom) {
 								if (cloneElem._f.intersection(oBBoxFrom)) {
@@ -10430,8 +10604,8 @@
 										_isChangeF = true;
 									} else {
 
-										//при перемещении есть такой нюанс - если перемещаем последнюю ячейку формулы вниз(вверх аналогично для первой строки) + не затрагиваем весь диапазон формулы
-										//то формулу растягиваем до перемещаемой ячейки
+										// when moving there is this nuance - if we move the last cell of a formula down (up similarly for the first row) + do not affect the whole formula range
+										// then we stretch the formula up to the moved cell
 
 										var bColF = cloneElem._f.c1 === cloneElem._f.c2;
 										if (bColF) {
@@ -10465,7 +10639,7 @@
 								}
 							} else {
 								if (isMove) {
-									//если реальный перенос внутри книги, а не копирование/вставка
+									// if this is a real move within the workbook, not copy/paste
 									if (oBBoxFrom.containsRange(cloneElem._f)) {
 										cloneElem._f.setOffset(offset);
 										if (wsTo.sName !== cloneElem._f.sheet) {
@@ -10498,7 +10672,7 @@
 							wsFrom.removeSparklines(oBBoxFrom);
 						}
 
-						//если, допустим, перенесли все спарклайны на другой лист, то необходимо удалить группы здесь и добавить новую группы
+						// if, say, all sparklines were moved to another sheet, the groups here must be deleted and a new group added
 						if (aSparklines.length !== 0) {
 							val.setSparklines(aSparklines, true, true);
 						}
@@ -10583,7 +10757,7 @@
 		if (this.TableParts && this.TableParts.length) {
 			for (var i = 0; i < this.TableParts.length; i++) {
 				var table = this.TableParts[i];
-				//TODO пока заменяем при открытии на TotalsRowFormula
+				// TODO for now on open we replace with TotalsRowFormula
 				table.checkTotalRowFormula(this);
 			}
 		}
@@ -12084,15 +12258,15 @@
 		this.bIgnoreWriteFormulas = val;
 	};
 	Worksheet.prototype.checkShiftArrayFormulas = function (range, offset) {
-		//проверка на частичный сдвиг формулы массива
-		//проверка на внутренний сдвиг
+		// check for a partial shift of an array formula
+		// check for an internal shift
 		var res = true;
 
 		var isHor = offset && offset.col;
 		var isDelete = offset && (offset.col < 0 || offset.row < 0);
 
 		var checkRange = function(formulaRange) {
-			//частичное выделение при удалении столбца/строки
+			// partial selection when deleting a column/row
 			if(isDelete && formulaRange.intersection(range) && !range.containsRange(formulaRange)) {
 				return false;
 			}
@@ -12167,8 +12341,8 @@
 				}
 			}
 		}
-		//TODO не учитываются настройки для всей строки
-		//по this.rowsData.indexB ориентироваться не могу, поскольку при undo в большинстве случаев он остаётся неизменным
+		// TODO settings for the whole row are not taken into account
+		// cannot rely on this.rowsData.indexB, because on undo in most cases it stays unchanged
 		this.nRowsCount = Math.max(maxTableRow, this.cellsByColRowsCount/*, this.rowsData && this.rowsData.indexB ? this.rowsData.indexB : 0*/);
 	};
 	Worksheet.prototype.fromXLSB = function(stream, type, tmp, aCellXfs, fInitCellAfterRead) {
@@ -12203,8 +12377,8 @@
 
 	//need recalculate formulas after change rows
 	Worksheet.prototype.needRecalFormulas = function(start, stop) {
-		//TODO в данном случае необходим пересчёт только тез формул, которые зависят от данных строк + те, которые
-		// меняют своё значение в зависимости от скрытия/раскрыватия строк
+		// TODO in this case recalculation is needed only for those formulas that depend on the data of these rows + those that
+		// change their value depending on hiding/showing rows
 		var res = false;
 
 		if(this.AutoFilter && this.AutoFilter.isApplyAutoFilter()) {
@@ -12281,7 +12455,7 @@
 		var c1 = byRow ? columnRange.c1 : columnRange.c1;
 		var c2 = byRow ? columnRange.c2 : columnRange.c1;
 		ws.getRange3(r1, c1, r2, c2)._foreachNoEmpty(function(cell) {
-			//добавляем без цвета ячейку
+			// adding a cell without color
 			if (!cell) {
 				if (true !== alreadyAddColors[null]) {
 					alreadyAddColors[null] = true;
@@ -12327,7 +12501,7 @@
 			addCellColorsToArray(xfs);
 		});
 
-		//если один элемент в массиве, не отправляем его в меню
+		// if there is one element in the array, we do not send it to the menu
 		if (res.colors.length === 1 && !notCheckOneColor) {
 			res.colors = [];
 		}
@@ -12351,7 +12525,7 @@
 		}
 		var bAlreadyDel = false;
 		if (offset.row < 0 || offset.col < 0) {
-			//смотрим, не попал ли в выделение целиком
+			// checking whether it fell entirely into the selection
 			bAlreadyDel = this.deleteSortState(range);
 		}
 		if(!bAlreadyDel) {
@@ -12411,7 +12585,7 @@
 				return _res.toLocaleString();
 			}
 
-			//TODO если полная проверка, то выводим ошибки - если нет, то вовзращаем пустую строку
+			// TODO if it is a full check, we output errors - if not, we return an empty string
 			var result = "";
 			if (type === Asc.c_oAscFormulaArgumentType.number) {
 				_res = _res.tocNumber();
@@ -12510,14 +12684,14 @@
 			if (res) {
 				const maxArrayRowCount = 20;
 				const maxArrayColCount = 20;
-				//TODO рассчеты аргументов зависят от конкретных функций
-				//допустим, sum и acos - типа аргумента number, но результат для cellsRange3D разный
+				// TODO calculation of arguments depends on specific functions
+				// say, sum and acos - argument type is number, but the result for cellsRange3D differs
 
 				if (res.type === AscCommonExcel.cElementType.cell || res.type === AscCommonExcel.cElementType.cell3D) {
 					res = res.getValue();
 				}
 
-				//TODO если полная проверка, то выводим ошибки - если нет, то вовзращаем пустую строку
+				// TODO if it is a full check, we output errors - if not, we return an empty string
 				if (type === undefined || type === null || res.type === AscCommonExcel.cElementType.error) {
 					return {str: res.toLocaleString(), obj: res};
 				}
@@ -12600,7 +12774,7 @@
 		AscCommon.History.Create_NewPoint();
 		AscCommon.History.StartTransaction();
 
-		//TODO недостаточно ли вместо всей данной длинной структуры использовать только tableId(name) и columnName?
+		// TODO wouldn't it be enough to use only tableId(name) and columnName instead of this whole long structure?
 		var slicer = new window['Asc'].CT_slicer(this);
 		slicer.cacheDefinition = slicerCacheDefinition || null;
 		var isNewCache = slicer.init(name, obj_name, type, undefined, pivotTable);
@@ -12640,7 +12814,7 @@
 			if ((!this.workbook.bUndoChanges && !this.workbook.bRedoChanges) || doDelDefName)
 			{
 				var cache = slicerObj.obj.getCacheDefinition();
-				//удаляем именованный диапазон только если на данный кэш уже никто не ссылается
+				// deleting the named range only if nobody refers to this cache anymore
 				if (cache && null === this.workbook.getSlicersByCacheName(cache.name)) {
 					var defName = this.workbook.getDefinesNames(cache.name);
 					if (defName) {
@@ -12756,7 +12930,7 @@
 	Worksheet.prototype.getSlicersByTableName = function (val) {
 		var res = [];
 		for (var i = 0; i < this.aSlicers.length; i++) {
-			//пока сделал только для форматированных таблиц
+			// for now done only for formatted tables
 			var tableSlicerCache = this.aSlicers[i] && this.aSlicers[i].getTableSlicerCache();
 			if (tableSlicerCache && tableSlicerCache.tableId === val) {
 				res.push(this.aSlicers[i]);
@@ -12768,7 +12942,7 @@
 	Worksheet.prototype.getSlicersByTableColName = function (tableName, colName) {
 		var res = [];
 		for (var i = 0; i < this.aSlicers.length; i++) {
-			//пока сделал только для форматированных таблиц
+			// for now done only for formatted tables
 			var tableSlicerCache = this.aSlicers[i] && this.aSlicers[i].getTableSlicerCache();
 			if (tableSlicerCache && tableSlicerCache.tableId === tableName && tableSlicerCache.column === colName) {
 				res.push(this.aSlicers[i]);
@@ -13205,7 +13379,7 @@
 						this.clearDataValidation([oBBoxFrom], true);
 					}
 
-					//далее необходимо создать новые объекты на новом листе
+					// next we need to create the new objects on the new sheet
 					for (var i = 0; i < aDataValidations.length; i++) {
 						wsTo.addDataValidation(aDataValidations[i], true);
 					}
@@ -13392,16 +13566,16 @@
 			wsTo = this;
 		}
 		if (false === this.workbook.bUndoChanges && false === this.workbook.bRedoChanges) {
-			//чистим ту область, куда переносим
+			// clearing the area we are moving to
 			wsTo.clearConditionalFormattingRulesByRanges([oBBoxTo], oBBoxFrom);
 
 			if (!wsFrom) {
 				wsFrom = this;
 			}
 			wsFrom.forEachConditionalFormattingRules(function (_rule) {
-				//если клонируем - то добавляем новое правило со смещенным диапазоном пересечения
-				//если нет + если в пределах одного листа - меняем диапазона у текущего правила
-				//если на другой лист - меняем диапазон у текущего правила + создаём новое со смещенным диапазоном пересечения
+				// if cloning - we add a new rule with the shifted intersection range
+				// if not + if within one sheet - we change the range of the current rule
+				// if to another sheet - we change the range of the current rule + create a new one with the shifted intersection range
 
 				var isChanged = null;
 				var ruleRanges = _rule.ranges;
@@ -13426,7 +13600,7 @@
 					}
 				}
 				if (isChanged) {
-					//в случае клонирования фрагмента - создаём новое правило
+					// in the case of cloning a fragment - we create a new rule
 					var _newRule;
 					if (copyRange) {
 						_newRule = _rule.clone();
@@ -13506,7 +13680,7 @@
 			return null;
 		}
 
-		//todo закрепленные области
+		// todo frozen panes
 		var newVal;
 		if (range.c1 === 0 && range.r1 === 0) {
 			newVal = null;
@@ -13550,7 +13724,7 @@
 	};
 
 	Worksheet.prototype.setCustomSort = function(props, obj, doNotSortRange, cellCommentator, opt_range) {
-		//формируем sortState из настроек
+		// building sortState from the settings
 		var t = this;
 		var selection = opt_range ? opt_range : this.selectionRange.getLast();
 		var sortState = new AscCommonExcel.SortState();
@@ -13745,7 +13919,7 @@
 		var res = false;
 
 		if (this.sheetProtection && this.sheetProtection.getSheet()) {
-			//если тип не определен возвращаем защищен лист или нет
+			// if the type is not defined, we return whether the sheet is protected or not
 			res = true;
 			switch (type) {
 				case Asc.c_oAscSheetProtectType.objects:
@@ -13861,7 +14035,7 @@
 	};
 
 	Worksheet.prototype.checkProtectedRangesPassword = function (val, data, callback) {
-		//здесь првоеряем в тч при попытке ввода в ячейку
+		// here we also check, among other things, when attempting to enter into a cell
 		var t = this;
 		if (this.aProtectedRanges && this.aProtectedRanges.length) {
 			var aCheckHash = [];
@@ -13904,7 +14078,7 @@
 
 	Worksheet.prototype.checkProtectedRangeName = function (name) {
 		var res = c_oAscDefinedNameReason.OK;
-		//TODO пересмотреть проверку на rx_defName
+		// TODO reconsider the check for rx_defName
 		if (!AscCommon.rx_protectedRangeName.test(name.toLowerCase()) || name.length > g_nDefNameMaxLength) {
 			return c_oAscDefinedNameReason.WrongName;
 		}
@@ -14008,7 +14182,7 @@
 			var cellxfs = cell && cell.xfs;
 			var isLocked = cellxfs && cellxfs.asc_getLocked();
 			if (isLocked === false) {
-				//исключаем ячейку из общего диапазона
+				// excluding the cell from the overall range
 				var _range = new Asc.Range(cell.nCol, cell.nRow, cell.nCol, cell.nRow);
 				var newRange = [];
 				for (var i = 0; i < res.length; i++) {
@@ -14151,7 +14325,7 @@
 			return;
 		}
 		if (false === this.workbook.bUndoChanges && false === this.workbook.bRedoChanges) {
-			//чистим ту область, куда переносим
+			// clearing the area we are moving to
 			if (wsTo.aProtectedRanges && wsTo.aProtectedRanges.length) {
 				wsTo.aProtectedRanges.forEach(function (_protectedRange) {
 					t.tryClearProtectedRange(_protectedRange, [oBBoxTo]);
@@ -14164,9 +14338,9 @@
 
 			if (wsFrom.aProtectedRanges && wsFrom.aProtectedRanges.length) {
 				wsFrom.aProtectedRanges.forEach(function (pR) {
-					//если клонируем - то добавляем новый диапазон со смещенным диапазоном пересечения
-					//если нет + если в пределах одного листа - меняем диапазона у текущего правила
-					//если на другой лист - меняем диапазон у текущего + создаём новый со смещенным диапазоном пересечения
+					// if cloning - we add a new range with the shifted intersection range
+					// if not + if within one sheet - we change the range of the current rule
+					// if to another sheet - we change the range of the current one + create a new one with the shifted intersection range
 
 					var isChanged = null;
 					var _protectedSqref = pR.sqref;
@@ -14193,7 +14367,7 @@
 						}
 					}
 					if (isChanged) {
-						//в случае клонирования фрагмента - создаём новый
+						// in the case of cloning a fragment - we create a new one
 						var _newPr;
 						if (copyRange) {
 							if (wsFrom === wsTo) {
@@ -15259,6 +15433,14 @@
 	Cell.prototype.isNullText=function(){
 		return this.isNullTextString() && !this.formulaParsed;
 	};
+	// A blank member of a calculated array formula read from a file: it has no value and nothing calculates it until its
+	// array is recalculated (see setArrayFormulasOpen). Not a pure check: isNullTextString calculates a dirty cell first
+	// (callers like checkTypeCell have already done so); a cell whose calculation is skipped (recursion limit) stays
+	// dirty, and a cell being calculated is not one either.
+	Cell.prototype.isBlankArrayResult = function() {
+		return null != this.formulaParsed && !!this.formulaParsed.getArrayFormulaRef() && !this.getIsCalc() &&
+			this.isNullTextString() && !this.getIsDirty();
+	};
 	Cell.prototype.isEmptyTextString = function() {
 		this._checkDirty();
 		if(null != this.number || (null != this.text && "" != this.text))
@@ -15441,13 +15623,13 @@
 						new Asc.Range(this.nCol, this.nRow, this.nCol, this.nRow),
 						new UndoRedoData_CellSimpleData(this.nRow, this.nCol, DataOld, DataNew));
 		}
-		//sortDependency вызывается ниже AscCommon.History.Add(AscCH.historyitem_Cell_ChangeValue, потому что в ней может быть выставлен формат ячейки(если это текстовый, то принимая изменения формула станет текстом)
+		// sortDependency is called below AscCommon.History.Add(AscCH.historyitem_Cell_ChangeValue, because it may set the cell format (if it is text, then when accepting changes the formula will become text)
 		this.ws.workbook.sortDependency();
 		if (!this.ws.workbook.dependencyFormulas.isLockRecal()) {
 			this._adjustCellFormat();
 		}
 
-		//todo не должны удаляться ссылки, если сделать merge ее части.
+		// todo references must not be deleted if a part of it is merged.
 		if (this.isNullTextString() && !this.isFormula()) {
 			var cell = this.ws.getCell3(this.nRow, this.nCol);
 			cell.removeHyperlink();
@@ -15461,7 +15643,7 @@
 	};
 
 	Cell.prototype.checkRemoveExternalReferences=function(fNew, fOld) {
-		//1.проверяем, были ли ссылки на внешние данные
+		// 1. checking whether there were references to external data
 		let externalLinks;
 		let i;
 		if (fOld && (!fNew || fNew.Formula !== fOld.Formula) && fOld.outStack) {
@@ -15503,7 +15685,7 @@
 		}
 
 
-		//2. проверяем, каких ссылок не осталось в новых данных
+		// 2. checking which references are no longer present in the new data
 		if (externalLinks && fNew && fNew.outStack) {
 			for (i = 0; i < fNew.outStack.length; i++) {
 				if (fNew.outStack[i].externalLink) {
@@ -15521,7 +15703,7 @@
 			}
 		}
 
-		//3. проверям, не ссылаются ли на эти ссылки кто-то другой
+		// 3. checking whether anyone else refers to these references
 		if (externalLinks && fOld) {
 			let listenerId = fOld.getListenerId();
 
@@ -15559,7 +15741,7 @@
 			}
 		}
 
-		// //3. проверям, не ссылаются ли на эти ссылки кто-то другой
+		// //3. checking whether anyone else refers to these references
 		// if (externalLinks && fOld) {
 		// 	let listenerId = fOld.getListenerId();
 		// 	for (i in externalLinks) {
@@ -15567,7 +15749,7 @@
 		// 			let sheetId = externalLinks[i];
 		// 			let sheetContainer = fOld.wb && fOld.wb.dependencyFormulas && fOld.wb.dependencyFormulas.sheetListeners && fOld.wb.dependencyFormulas.sheetListeners[sheetId];
 		// 			if (sheetContainer && Object.keys(sheetContainer.cellMap).length === 0) {
-		// 				//если есть ссылки на внешние источники, необходимо их удалить
+		// 				// if there are references to external sources, they must be deleted
 		// 				this.ws && this.ws.workbook && this.ws.workbook.removeExternalReferenceBySheet(sheetId);
 		// 			}
 		// 		}
@@ -15594,8 +15776,8 @@
 		var newFP = null;
 		if (false == bIsTextFormat || (byRef && !isFirstArrayFormulaCell)) {
 			/*
-			 Устанавливаем значение в Range ячеек. При этом происходит проверка значения на формулу.
-			 Если значение является формулой, то проверяем содержиться ли в ячейке формула или нет, если "да" - то очищаем в графе зависимостей список, от которых зависит формула(masterNodes), позже будет построен новый. Затем выставляем флаг о необходимости дальнейшего пересчета, и заносим ячейку в список пересчитываемых ячеек.
+			 Sets the value in the Range of cells. The value is checked for being a formula.
+			 If the value is a formula, we check whether the cell contains a formula or not, if "yes" - we clear in the graph the list of nodes the formula depends on (masterNodes), a new one will be built later. Then we set the flag that further recalculation is needed, and put the cell into the list of cells to recalculate.
 			 */
 			if (null != val && val[0] == "=" && val.length > 1) {
 				//***array-formula***
@@ -15679,7 +15861,7 @@
 		if(AscCommon.History.Is_On() && false == DataOld.isEqual(DataNew)) {
 			AscCommon.History.Add(AscCommonExcel.g_oUndoRedoCell, AscCH.historyitem_Cell_ChangeValue, this.ws.getId(), new Asc.Range(this.nCol, this.nRow, this.nCol, this.nRow), new UndoRedoData_CellSimpleData(this.nRow, this.nCol, DataOld, DataNew));
 		}
-		//todo не должны удаляться ссылки, если сделать merge ее части.
+		// todo references must not be deleted if a part of it is merged.
 		if(this.isNullTextString())
 		{
 			var cell = this.ws.getCell3(this.nRow, this.nCol);
@@ -15869,7 +16051,7 @@
 			var oldStyleName = this.ws.workbook.CellStyles.getStyleNameByXfId(oRes.oldVal);
 			AscCommon.History.Add(AscCommonExcel.g_oUndoRedoCell, AscCH.historyitem_Cell_Style, this.ws.getId(), new Asc.Range(this.nCol, this.nRow, this.nCol, this.nRow), new UndoRedoData_CellSimpleData(this.nRow, this.nCol, oldStyleName, val));
 
-			// Выставляем стиль
+			// Setting the style
 			oStyle = this.ws.workbook.CellStyles.getStyleByXfId(oRes.newVal);
 			if (oStyle.ApplyFont)
 				this.setFont(oStyle.getFont());
@@ -15919,7 +16101,7 @@
 	Cell.prototype.setFont=function(val, bModifyValue){
 		if(false != bModifyValue)
 		{
-			//убираем комплексные строки
+			// removing complex strings
 			if(null != this.multiText && false == this.ws.workbook.bUndoChanges && false == this.ws.workbook.bRedoChanges)
 			{
 				var oldVal = null;
@@ -16075,6 +16257,14 @@
 		if(AscCommon.History.Is_On() && oRes.oldVal != oRes.newVal)
 			AscCommon.History.Add(AscCommonExcel.g_oUndoRedoCell, AscCH.historyitem_Cell_SetPivotButton, this.ws.getId(), new Asc.Range(this.nCol, this.nRow, this.nCol, this.nRow), new UndoRedoData_CellSimpleData(this.nRow, this.nCol, oRes.oldVal, oRes.newVal));
 	};
+	Cell.prototype.setCheckbox=function(val){
+		var oRes = this.ws.workbook.oStyleManager.setCheckbox(this, val);
+		if(AscCommon.History.Is_On() && oRes.oldVal != oRes.newVal)
+			AscCommon.History.Add(AscCommonExcel.g_oUndoRedoCell, AscCH.historyitem_Cell_SetCheckbox, this.ws.getId(), new Asc.Range(this.nCol, this.nRow, this.nCol, this.nRow), new UndoRedoData_CellSimpleData(this.nRow, this.nCol, oRes.oldVal, oRes.newVal));
+	};
+	Cell.prototype.getCheckbox=function(){
+		return !!(this.xfs && this.xfs.getCheckbox());
+	};
 	Cell.prototype.setStyle=function(xfs){
 		var oldVal = this.xfs;
 		this.setStyleInternal(xfs);
@@ -16124,8 +16314,8 @@
 	Cell.prototype.getValueForEdit2 = function() {
 		this._checkDirty();
 		var cultureInfo = AscCommon.g_oDefaultCultureInfo;
-		//todo проблема точности. в excel у чисел только 15 значащих цифр у нас больше.
-		//применяем форматирование
+		// todo precision problem. in excel numbers have only 15 significant digits, we have more.
+		// applying formatting
 		var oValueText = null;
 		var oValueArray = null;
 		var xfs = this.getCompiledStyle();
@@ -16133,7 +16323,7 @@
 			if (!((this.ws && this.ws.getSheetProtection() && this.xfs && this.xfs.getHidden() ||
 				(this.ws.isUserProtectedRangesIntersectionCell(this, null, null, Asc.c_oSerUserProtectedRangeType.View))))) {
 				this.processFormula(function (parsed) {
-					// ToDo если будет притормаживать, то завести переменную и не рассчитывать каждый раз!
+					// ToDo if it slows down, introduce a variable and do not calculate every time!
 					oValueText = "=" + parsed.assembleLocale(AscCommonExcel.cFormulaFunctionToLocale, true);
 				});
 			}
@@ -16166,7 +16356,7 @@
 								}
 								else if(oTargetFormat.bDateTime)
 								{
-									//Если число не подходит под формат даты возвращаем само число
+									// If the number does not fit the date format, return the number itself
 									if(false == oTargetFormat.isInvalidDateValue(nValue))
 									{
 										var bDate = oTargetFormat.bDate;
@@ -16331,7 +16521,7 @@
 		return new UndoRedoData_CellValueData(formula, new AscCommonExcel.CCellValue(this), formulaRef, ca, cm, vm, aca);
 	};
 	Cell.prototype.setValueData = function(Val){
-		//значения устанавляваются через setValue, чтобы пересчитались формулы
+		// values are set via setValue so that formulas are recalculated
 		if (null != Val.formula) {
 			let caProps = {
 				ca: Val.ca,
@@ -16439,17 +16629,16 @@
 				for (let j = nStartArgIndex; j < nIndexOfArgCount; j++) {
 					let oArgElem = aOutStack[j];
 					let oBbox = null;
-					let aRef = [cElementType.cell, cElementType.cell3D, cElementType.cellsRange, cElementType.cellsRange3D];
 
 					if (oArgElem.type === cElementType.name || oArgElem.type === cElementType.name3D) {
 						const oElemValue = oArgElem.getValue();
-						if (!aRef.includes(oElemValue.type)) {
+						if (!aRefTypes.includes(oElemValue.type)) {
 							continue;
 						}
 						oBbox = oElemValue.getBBox0();
 					} else if (oArgElem.type === cElementType.table) {
 						oBbox = oArgElem.getRange().getBBox0();
-					}  else if (aRef.includes(oArgElem.type)) {
+					}  else if (aRefTypes.includes(oArgElem.type)) {
 						oBbox = oArgElem.getBBox0();
 					}
 					bBelongToFormula = !!oBbox && oAreaMap.bbox.isIntersect(oBbox);
@@ -16460,6 +16649,20 @@
 			}
 		}
 		return false;
+	}
+	/**
+	 * Checks that "areaMap" is not listened to only by a table
+	 * @param {object} oAreaMap
+	 * @returns {boolean}
+	 * @private
+	 */
+	function _isValidAreaListeners(oAreaMap) {
+		if (oAreaMap.count === 1) {
+			for (let sListenerId in oAreaMap.listeners) {
+				return oAreaMap.listeners[sListenerId].isTable !== 1;
+			}
+		}
+		return true;
 	}
 	/**
 	 * Method returns listeners of cell
@@ -16474,29 +16677,21 @@
 			return null;
 		}
 
-		const nCellIndex = getCellIndex(this.nRow, this.nCol);
 		const oFormulaParsed = this.getFormulaParsed();
-		const sFunctionName = oFormulaParsed && oFormulaParsed.getFunctionName();
 		if (oFormulaParsed && !oFormulaParsed.ca && !g_cCalcRecursion.getFunctionsResult().length) {
 			return null;
 		}
+		const nCellIndex = getCellIndex(this.nRow, this.nCol);
+		const sFunctionName = oFormulaParsed && oFormulaParsed.getFunctionName();
 		const aOutStack = oFormulaParsed && oFormulaParsed.outStack;
 		const oSheetListeners = oDepFormulas.sheetListeners[ws.Id];
 
 		if (oSheetListeners.cellMap.hasOwnProperty(nCellIndex) && !_isExcludeFormula(aOutStack, sFunctionName)) {
 			return oSheetListeners.cellMap[nCellIndex];
 		} else if (aOutStack && aOutStack.length && sFunctionName) {
-			for (let nIndex in oSheetListeners.areaMap) {
-				const oAreaMap = oSheetListeners.areaMap[nIndex];
-				let bInvalidListener = false;
-				if (oAreaMap.count === 1) {
-					const sListenerId = Object.getOwnPropertyNames(oAreaMap.listeners)[0];
-					const oListener = oAreaMap.listeners[sListenerId];
-					bInvalidListener = oListener.isTable === 1;
-				}
-				if (oAreaMap.bbox.contains(this.nCol, this.nRow) && !bInvalidListener) {
-					return _areaMapIsExcludeFormula(aOutStack, oAreaMap) ? null : oAreaMap;
-				}
+			const oAreaMap = oDepFormulas.findAreaListeners(oSheetListeners, this.nCol, this.nRow, _isValidAreaListeners);
+			if (oAreaMap) {
+				return _areaMapIsExcludeFormula(aOutStack, oAreaMap) ? null : oAreaMap;
 			}
 		}
 	};
@@ -16520,9 +16715,8 @@
 					continue;
 				}
 				let oParserRef = oListenerCell.parsedRef;
-				let aRef = [cElementType.cell, cElementType.cell3D, cElementType.cellsRange, cElementType.cellsRange3D];
 				let oOutStackElem = oParserRef.outStack.find(function (oElem) {
-					return aRef.includes(oElem.type);
+					return aRefTypes.includes(oElem.type);
 				});
 				let oRange = oOutStackElem && oOutStackElem.getRange();
 				if (oRange && oRange.isOneCell()) {
@@ -16557,26 +16751,28 @@
 			if (oListenerCell instanceof Asc.CT_WorksheetSource) {
 				continue;
 			}
-			if (oListeners[i].getFunctionName() && oCell.compareCellIndex(oListenerCell)) {
+			if (oCell.compareCellIndex(oListenerCell) && oListeners[i].getFunctionName()) {
 				const aOutStack = oListeners[i].outStack;
 				const aExcludeFormulas = AscCommonExcel.aExcludeRecursiveFormulas;
-				const oCycleCells = new Map();
+				let bExcludeFormula = false;
+				let bNonExcludedFormula = false;
 
 				foreachRefElements(function (oElem, nIndex, nLastIndex) {
 					if (oElem.containCell2(oListenerCell)) {
 						const nIndexWithFunction = nIndex + 2;
 						if (nIndexWithFunction > nLastIndex) {
+							bNonExcludedFormula = true;
 							return;
 						}
 						const oElemWithFunction = aOutStack[nIndexWithFunction];
 						if (oElemWithFunction && oElemWithFunction.type === cElementType.func && aExcludeFormulas.includes(oElemWithFunction.name)) {
-							oCycleCells.set(true, nIndex);
+							bExcludeFormula = true;
 							return;
 						}
-						oCycleCells.set(false, nIndex);
+						bNonExcludedFormula = true;
 					}
 				}, aOutStack);
-				if (oCycleCells.size > 0 && oCycleCells.get(false) === undefined) {
+				if ((bExcludeFormula || bNonExcludedFormula) && !bNonExcludedFormula) {
 					continue;
 				}
 			}
@@ -16588,18 +16784,16 @@
 	}
 
 	/**
-	 * Compares cell index of two cells.
+	 * Compares cell coordinates of two cells.
 	 * @memberof Cell
 	 * @param {Cell|CCellWithFormula} oCompareCell
 	 * @returns {boolean}
 	 */
 	Cell.prototype.compareCellIndex = function (oCompareCell) {
-		const nCellIndex = getCellIndex(this.nRow, this.nCol);
-		const nCompareCellIndex = getCellIndex(oCompareCell.nRow, oCompareCell.nCol);
-		const sWsName = this.ws.getName();
-		const sCompareWsName = oCompareCell.ws.getName();
+		const sWsId = this.ws.getId();
+		const sCompareWsId = oCompareCell.ws.getId();
 
-		return nCellIndex === nCompareCellIndex && sWsName === sCompareWsName;
+		return this.nRow === oCompareCell.nRow && this.nCol === oCompareCell.nCol && sWsId === sCompareWsId;
 	};
 	/**
 	 * Checks cell contains in formula.
@@ -16608,8 +16802,8 @@
 	 */
 	Cell.prototype.containInFormula = function () {
 		const oThis = this;
-		const formulaParsed = this.getFormulaParsed();
-		const aOutStack = formulaParsed && formulaParsed.outStack;
+		const oFormulaParsed = this.getFormulaParsed();
+		const aOutStack = oFormulaParsed && oFormulaParsed.outStack;
 		if (!aOutStack) {
 			return false;
 		}
@@ -16629,10 +16823,10 @@
 	 * Uses for iterative calculations feature.
 	 * @param {Cell} [oPrevCell] - Previous cell in recursion.
 	 * @param {Cell} [oFirstCell] - First cell in recursion.
-	 * @param {Cell[]} [aPassedCells] - Passed cells in recursion.
+	 * @param {Object} [oPassedCells] - Passed cells in recursion.
 	 * @memberof Cell
 	 */
-	Cell.prototype.initStartCellForIterCalc = function (oPrevCell, oFirstCell, aPassedCells) {
+	Cell.prototype.initStartCellForIterCalc = function (oPrevCell, oFirstCell, oPassedCells) {
 		if (g_cCalcRecursion.checkRecursionCounter()) {
 			g_cCalcRecursion.resetRecursionCounter();
 			return;
@@ -16654,7 +16848,7 @@
 		let nPrevCellIndex = oPrevCell ? getCellIndex(oPrevCell.nRow, oPrevCell.nCol) : null;
 		oFirstCell = oFirstCell || this;
 		let nFirstCellIndex = getCellIndex(oFirstCell.nRow, oFirstCell.nCol);
-		aPassedCells = aPassedCells || [];
+		oPassedCells = oPassedCells || {};
 		let bBreakFunction = false
 		_foreachListeners(function (oListenerCell, oThis) {
 			if (oThis.compareCellIndex(oListenerCell) && oThis.containInFormula()) {
@@ -16687,18 +16881,14 @@
 					bBreakFunction = true;
 					return true;
 				}
-				let bPassedCell = aPassedCells.some(function (oPassedCell) {
-					let nPassedCellIndex = getCellIndex(oPassedCell.nRow, oPassedCell.nCol);
-					let nCellIndex = getCellIndex(oCellFromListener.nRow, oCellFromListener.nCol);
-					return nPassedCellIndex === nCellIndex && oPassedCell.ws.getName() === oCellFromListener.ws.getName();
-				});
-				if (bPassedCell) {
+				const sCellKey = oCellFromListener.ws.getId() + ':' + oCellFromListener.nRow + ':' + oCellFromListener.nCol;
+				if (oPassedCells[sCellKey]) {
 					g_cCalcRecursion.resetRecursionCounter();
 					return;
 				}
-				aPassedCells.push(oCellFromListener);
+				oPassedCells[sCellKey] = true;
 				g_cCalcRecursion.incRecursionCounter();
-				oCellFromListener.initStartCellForIterCalc(oThis, oFirstCell, aPassedCells);
+				oCellFromListener.initStartCellForIterCalc(oThis, oFirstCell, oPassedCells);
 				g_cCalcRecursion.resetRecursionCounter();
 				if (g_cCalcRecursion.getStartCellIndex() != null) {
 					return true;
@@ -16747,8 +16937,7 @@
 			if (nRefType === cElementType.name || nRefType === cElementType.name3D) {
 				const oElemValue = oRefElement.getValue();
 				const oElemType = oElemValue.type;
-				let aRef = [cElementType.cell, cElementType.cell3D, cElementType.cellsRange, cElementType.cellsRange3D];
-				if (!aRef.includes(oElemType)) {
+				if (!aRefTypes.includes(oElemType)) {
 					return;
 				}
 				oRange = oElemValue.getRange && oElemValue.getRange();
@@ -16811,18 +17000,24 @@
 	 * Method checks is cell has a recursive formula.
 	 * Recursion method
 	 * @param {CCellWithFormula} oCellWithFormula
-	 * @param {Cell[]} [aPassedCell]
+	 * @param {Object} [oPassedCell]
 	 * @param {boolean} [bRecheckFormula] - uses when changing a cell in an already checked chain of cells.
 	 * @returns {boolean}
 	 */
-	Cell.prototype.checkRecursiveFormula = function (oCellWithFormula, aPassedCell, bRecheckFormula) {
+	Cell.prototype.checkRecursiveFormula = function (oCellWithFormula, oPassedCell, bRecheckFormula) {
 		if (g_cCalcRecursion.checkRecursionCounter() || oCellWithFormula == null) {
 			g_cCalcRecursion.resetRecursionCounter();
 			return false;
 		}
+		// Every return path must undo the recursion counter step of the caller, the cached one too: a leaked step
+		// leaves the counter above the limit, ForceBacktracking stays set and no formula is calculated any more.
+		const sKey = this.ws.getId() + '_' + this.nRow + '_' + this.nCol;
+		if (g_cCalcRecursion.isCellChecked(sKey)) {
+			g_cCalcRecursion.resetRecursionCounter();
+			return g_cCalcRecursion.getCheckedCell(sKey);
+		}
 
-		const nCellIndexFromFormula = getCellIndex(oCellWithFormula.nRow, oCellWithFormula.nCol);
-		if (isNaN(nCellIndexFromFormula)) {
+		if (oCellWithFormula.nRow == null && oCellWithFormula.nCol == null) {
 			g_cCalcRecursion.resetRecursionCounter();
 			return false;
 		}
@@ -16839,7 +17034,7 @@
 		const aRefElements = oFormulaParsed.getRefElements();
 		const oThis = this;
 		let bRecursiveFormula = false;
-		aPassedCell = aPassedCell || [];
+		oPassedCell = oPassedCell || {};
 		foreachRefElements(function (oRange) {
 			if (!oRange) {
 				return;
@@ -16848,23 +17043,21 @@
 				if (!oCell) {
 					return;
 				}
-				let bCellIsPassed = aPassedCell.some(function (oElem) {
-					return oCell.compareCellIndex(oElem);
-				});
+				const sCellKey = oCell.ws.getId() + ':' + oCell.nRow + ':' + oCell.nCol;
 				if (oCell.compareCellIndex(oCellWithFormula)) {
 					bRecursiveFormula = true;
 					return true; // break loop
-				} else if (!bRecursiveFormula && oCell.isFormula() && !bCellIsPassed) {
+				} else if (!bRecursiveFormula && oCell.isFormula() && !oPassedCell[sCellKey]) {
 					g_cCalcRecursion.incRecursionCounter();
-					aPassedCell.push(oCell);
-					bRecursiveFormula = oCell.checkRecursiveFormula(oCellWithFormula, aPassedCell, bRecheckFormula);
+					oPassedCell[sCellKey] = true;
+					bRecursiveFormula = oCell.checkRecursiveFormula(oCellWithFormula, oPassedCell, bRecheckFormula);
 				}
 				if (bRecursiveFormula) {
 					return true; // break loop
 				}
 			});
 			if (bRecursiveFormula) {
-				if (g_cCalcRecursion.getRecursionCounter() === 0 && aPassedCell.length) {
+				if (g_cCalcRecursion.getRecursionCounter() === 0) {
 					const oWs = oThis.ws;
 					if (oWs) {
 						let oSourceCell = null;
@@ -16885,20 +17078,18 @@
 		}, aRefElements);
 
 		g_cCalcRecursion.resetRecursionCounter();
+		g_cCalcRecursion.addCheckedCell(sKey, bRecursiveFormula);
 		return bRecursiveFormula;
 	};
 	/**
 	 * Method modifies linked cell.
 	 * @param {function} fAction - Callback function with logic for modifying cell.
 	 * @param {boolean} bRecursiveCall - Changed all linked cells or only nearby cell.
+	 * @param {Object} [oPassedCell] - Passed cells in recursion.
 	 * @memberof Cell
 	 */
-	Cell.prototype.changeLinkedCell = function (fAction, bRecursiveCall) {
-		const oThis = this;
-		const nThisIndex = getCellIndex(this.nRow, this.nCol);
-		const oFormulaParsed = this.getFormulaParsed();
-
-		if (!oFormulaParsed) {
+	Cell.prototype.changeLinkedCell = function (fAction, bRecursiveCall, oPassedCell) {
+		if (!this.isFormula()) {
 			g_cCalcRecursion.resetRecursionCounter();
 			return;
 		}
@@ -16907,12 +17098,15 @@
 			return;
 		}
 
+		const oFormulaParsed = this.getFormulaParsed();
+		const nThisIndex = getCellIndex(this.nRow, this.nCol);
+		const sThisWsName = this.ws.getName().toLowerCase();
 		const aRefElements = oFormulaParsed.getRefElements();
+		oPassedCell = oPassedCell || {};
 		foreachRefElements(function (oRange, nIndex, nLastRefElemIndex) {
 			oRange._foreachNoEmpty(function(oCell) {
 				let nCellIndex = getCellIndex(oCell.nRow, oCell.nCol);
 				let sCellWsName = oCell.ws.getName().toLowerCase();
-				let sThisWsName = oThis.ws.getName().toLowerCase();
 				if (!oCell.isFormula()) {
 					return;
 				}
@@ -16921,9 +17115,11 @@
 					if (res != null) {
 						return true;
 					}
-					if (bRecursiveCall) {
+					const sCellKey = oCell.ws.getId() + ':' + oCell.nRow + ':' + oCell.nCol;
+					if (bRecursiveCall && !oPassedCell[sCellKey]) {
+						oPassedCell[sCellKey] = true;
 						g_cCalcRecursion.incRecursionCounter();
-						oCell.changeLinkedCell(fAction, true);
+						oCell.changeLinkedCell(fAction, true, oPassedCell);
 					}
 				} else if (nIndex === nLastRefElemIndex && nCellIndex === nThisIndex && sCellWsName === sThisWsName) {
 					// Try to find listener with linked cell.
@@ -16942,9 +17138,11 @@
 									if (res != null) {
 										return;
 									}
-									if (bRecursiveCall) {
+									const sCellKey = oCell.ws.getId() + ':' + oCell.nRow + ':' + oCell.nCol;
+									if (bRecursiveCall && !oPassedCell[sCellKey]) {
+										oPassedCell[sCellKey] = true;
 										g_cCalcRecursion.incRecursionCounter();
-										oCell.changeLinkedCell(fAction, true);
+										oCell.changeLinkedCell(fAction, true, oPassedCell);
 									}
 								}
 							});
@@ -16995,11 +17193,24 @@
 	 * @param {AscCommonExcel.parserFormula} parsedFormula
 	 */
 	Cell.prototype.recheckCellForCycle = function (calcedElements, parsedFormula) {
+		const cellKey = this.ws.getId() + '_' + this.nRow + '_' + this.nCol;
+		if (g_cCalcRecursion.isCellChecked(cellKey)) {
+			return;
+		}
+
 		const t = this;
 		const isEnabledRecursion = g_cCalcRecursion.getIsEnabledRecursion();
 		let isCycleCell = false;
 
 		foreachRefElements(function (range) {
+			const rangeKey = range.worksheet.getId() + '_' + range.bbox.r1 + '_' + range.bbox.c1 + '_' + range.bbox.r2 + '_' + range.bbox.c2;
+			if (g_cCalcRecursion.isCellChecked(rangeKey)) {
+				isCycleCell = g_cCalcRecursion.getCheckedCell(rangeKey);
+				if (isCycleCell) {
+					return true;
+				}
+				return;
+			}
 			if (range.bbox.contains(t.nCol, t.nRow) && range.worksheet.getName() === t.ws.getName()) {
 				if (!parsedFormula.ca) {
 					parsedFormula.ca = true;
@@ -17009,6 +17220,20 @@
 			} else {
 				range._foreachNoEmpty(function (cell) {
 					if (cell.isFormula()) {
+						const sCellKey = cell.ws.getId() + '_' + cell.nRow + '_' + cell.nCol;
+						if (g_cCalcRecursion.isCellChecked(sCellKey)) {
+							isCycleCell = g_cCalcRecursion.getCheckedCell(sCellKey);
+							if (isCycleCell) {
+								if (!parsedFormula.ca) {
+									parsedFormula.ca = true;
+								}
+								if (cell.getFormulaParsed().ca !== isCycleCell) {
+									cell.getFormulaParsed().ca = isCycleCell;
+								}
+								return true;
+							}
+							return;
+						}
 						cell.initStartCellForIterCalc();
 						if (g_cCalcRecursion.getStartCellIndex() != null) {
 							if (!cell.getFormulaParsed().ca) {
@@ -17019,23 +17244,11 @@
 							g_cCalcRecursion.getStartCellIndex() && g_cCalcRecursion.setStartCellIndex(null);
 							return true;
 						}
-						if (!parsedFormula.ca && g_cCalcRecursion.needRecheckFormulaAfterCalc()) {
-							const bRecheckFormula = g_cCalcRecursion.needRecheckFormulaAfterCalc();
-							const bRecursionFormula = cell.checkRecursiveFormula(parsedFormula.getParent(), [], bRecheckFormula);
-							if (bRecursionFormula) {
-								parsedFormula.ca = true;
-								if (cell.getFormulaParsed().ca !== bRecursionFormula) {
-									cell.getFormulaParsed().ca = bRecursionFormula;
-								}
-								isCycleCell = true;
-								!isEnabledRecursion && g_cCalcRecursion.addCycleCell(cell);
-								return true;
-							}
-
-						}
+						g_cCalcRecursion.addCheckedCell(sCellKey, isCycleCell);
 					}
 				});
 			}
+			g_cCalcRecursion.addCheckedCell(rangeKey, isCycleCell);
 			if (isCycleCell) {
 				return true;
 			}
@@ -17061,6 +17274,7 @@
 				g_cCalcRecursion.addCycleCell(t);
 			}
 		}
+		g_cCalcRecursion.addCheckedCell(cellKey, isCycleCell)
 	};
 	/**
 	 * Method calculates cells with formula aren't calculated yet.
@@ -17079,7 +17293,7 @@
 				this.processFormula(function(parsed) {
 					if (!isCalc) {
 						//***array-formula***
-						//добавлен последний параметр для обработки формулы массива
+						// added the last parameter for handling an array formula
 						if(parsed.getArrayFormulaRef()) {
 							const listenerId = parsed.getListenerId();
 							if(parsed.checkFirstCellArray(t) && !calculatedArrayFormulas[listenerId]) {
@@ -17099,7 +17313,7 @@
 						} else {
 							parsed.calculate();
 						}
-						if (g_cCalcRecursion.getFunctionsResult().length && g_cCalcRecursion.getIterStep() === 1 && g_cCalcRecursion.getLevel() === 1) {
+						if (g_cCalcRecursion.getFunctionsResult().length && g_cCalcRecursion.getIterStep() === 1 && g_cCalcRecursion.getLevel() === 1 && parsed.ca) {
 							const functionsResult = g_cCalcRecursion.getFunctionsResult();
 							t.recheckCellForCycle(functionsResult, parsed);
 						}
@@ -17186,9 +17400,9 @@
 				} else if (typeof valueCalc.numFormat === "string") {
 					t.setNum(new AscCommonExcel.Num({f: valueCalc.numFormat}));
 				} else if (AscCommonExcel.cNumFormatFirstCell === valueCalc.numFormat) {
-					//ищет в формуле первый рэндж и устанавливает формат ячейки как формат первой ячейки в рэндже
-					//принимают формат первой ячейки в рейндже только функции с inheritFormat = true
-					//причём это не касается внутренних функий в формуле. если одна из внешних функций принимает формат, тогда выставляем формат у ячейки
+					// looks for the first range in the formula and sets the cell format to the format of the first cell in the range
+					// only functions with inheritFormat = true take the format of the first cell in the range
+					// and this does not apply to inner functions in the formula. if one of the outer functions takes the format, then we set the format on the cell
 
 					var r = parsed.getFirstRange();
 					if (r && r.getNumFormatStr) {
@@ -17245,7 +17459,7 @@
 					this.setValueTextInternal(res.getValue().toString());
 			}
 
-			//обработка для функции hyperlink. необходимо проставить формат.
+			// handling for the hyperlink function. the format needs to be set.
 			var isArray = parsed.getArrayFormulaRef();
 			var firstArrayRef = parsed.checkFirstCellArray(this);
 			if(res.getHyperlink && null !== res.getHyperlink() && (!isArray || (isArray && firstArrayRef))) {
@@ -17379,11 +17593,11 @@
 			} else if (CellValueType.Number == this.type && null != this.number) {
 				bNeedMeasure = false;
 				var bFindResult = false;
-				//варируем dDigitsCount чтобы результат влез в ячейку
+				// varying dDigitsCount so that the result fits in the cell
 				var nTempDigCount = Math.ceil(dDigitsCount);
 				var sOriginText = this.number;
 				while (nTempDigCount >= 1) {
-					//Строим подходящий general format
+					// Building a suitable general format
 					var sGeneral = AscCommon.DecodeGeneralFormat(sOriginText, this.type, nTempDigCount);
 					if (null != sGeneral) {
 						oNumFormat = oNumFormatCache.get(sGeneral);
@@ -17397,7 +17611,7 @@
 							break;
 						} else {
 							aRes = this._getValue2Result(sText, aText, isMultyText, opt_AffectingText);
-							//Проверяем влезает ли текст
+							// Checking whether the text fits
 							if (true == fIsFitMeasurer(aRes)) {
 								bFindResult = true;
 								break;
@@ -17431,7 +17645,7 @@
 		}
 		if (bNeedMeasure) {
 			aRes = this._getValue2Result(sText, aText, isMultyText, opt_AffectingText);
-			//Проверяем влезает ли текст
+			// Checking whether the text fits
 			if (false == fIsFitMeasurer(aRes)) {
 				aRes = null;
 				sText = null;
@@ -17465,7 +17679,7 @@
 					return cErrorOrigin["ref"];
 					break;
 				case cErrorLocal["name"]:
-				case cErrorLocal["name"].replace('\\', ''): // ToDo это неправильная правка для бага 32463 (нужно переделать parse формул)
+				case cErrorLocal["name"].replace('\\', ''): // ToDo this is an incorrect fix for bug 32463 (formula parsing needs to be redone)
 					return cErrorOrigin["name"];
 					break;
 				case cErrorLocal["num"]:
@@ -17529,11 +17743,11 @@
 				}
 				else
 				{
-					//распознаем формат
+					// recognizing the format
 					var res = AscCommon.g_oFormatParser.parse(val, null, oNumFormat.getType(), oNumFormat.sFormat);
 					if(null != res)
 					{
-						//Сравниваем с текущим форматом, если типы совпадают - меняем только значение ячейки
+						// Comparing with the current format, if the types match - we change only the cell value
 						var nFormatType = oNumFormat.getType();
 						if(!((c_oAscNumFormatType.Percent == nFormatType && res.bPercent) ||
 							(c_oAscNumFormatType.Currency == nFormatType && res.bCurrency) ||
@@ -17547,7 +17761,7 @@
 					else
 					{
 						this.setTypeInternal(CellValueType.String);
-						//проверяем QuotePrefix
+						// checking QuotePrefix
 						if(val.length > 0 && "'" == val[0])
 						{
 							this.setQuotePrefix(true);
@@ -17564,7 +17778,7 @@
 	};
 	Cell.prototype._autoformatHyperlink = function(val){
 		if (AscCommon.rx_allowedProtocols.test(val) || /^(www.)|@/i.test(val)) {
-			// Удаляем концевые пробелы и переводы строки перед проверкой гиперссылок
+			// Removing trailing spaces and line breaks before checking hyperlinks
 			val = val.replace(/\s+$/, '');
 			var typeHyp = AscCommon.getUrlType(val);
 			if (AscCommon.c_oAscUrlType.Invalid != typeHyp) {
@@ -17592,7 +17806,7 @@
 		{
 			this.cleanText();
 			this.setTypeInternal(CellValueType.String);
-			//проверяем можно ли перевести массив в простую строку.
+			// checking whether the array can be converted to a simple string.
 			if(aVal.length > 0)
 			{
 				this.multiText = [];
@@ -17609,7 +17823,7 @@
 				this._subtractFontFromMultiText(xfTableAndCond && xfTableAndCond.font);
 				this._minimizeMultiText(true);
 			}
-			//обрабатываем QuotePrefix
+			// handling QuotePrefix
 			if(null != this.text)
 			{
 				if(this.text.length > 0 && "'" == this.text[0])
@@ -17646,7 +17860,7 @@
 		var bRes = false;
 		if(null != this.multiText)
 		{
-			//проверяем поменяются ли свойства
+			// checking whether the properties will change
 			var bChange = false;
 			for(var i = 0, length = this.multiText.length; i < length; ++i)
 			{
@@ -17667,7 +17881,7 @@
 						fAction(elem.format)
 				}
 				this.setValueMultiTextInternal(newMultiText);
-				//пробуем преобразовать в простую строку
+				// trying to convert to a simple string
 				if(this._minimizeMultiText(false))
 				{
 					var DataNew = this.getValueData();
@@ -17760,7 +17974,7 @@
 				return cErrorLocal["ref"];
 				break;
 			case cErrorOrigin["name"]:
-				return cErrorLocal["name"].replace('\\', ''); // ToDo это неправильная правка для бага 32463 (нужно переделать parse формул)
+				return cErrorLocal["name"].replace('\\', ''); // ToDo this is an incorrect fix for bug 32463 (formula parsing needs to be redone)
 				break;
 			case cErrorOrigin["num"]:
 				return cErrorLocal["num"];
@@ -17825,7 +18039,7 @@
 				else
 					this.setFont(oIntersectFont, false);
 			}
-			//если у всех элементов один формат, то сохраняем только текст
+			// if all elements have the same format, we save only the text
 			var bIsEqual = true;
 			for (var i = 0, length = this.multiText.length; i < length; i++)
 			{
@@ -18833,7 +19047,7 @@
 			this._foreachCol(actionCol, actionCell);
 		else
 		{
-			//сюда не должны заходить вообще
+			// we should not get here at all
 			// this._foreachRow(actionRow, actionCell);
 			// if(null != actionCol)
 			// this._foreachCol(actionCol, null);
@@ -18927,9 +19141,9 @@
 	Range.prototype.setValue=function(val, callback, isCopyPaste, byRef, ignoreHyperlink, dynamicRangeProps){
 		AscCommon.History.Create_NewPoint();
 		AscCommon.History.StartTransaction();
-		//не хотелось бы вводить дополнительный параметр, поэтому если byRef == null
-		//то в качестве значения придёт формула, которой необходимо сделать offset в зависимости от range
-		//при вызове данной функции обратить внимание на  параметр byRef
+		// would rather not introduce an additional parameter, so if byRef == null
+		// then the value will be a formula which needs to be offset depending on range
+		// when calling this function, pay attention to the byRef parameter
 		var _formula, t = this, activeCell;
 		if (byRef === null) {
 			_formula = new AscCommonExcel.parserFormula(val.substr(1), null, this.worksheet);
@@ -18989,7 +19203,7 @@
 		AscCommon.History.StartTransaction();
 		//[{"text":"qwe","format":{"b":true, "i":false, "u":Asc.EUnderline.underlineNone, "s":false, "fn":"Arial", "fs": 12, "c": 0xff00ff, "va": "subscript"  }},{}...]
 		/*
-		 Устанавливаем значение в Range ячеек. В отличае от setValue, сюда мы попадаем только в случае ввода значения отличного от формулы. Таким образом, если в ячейке была формула, то для нее в графе очищается список ячеек от которых зависела. После чего выставляем флаг о необходимости пересчета.
+		 Sets the value in the Range of cells. Unlike setValue, we get here only when a value other than a formula is entered. Thus, if the cell had a formula, the list of cells it depended on is cleared for it in the graph. After that we set the flag that recalculation is needed.
 		 */
 
 		let t = this;
@@ -19449,7 +19663,7 @@
 	};
 	Range.prototype._setBorderMerge=function(bLeft, bTop, bRight, bBottom, oNewBorder, oCurBorder){
 		var oTargetBorder = new Border();
-		//не делаем clone для свойств потому у нас нельзя поменять свойство отдельное свойство border можно только применить border целиком
+		// we do not clone the properties because here a single border property cannot be changed separately, only a whole border can be applied
 		if(bLeft)
 			oTargetBorder.l = oNewBorder.l;
 		else
@@ -19562,8 +19776,8 @@
 		}
 	};
 	Range.prototype.setBorder=function(border){
-		//border = null очисть border
-		//"ih" - внутренние горизонтальные, "iv" - внутренние вертикальные
+		// border = null clears the border
+		// "ih" - inner horizontal, "iv" - inner vertical
 		AscCommon.History.Create_NewPoint();
 		var _this = this;
 		var oBBox = this.bbox;
@@ -19587,7 +19801,7 @@
 						  function(cell){
 							  _this._setCellBorder(oBBox, cell, border);
 						  });
-		//убираем граничные border
+		// removing the edge borders
 		var aEdgeBorders = [];
 		if(oBBox.c1 > 0 && (null == border || (border.l && !border.l.isEmpty())))
 			aEdgeBorders.push(this.worksheet.getRange3(oBBox.r1, oBBox.c1 - 1, oBBox.r2, oBBox.c1 - 1));
@@ -19762,6 +19976,26 @@
 			cell.setHiddenFormulas(val);
 		});
 	};
+	Range.prototype.setCheckbox = function (val) {
+		AscCommon.History.Create_NewPoint();
+		this.createCellOnRowColCross();
+		var fSetProperty = this._setProperty;
+		var nRangeType = this._getRangeType();
+		if (c_oRangeType.All == nRangeType) {
+			this.worksheet.getAllCol().setCheckbox(val);
+			fSetProperty = this._setPropertyNoEmpty;
+		}
+		fSetProperty.call(this, function (row) {
+			if (c_oRangeType.All == nRangeType && null == row.xfs) {
+				return;
+			}
+			row.setCheckbox(val);
+		}, function (col) {
+			col.setCheckbox(val);
+		}, function (cell) {
+			cell.setCheckbox(val);
+		});
+	};
 	Range.prototype.setType=function(type){
 		AscCommon.History.Create_NewPoint();
 		this.createCellOnRowColCross();
@@ -19808,6 +20042,13 @@
 			isNullText = (null != cell) ? cell.isNullText() : true;
 		});
 		return isNullText;
+	};
+	Range.prototype.isBlankArrayResult = function() {
+		var res = false;
+		this.worksheet._getCellNoEmpty(this.bbox.r1, this.bbox.c1, function(cell) {
+			res = null != cell && cell.isBlankArrayResult();
+		});
+		return res;
 	};
 	Range.prototype.isEmptyTextString=function(){
 		var isEmptyTextString;
@@ -19908,6 +20149,24 @@
 	Range.prototype.getValue=function(){
 		return this.getValueWithoutFormat();
 	};
+	Range.prototype.getTypedValue=function(){
+		var result = "";
+		this.worksheet._getCellNoEmpty(this.bbox.r1, this.bbox.c1, function(cell) {
+			if (null != cell) {
+				cell._checkDirty();
+				if (null != cell.number) {
+					if (CellValueType.Bool === cell.type)
+						result = cell.number === 1;
+					else
+						result = cell.number;
+				} else if (null != cell.text)
+					result = cell.text;
+				else if (null != cell.multiText)
+					result = AscCommonExcel.getStringFromMultiText(cell.multiText);
+			}
+		});
+		return result;
+	};
 	Range.prototype.getValueWithFormat=function(){
 		var value;
 		this.worksheet._getCellNoEmpty(this.bbox.r1, this.bbox.c1, function(cell) {
@@ -19996,7 +20255,7 @@
 	Range.prototype.getStyleName=function(){
 		var res = this.worksheet.workbook.CellStyles.getStyleNameByXfId(this.getXfId());
 
-		// ToDo убрать эту заглушку (нужно делать на открытии) в InitStyleManager
+		// ToDo remove this stub (should be done on open) in InitStyleManager
 		return res || this.worksheet.workbook.CellStyles.getStyleNameByXfId(g_oDefaultFormat.XfId);
 	};
 	Range.prototype.getTableStyle=function(){
@@ -20028,9 +20287,9 @@
 	Range.prototype.getNumFormatType=function(){
 		return this.getNumFormat().getType();
 	};
-// Узнаем отличается ли шрифт (размер и гарнитура) в ячейке от шрифта в строке
+// Finding out whether the font (size and typeface) in the cell differs from the font in the row
 	Range.prototype.isNotDefaultFont = function () {
-		// Получаем фонт ячейки
+		// Getting the cell font
 		var t = this;
 		var cellFont = this.getFont();
 		var rowFont = g_oDefaultFormat.Font;
@@ -20044,8 +20303,8 @@
 		return (cellFont.getName() !== rowFont.getName() || cellFont.getSize() !== rowFont.getSize());
 	};
 	Range.prototype.getFont = function (original) {
-		// ToDo разобраться. Есть предположение, что эта функция не нужна и она работает не верно
-		//  при выставлении стиля всему столбцу и тексте в ячейке
+		// ToDo figure it out. There is an assumption that this function is not needed and does not work correctly
+		//  when setting a style for the whole column and text in the cell
 		var t = this;
 		var nRow = this.bbox.r1;
 		var nCol = this.bbox.c1;
@@ -20064,11 +20323,11 @@
 		return font;
 	};
 	Range.prototype.getAlignHorizontalByValue=function(align){
-		//возвращает Align в зависимости от значния в ячейке
+		// returns Align depending on the value in the cell
 		//values:  none, center, justify, left , right, null
 		var t = this;
 		if(null == align){
-			//пытаемся определить по значению
+			// trying to determine by the value
 			var nRow = this.bbox.r1;
 			var nCol = this.bbox.c1;
 			this.worksheet._getCellNoEmpty(nRow, nCol, function(cell) {
@@ -20091,10 +20350,10 @@
 						case CellValueType.Bool:
 						case CellValueType.Error:align = AscCommon.align_Center;break;
 						default:
-							//Если есть value и не проставлен тип значит это число, у всех остальных типов значение не null
+							// If there is a value and the type is not set, it is a number, all other types have a non-null value
 							if(t.getValueWithoutFormat())
 							{
-								//смотрим
+								// looking
 								var oNumFmt = t.getNumFormat();
 								if(true == oNumFmt.isTextFormat())
 									align = AscCommon.align_Left;
@@ -20167,8 +20426,8 @@
 		return isHidden;
 	};
 	Range.prototype.getBorderSrc = function (opt_row, opt_col) {
-		//Возвращает как записано в файле, не проверяя бордеры соседних ячеек
-		//формат
+		// Returns as written in the file, without checking the borders of neighboring cells
+		// format
 		//\{"l": {"s": "solid", "c": 0xff0000}, "t": {} ,"r": {} ,"b": {} ,"d": {},"dd": false ,"du": false }
 		//"s" values: none, thick, thin, medium, dashDot, dashDotDot, dashed, dotted, double, hair, mediumDashDot, mediumDashDotDot, mediumDashed, slantDashDot
 		//"dd" diagonal line, starting at the top left corner of the cell and moving down to the bottom right corner of the cell
@@ -20186,8 +20445,8 @@
 		return border;
 	};
 	Range.prototype.getBorder = function (opt_row, opt_col) {
-		//Возвращает как записано в файле, не проверяя бордеры соседних ячеек
-		//формат
+		// Returns as written in the file, without checking the borders of neighboring cells
+		// format
 		//\{"l": {"s": "solid", "c": 0xff0000}, "t": {} ,"r": {} ,"b": {} ,"d": {},"dd": false ,"du": false }
 		//"s" values: none, thick, thin, medium, dashDot, dashDotDot, dashed, dotted, double, hair, mediumDashDot, mediumDashDotDot, mediumDashed, slantDashDot
 		//"dd" diagonal line, starting at the top left corner of the cell and moving down to the bottom right corner of the cell
@@ -20195,7 +20454,7 @@
 		return this.getBorderSrc(opt_row, opt_col) || g_oDefaultFormat.Border;
 	};
 	Range.prototype.getBorderFull=function(){
-		//Возвращает как excel, т.е. проверяет бордеры соседних ячеек
+		// Returns as excel does, i.e. checks the borders of neighboring cells
 		//
 		//\{"l": {"s": "solid", "c": 0xff0000}, "t": {} ,"r": {} ,"b": {} ,"d": {},"dd": false ,"du": false }
 		//"s" values: none, thick, thin, medium, dashDot, dashDotDot, dashed, dotted, double, hair, mediumDashDot, mediumDashDotDot, mediumDashed, slantDashDot
@@ -20232,7 +20491,7 @@
 		return borders;
 	};
 	Range.prototype.getAlign=function(){
-		//угол от -90 до 90 против часовой стрелки от оси OX
+		// angle from -90 to 90 counterclockwise from the OX axis
 		var t = this;
 		var nRow = this.bbox.r1;
 		var nCol = this.bbox.c1;
@@ -20270,14 +20529,14 @@
 			this.unmerge();
 			if(type == Asc.c_oAscMergeOptions.MergeCenter)
 			{
-				//сбрасываем AlignHorizontal
+				// resetting AlignHorizontal
 				this.setAlignHorizontal(null);
 				AscCommon.History.EndTransaction();
 				return;
 			}
 		}
 
-		//пробегаемся по границе диапазона, чтобы посмотреть какие границы нужно оставлять
+		// iterating along the range boundary to see which borders need to be kept
 		var oLeftBorder = null;
 		var oTopBorder = null;
 		var oRightBorder = null;
@@ -20412,10 +20671,10 @@
 			this.worksheet.getId(),
 			firstMergeCellIndex
 		);
-		//правила работы с гиперссылками во время merge(отличются от Excel в случаем областей, например hyperlink: C3:D3 мержим C2:C3)
-		// 1)оставляем все ссылки, которые не полностью лежат в merge области
-		// 2)оставляем многоклеточные ссылки, top граница которых совпадает с top границей merge области, а высота merge > 1 или совпадает с высотой области merge
-		// 3)оставляем и переносим в первую ячейку одну одноклеточную ссылку, если она находится в первой ячейке с данными
+		// rules for working with hyperlinks during merge (differ from Excel in the case of areas, e.g. hyperlink: C3:D3 and we merge C2:C3)
+		// 1) keep all references that do not lie entirely within the merge area
+		// 2) keep multi-cell references whose top border coincides with the top border of the merge area, and the merge height is > 1 or equals the height of the merge area
+		// 3) keep and move into the first cell one single-cell reference, if it is in the first cell with data
 		var aHyperlinks = this.worksheet.hyperlinkManager.get(oBBox);
 		var aHyperlinksToRestore = [];
 		for(var i = 0, length = aHyperlinks.inner.length; i < length; i++)
@@ -20431,7 +20690,7 @@
 				aHyperlinksToRestore.push(elem.data);
 		}
 		this.cleanAll();
-		//восстанавливаем hyperlink
+		// restoring the hyperlink
 		for(var i = 0, length = aHyperlinksToRestore.length; i < length; i++)
 		{
 			var elem = aHyperlinksToRestore[i];
@@ -20454,7 +20713,7 @@
 		else if(null != oLeftTopCellStyle)
 			oTargetStyle = oLeftTopCellStyle.clone();
 
-		//убираем бордеры
+		// removing borders
 		if(null != oTargetStyle)
 		{
 			if(null != oTargetStyle.border)
@@ -20513,7 +20772,7 @@
 							  }
 						  },
 						  function(cell, nRow, nCol, nRowStart, nColStart){
-							  //важно установить именно здесь, чтобы ячейка не удалилась после применения стилей.
+							  // important to set it exactly here so that the cell is not deleted after styles are applied.
 							  if(null == oTargetStyle)
 								  cell.setStyle(null);
 							  else
@@ -20617,7 +20876,7 @@
 		if(false == this.worksheet.workbook.bUndoChanges && false == this.worksheet.workbook.bRedoChanges)
 			this.worksheet.mergeManager.add(this.bbox, 1);
 
-		//сбрасываем dataValidation кроме 1 ячейки
+		// resetting dataValidation except for 1 cell
 		var dataValidationRanges = Asc.Range(this.bbox.c1, this.bbox.r1, this.bbox.c1, this.bbox.r1).difference(this.bbox);
 		if (dataValidationRanges) {
 			this.worksheet.clearDataValidation(dataValidationRanges, true);
@@ -20667,14 +20926,14 @@
 					}
 				}
 			};
-			//todo возможно надо сделать оптимизацию для скрытых строк
+			// todo maybe optimization for hidden rows is needed
 			var aHyperlinks = this.worksheet.hyperlinkManager.get(this.bbox);
 			for(var i = 0, length = aHyperlinks.all.length; i < length; i++)
 			{
 				var hyp = aHyperlinks.all[i];
 				var hypBBox = hyp.bbox.intersectionSimple(this.bbox);
 				fAddToTempRows(oTempRows, hypBBox, hyp.data);
-				//расширяем гиперссылки на merge ячейках
+				// expanding hyperlinks over merged cells
 				var aMerged = this.worksheet.mergeManager.get(hyp.bbox);
 				for(var j = 0, length2 = aMerged.all.length; j < length2; j++)
 				{
@@ -20683,7 +20942,7 @@
 					fAddToTempRows(oTempRows, mergeBBox, hyp.data);
 				}
 			}
-			//формируем результат
+			// forming the result
 			for(var i in oTempRows)
 			{
 				var nRowIndex = i - 0;
@@ -20716,7 +20975,7 @@
 		if(null != val && false == val.isValid())
 			return;
 
-		//проверяем, может эта ссылка уже существует
+		// checking whether this reference already exists
 		var i, length, hyp;
 		var bExist = false;
 		var aHyperlinks = this.worksheet.hyperlinkManager.get(this.bbox);
@@ -20735,7 +20994,7 @@
 			AscCommon.History.StartTransaction();
 			if(false == this.worksheet.workbook.bUndoChanges && false == this.worksheet.workbook.bRedoChanges)
 			{
-				//удаляем ссылки с тем же адресом
+				// removing references with the same address
 				for(i = 0, length = aHyperlinks.all.length; i < length; i++)
 				{
 					hyp = aHyperlinks.all[i];
@@ -20743,7 +21002,7 @@
 						this.worksheet.hyperlinkManager.removeElement(hyp);
 				}
 			}
-			//todo перейти на CellStyle
+			// todo switch to CellStyle
 			if(true != bWithoutStyle)
 			{
 				var oHyperlinkFont = new AscCommonExcel.Font();
@@ -20829,7 +21088,7 @@
 		if (preDeleteAction)
 			preDeleteAction();
 
-		//удаляем крайние колонки и ячейки
+		// removing the edge columns and cells
 		var i, length, colIndex;
 		for(i = 0, length = canShiftRes.aColsToDelete.length; i < length; ++i){
 			colIndex = canShiftRes.aColsToDelete[i].index;
@@ -20843,7 +21102,7 @@
 		var nRangeType = this._getRangeType(oBBox);
 		var mergeManager = this.worksheet.mergeManager;
 		this.worksheet.workbook.dependencyFormulas.lockRecal();
-		//todo вставить предупреждение, что будет unmerge
+		// todo insert a warning that there will be an unmerge
 		AscCommon.History.Create_NewPoint();
 		AscCommon.History.StartTransaction();
 		var oShiftGet = null;
@@ -20869,7 +21128,7 @@
 			}
 			AscCommon.History.LocalChange = false;
 		}
-		//сдвигаем ячейки
+		// shifting cells
 		if(bLeft)
 		{
 			if(c_oRangeType.Range == nRangeType)
@@ -20940,7 +21199,7 @@
 		if (preDeleteAction)
 			preDeleteAction();
 
-		//удаляем крайние колонки и ячейки
+		// removing the edge columns and cells
 		var i, length, rowIndex;
 		for(i = 0, length = canShiftRes.aRowsToDelete.length; i < length; ++i){
 			rowIndex = canShiftRes.aRowsToDelete[i];
@@ -20954,7 +21213,7 @@
 		var nRangeType = this._getRangeType(oBBox);
 		var mergeManager = this.worksheet.mergeManager;
 		this.worksheet.workbook.dependencyFormulas.lockRecal();
-		//todo вставить предупреждение, что будет unmerge
+		// todo insert a warning that there will be an unmerge
 		AscCommon.History.Create_NewPoint();
 		AscCommon.History.StartTransaction();
 		var oShiftGet = null;
@@ -20980,7 +21239,7 @@
 			}
 			AscCommon.History.LocalChange = false;
 		}
-		//сдвигаем ячейки
+		// shifting cells
 		if(bUp)
 		{
 			if(c_oRangeType.Range == nRangeType)
@@ -21082,7 +21341,7 @@
 		AscCommon.History.Create_NewPoint();
 		AscCommon.History.StartTransaction();
 		this.unmerge();
-		//удаляем только гиперссылки, которые полностью лежат в области
+		// removing only the hyperlinks that lie entirely within the area
 		var aHyperlinks = this.worksheet.hyperlinkManager.get(this.bbox);
 		for(var i = 0, length = aHyperlinks.inner.length; i < length; ++i)
 			this.removeHyperlink(aHyperlinks.inner[i]);
@@ -21106,7 +21365,7 @@
 	Range.prototype.cleanHyperlinks=function(){
 		AscCommon.History.Create_NewPoint();
 		AscCommon.History.StartTransaction();
-		//удаляем только гиперссылки, которые полностью лежат в области
+		// removing only the hyperlinks that lie entirely within the area
 		var aHyperlinks = this.worksheet.hyperlinkManager.get(this.bbox);
 		for(var i = 0, length = aHyperlinks.inner.length; i < length; ++i)
 			this.removeHyperlink(aHyperlinks.inner[i]);
@@ -21115,8 +21374,8 @@
 	Range.prototype.sort = function (nOption, nStartRowCol, sortColor, opt_guessHeader, opt_by_row, opt_custom_sort) {
 		var bbox = this.bbox;
 		if (opt_guessHeader) {
-			//если тип ячеек первого и второго row попарно совпадает, то считаем первую строку заголовком
-			//todo рассмотреть замерженые ячейки. стили тоже влияют, но непонятно как сравнивать border
+			// if the cell types of the first and second row match pairwise, we consider the first row a header
+			// todo consider merged cells. styles also matter, but it is unclear how to compare border
 			var bIgnoreFirstRow = ignoreFirstRowSort(this.worksheet, bbox);
 
 			if (bIgnoreFirstRow) {
@@ -21125,7 +21384,7 @@
 			}
 		}
 
-		//todo горизонтальная сортировка
+		// todo horizontal sorting
 		var aMerged = this.worksheet.mergeManager.get(bbox);
 		if (aMerged.outer.length > 0 || (aMerged.inner.length > 0 && null == _isSameSizeMerged(bbox, aMerged.inner, true))) {
 			return null;
@@ -21137,11 +21396,11 @@
 			var merged = aMerged.inner[0];
 			if (opt_by_row) {
 				nMergedWidth = merged.bbox.c2 - merged.bbox.c1 + 1;
-				//меняем nStartCol, потому что приходит колонка той ячейки, на которой начали выделение
+				// changing nStartCol, because the column of the cell where the selection started arrives
 				nStartRowCol = merged.bbox.r1;
 			} else {
 				nMergedHeight = merged.bbox.r2 - merged.bbox.r1 + 1;
-				//меняем nStartCol, потому что приходит колонка той ячейки, на которой начали выделение
+				// changing nStartCol, because the column of the cell where the selection started arrives
 				nStartRowCol = merged.bbox.c1;
 			}
 
@@ -21166,7 +21425,7 @@
 		var nLastCol0 = elemObj.nLastCol0;
 
 
-		//проверяем что это не пустая операция
+		// checking that this is not an empty operation
 		var aSortData = [];
 		var nHiddenCount = 0;
 		var oFromArray = {};
@@ -21228,7 +21487,7 @@
 
 
 		if (aSortData.length > 0) {
-			//добавляем индексы перехода пустых ячеек(нужно для сортировки комментариев)
+			// adding transition indices for empty cells (needed for sorting comments)
 			var nRowColMin = opt_by_row ? nColMin : nRowMin;
 			var nRowColMax = opt_by_row ? nColMax : nRowMax;
 			var hiddenFunc = opt_by_row ? oThis.worksheet.getColHidden : oThis.worksheet.getRowHidden;
@@ -21297,8 +21556,8 @@
 		}
 		if(opt_custom_sort) {
 			//caseSensitive = opt_custom_sort.CaseSensitive;
-			//пока игнорируем данный флаг, поскольку сравнения строк в excel при сортировке работает иначе(например - "Green" > "green")
-			//возможно, стоит воспользоваться функцией localeCompare - но для этого необходимо проверить грамотное ли сравнение будет
+			// for now ignoring this flag, since string comparison in excel works differently when sorting (for example - "Green" > "green")
+			// maybe the localeCompare function should be used - but for that we need to check whether the comparison will be correct
 		}
 
 		var nLastRow0, nLastCol0;
@@ -21349,11 +21608,11 @@
 			return res;
 		};
 
-		//собираем массив обьектов для сортировки
+		// collecting an array of objects for sorting
 		var aSortElems = [];
 		var putElem = false;
 		var fAddSortElems = function (oCell, nRow0, nCol0) {
-			//не сортируем сткрытие строки
+			// we do not sort hidden rows
 			if ((opt_by_row && !oThis.worksheet.getColHidden(nCol0)) || (!opt_by_row && !oThis.worksheet.getRowHidden(nRow0))) {
 				if (!opt_by_row && nLastRow0 < nRow0) {
 					nLastRow0 = nRow0;
@@ -21460,7 +21719,7 @@
 		//color sort
 		var colorFillCmp = function (color1, color2, _customCellColor) {
 			var res = false;
-			//TODO возможно так сравнивать не правильно, позже пересмотреть
+			// TODO maybe comparing this way is wrong, reconsider later
 			if (colorFill || _customCellColor === true) {
 				res = (color1 !== null && color2 !== null && color1.rgb === color2.rgb) || (color1 === color2);
 			} else if ((colorText || _customCellColor === false) && color1 && color1.length) {
@@ -21503,9 +21762,9 @@
 				var res = 0;
 				var nullVal = false;
 				var compare = function(_a, _b, _sortCondition) {
-					//если есть opt_custom_sort(->sortConditions) - тогда может быть несколько условий сортировки
-					//в данном случае идём по отдельной ветке и по-другому обрабатываем сортировку по цвету
-					//TODO стоит рассмотреть вариант одной обработки для разных вариантов сортировки
+					// if there is opt_custom_sort (->sortConditions) - then there may be several sort conditions
+					// in this case we go along a separate branch and handle sorting by color differently
+					// TODO consider a single handling for the different sort variants
 					if(_sortCondition && (_sortCondition.ConditionSortBy === Asc.ESortBy.sortbyCellColor || _sortCondition.ConditionSortBy === Asc.ESortBy.sortbyFontColor)) {
 						if(!_a || !_b) {
 							return res;
@@ -21602,7 +21861,7 @@
 			}
 			oSortedIndexes[nFrom] = nTo;
 		}
-		//сортируются только одинарные гиперссылки, все неодинарные оставляем
+		// only single hyperlinks are sorted, all non-single ones are left
 		var aSortedHyperlinks = [], hyp;
 		if (false == this.worksheet.workbook.bUndoChanges && (false == this.worksheet.workbook.bRedoChanges || this.worksheet.workbook.bCollaborativeChanges)) {
 			AscCommon.History.LocalChange = true;
@@ -21614,8 +21873,8 @@
 					nFrom = opt_by_row ? elem.bbox.c1 : elem.bbox.r1;
 					nTo = oSortedIndexes[nFrom];
 					if (null != nTo) {
-						//удаляем ссылки, а не перемещаем, чтобы не было конфликтов(например в случае если все ячейки имеют ссылки
-						// и их надо передвинуть)
+						// we delete the references rather than move them, to avoid conflicts (for example if all cells have references
+						// and they need to be moved)
 						this.worksheet.hyperlinkManager.removeElement(elem);
 						var oNewHyp = hyp.clone();
 						if(opt_by_row) {
@@ -21703,7 +21962,7 @@
 
 		if (false == this.worksheet.workbook.bUndoChanges && (false == this.worksheet.workbook.bRedoChanges || this.worksheet.workbook.bCollaborativeChanges)) {
 			AscCommon.History.LocalChange = true;
-			//восстанавливаем удаленые гиперссылки
+			// restoring the deleted hyperlinks
 			if (aSortedHyperlinks.length > 0) {
 				for (i = 0, length = aSortedHyperlinks.length; i < length; i++) {
 					hyp = aSortedHyperlinks[i];
@@ -21787,7 +22046,7 @@
 				return _res;
 			};
 
-			//проверяем что merge ячеки полностью заполняют область
+			// checking that merged cells completely fill the area
 			var nBBoxWidth = bbox.c2 - bbox.c1 + 1;
 			var nBBoxHeight = bbox.r2 - bbox.r1 + 1;
 			if (checkProportion && nBBoxWidth % nWidth === 0 && nBBoxHeight % nHeight === 0) {
@@ -21822,7 +22081,7 @@
 	}
 	function _canPromote(from, wsFrom, to, wsTo, bIsPromote, nWidth, nHeight, bVertical, nIndex) {
 		var oRes = {oMergedFrom: null, oMergedTo: null, to: to};
-		//если надо только удалить внутреннее содержимое не смотрим на замерженость
+		// if only the inner contents need to be deleted, we do not look at merging
 		if(!bIsPromote || !((true == bVertical && nIndex >= 0 && nIndex < nHeight) || (false == bVertical && nIndex >= 0 && nIndex < nWidth)))
 		{
 			if(null != to){
@@ -21838,7 +22097,7 @@
 						oRes.oMergedTo = oMergedTo;
 						if (bIsPromote) {
 							if (oMergedFrom.inner.length > 0) {
-								//merge области должны иметь одинаковый размер
+								// merge areas must have the same size
 								var oSizeFrom = _isSameSizeMerged(from, oMergedFrom.inner);
 								var oSizeTo = _isSameSizeMerged(to, oMergedTo.inner);
 								if (!(null != oSizeFrom && null != oSizeTo && oSizeTo.width == oSizeFrom.width && oSizeTo.height == oSizeFrom.height))
@@ -21853,7 +22112,7 @@
 		}
 		return oRes;
 	}
-// Подготовка Copy Style
+// Preparing Copy Style
 	function preparePromoteFromTo(from, to) {
 		var bSuccess = true;
 		if (to.isOneCell())
@@ -21869,11 +22128,11 @@
 			bSuccess = false;
 		return bSuccess;
 	}
-// Перед promoteFromTo обязательно должна быть вызывана функция preparePromoteFromTo
+// The preparePromoteFromTo function must be called before promoteFromTo
 	function promoteFromTo(from, wsFrom, to, wsTo) {
 		var bVertical = true;
 		var nIndex = 1;
-		//проверяем можно ли осуществить promote
+		// checking whether promote can be performed
 		var oCanPromote = _canPromote(from, wsFrom, to, wsTo, false, 1, 1, bVertical, nIndex);
 		if(null != oCanPromote)
 		{
@@ -21892,7 +22151,7 @@
 				oSelectionRedo.assign(to.c1, to.r1, to.c2, to.r2);
 				AscCommon.History.SetSelectionRedo(oSelectionRedo);
 			}
-			//удаляем merge ячейки в to(после _canPromote должны остаться только inner)
+			// deleting merged cells in to (after _canPromote only inner ones should remain)
 			wsTo.mergeManager.remove(to, true);
 			_promoteFromTo(from, wsFrom, to, wsTo, false, oCanPromote, false, bVertical, nIndex);
 		}
@@ -21938,11 +22197,11 @@
 					oPromoteAscRange = new Asc.Range(oBBox.c1 + nIndex, oBBox.r1, oBBox.c1 - 1, oBBox.r2);
 			}
 		}
-		//проверяем можно ли осуществить promote
+		// checking whether promote can be performed
 		return _canPromote(oBBox, this.worksheet, oPromoteAscRange, this.worksheet, true, nWidth, nHeight, bVertical, nIndex);
 	};
 	Range.prototype.promote=function(bCtrl, bVertical, nIndex, oCanPromote){
-		//todo отдельный метод для promote в таблицах и merge в таблицах
+		// todo a separate method for promote in tables and merge in tables
 		if (!oCanPromote) {
 			oCanPromote = this.canPromote(bCtrl, bVertical, nIndex);
 		}
@@ -22234,20 +22493,20 @@
 		}
 		var nWidth = from.c2 - from.c1 + 1;
 		var nHeight = from.r2 - from.r1 + 1;
-		//удаляем текст или все в области для заполнения
+		// deleting the text or everything in the fill area
 		if(bIsPromote && nIndex >= 0 && ((true == bVertical && nHeight > nIndex) || (false == bVertical && nWidth > nIndex)))
 		{
-			//удаляем только текст в области для заполнения
+			// deleting only the text in the fill area
 			toRange.cleanText();
 		}
 		else
 		{
-			//удаляем все в области для заполнения
+			// deleting everything in the fill area
 			if(bIsPromote)
 				toRange.cleanAll();
 			else
 				toRange.cleanFormat();
-			//собираем все данные
+			// collecting all the data
 			var bReverse = false;
 			if(nIndex < 0)
 				bReverse = true;
@@ -22301,7 +22560,7 @@
 										nVal = sValue - 0;
 									else
 									{
-										//если текст заканчивается на цифру тоже используем ее
+										// if the text ends with a digit, we use it too
 										var nEndIndex = sValue.length;
 										for(var k = sValue.length - 1; k >= 0; --k)
 										{
@@ -22347,7 +22606,7 @@
 			var bCopy = false;
 			if(bCtrl)
 				bCopy = true;
-			//в случае одной ячейки с числом меняется смысл bCtrl
+			// in the case of a single cell with a number, the meaning of bCtrl changes
 			if(1 == nWidth && 1 == nHeight && oPromoteHelper.isOnlyIntegerSequence()) {
 				let fillType = wsTo && wsTo.getActiveFillType();
 				if (fillType !== Asc.c_oAscFillType.fillDown && fillType !== Asc.c_oAscFillType.fillUp
@@ -22357,7 +22616,7 @@
 			}
 			oPromoteHelper.setFillMenuChosenProp(wsFrom.getFillMenuChosenProp());
 			oPromoteHelper.finishAdd(bCopy);
-			//заполняем ячейки данными
+			// filling cells with data
 			var nStartRow, nEndRow, nStartCol, nEndCol, nColDx, bRowFirst;
 			if(bVertical)
 			{
@@ -22464,7 +22723,7 @@
 								}
 								else if(null != oFromCell)
 								{
-									//копируем полностью
+									// copying completely
 									if(!oFromCell.isFormula()){
 										oCopyCell.setValueData(oFromCell.getValueData());
 										//todo
@@ -22517,7 +22776,7 @@
 									}
 								}
 							}
-							//выставляем стиль после текста, потому что если выставить числовой стиль ячейки 'text', то после этого не применится формула
+							// setting the style after the text, because if the numeric style of the cell is set to 'text', the formula will not be applied after that
 							if (null != oFromCell) {
 								oCopyCell.setStyle(oFromCell.getStyle());
 								if (bIsPromote)
@@ -22530,7 +22789,7 @@
 			if(bIsPromote) {
 				wb.dependencyFormulas.addToChangedRange( wsTo.Id, to );
 			}
-			//добавляем замерженые области
+			// adding merged areas
 			var nDx = from.c2 - from.c1 + 1;
 			var nDy = from.r2 - from.r1 + 1;
 			var oMergedFrom = oCanPromote.oMergedFrom;
@@ -22555,8 +22814,8 @@
 			}
 			if(bIsPromote)
 			{
-				//добавляем ссылки
-				//не как в Excel поддерживаются ссылки на диапазоны
+				// adding references
+				// references to ranges are supported differently than in Excel (?)
 				var oHyperlinks = wsFrom.hyperlinkManager.get(from);
 				if(oHyperlinks.inner.length > 0)
 				{
@@ -22638,7 +22897,7 @@
 				aRules = wsFrom.getIntersectionRules(from);
 			}
 			if(aRules && aRules.length > 0) {
-				//TODO сделать объединение диапазонов! (допустим, при копировании стиля на несколько ячеек)
+				// TODO implement merging of ranges! (say, when copying a style to several cells)
 				var newRules = [];
 				for (var i = to.c1; i <= to.c2; i += nDx) {
 					for (var j = to.r1; j <= to.r2; j += nDy) {
@@ -22939,12 +23198,12 @@
 	 * @constructor
 	 */
 	function PromoteHelper(bVerical, bReverse, bbox){
-		//автозаполнение происходит всегда в правую сторону, поэтому менются индексы в методе add, и это надо учитывать при вызове getNext
+		// autofill always goes to the right, so the indices in the add method change, and this must be taken into account when calling getNext
 		this.bVerical = bVerical;
 		this.bReverse = bReverse;
 		this.bbox = bbox;
 		this.oDataRow = {};
-		//для get
+		// for get
 		this.oCurRow = null;
 		this.nCurColIndex = null;
 		this.nRowLength = 0;
@@ -22974,7 +23233,7 @@
 	PromoteHelper.prototype = {
 		add: function(nRow, nCol, nVal, bDelimiter, sPrefix, padding, bDate, oAdditional, aTimePeriods){
 			if(this.bVerical) {
-				//транспонируем для удобства
+				// transposing for convenience
 				var temp = nRow;
 				nRow = nCol;
 				nCol = temp;
@@ -23019,14 +23278,14 @@
 			return bRes;
 		},
 		_promoteSequence: function(aDigits){
-			// Это коэффициенты линейного приближения (http://office.microsoft.com/ru-ru/excel-help/HP010072685.aspx)
-			// y=a1*x+a0 (где: x=0,1....; y=значения в ячейках; a0 и a1 - это решения приближения функции методом наименьших квадратов
+			// These are the coefficients of the linear approximation (http://office.microsoft.com/ru-ru/excel-help/HP010072685.aspx)
+			// y=a1*x+a0 (where: x=0,1....; y=values in the cells; a0 and a1 are the solutions of the approximation of the function by the least squares method
 			// (n+1)*a0        + (x0+x1+....)      *a1=(y0+y1+...)
 			// (x0+x1+....)*a0 + (x0*x0+x1*x1+....)*a1=(y0*x0+y1*x1+...)
 			// http://www.exponenta.ru/educat/class/courses/vvm/theme_7/theory.asp
 			var a0 = 0.0;
 			var a1 = 0.0;
-			// Индекс X
+			// X index
 			var nX = 0;
 			if(1 == aDigits.length)
 			{
@@ -23047,14 +23306,14 @@
 				// (y0*x0+y1*x1+...)
 				var dYiXi = 0.0;
 
-				// Цикл по всем строкам
+				// Loop over all rows
 				for (var i = 0, length = aDigits.length; i < length; ++i)
 				{
 					var data = aDigits[i];
 					nX = data.x;
 					var dValue = data.y;
 
-					// Вычисляем значения
+					// Calculating the values
 					nXi += nX;
 					nXiXi += nX * nX;
 					dYi += dValue;
@@ -23062,12 +23321,12 @@
 				}
 				nX++;
 
-				// Теперь решаем систему уравнений
-				// Общий детерминант
+				// Now solving the system of equations
+				// Overall determinant
 				var dD = nN * nXiXi - nXi * nXi;
-				// Детерминант первого корня
+				// Determinant of the first root
 				var dD1 = dYi * nXiXi - nXi * dYiXi;
-				// Детерминант второго корня
+				// Determinant of the second root
 				var dD2 = nN * dYiXi - dYi * nXi;
 
 				a0 = dD1 / dD;
@@ -23080,7 +23339,7 @@
 				var oFirstData = aCurSequence[0];
 				var bCanPromote = true;
 				const bFillHandleRightClick = this.getFillHandleRightClick();
-				//если последовательность состоит из одного числа и той же колонке есть еще последовательности, то надо копировать, а не автозаполнять
+				// if the sequence consists of a single number and there are other sequences in the same column, it must be copied, not autofilled
 				if(aCurSequence.length === 1 && !bFillHandleRightClick) {
 					var bVisitRowIndex = false;
 					var oVisitData = null;
@@ -23124,8 +23383,8 @@
 					var nIndexDif = null;
 					var nValueDif = null;
 					var nMaxPadding = 0;
-					//анализируем последовательность, если числа расположены не на одинаковом расстоянии, то считаем их сплошной последовательностью
-					//последовательность с промежутками может быть только целочисленной
+					// analyzing the sequence, if the numbers are not equally spaced, we treat them as a continuous sequence
+					// a sequence with gaps can only be integer
 					for(let i = 0, length = aCurSequence.length; i < length; i++) {
 						var data = aCurSequence[i];
 						var nCurX = data.getCol();
@@ -23162,7 +23421,7 @@
 						if(nIndexDif > 1)
 							bWithSpace = true;
 					}
-					//заполняем массив с координатами
+					// filling the array with coordinates
 					var bExistSpace = false;
 					nPrevX = null;
 					var aDigits = [];
@@ -23176,7 +23435,7 @@
 						if(null != nPrevX && nCurX - nPrevX > 1)
 							bExistSpace = true;
 						var y = data.getVal();
-						//даты автозаполняем только по целой части
+						// dates are autofilled by the integer part only
 						if(data.getIsDate() && !data.getIsDateTime() && !data.getIsMixedDateFormat() && !data.getIsTime()) {
 							y = parseInt(y);
 						}
@@ -23224,7 +23483,7 @@
 								oSequence.a1 = (1 / 86400) * 3600;
 							}
 							if (this.bReverse) {
-								//меняем коэффициенты для случая одного числа в последовательности, иначе она в любую сторону будет возрастающей
+								// changing the coefficients for the case of a single number in the sequence, otherwise it would be increasing in any direction
 								oSequence.a1 *= -1;
 								if (bTime && oSequence.a0 === 0) {
 									oSequence.a0 = 1;
@@ -23234,7 +23493,7 @@
 						if (aDigits.length === 2 && bDateTime) {
 							this.initDiffDirectionDateTime(aDigits);
 						}
-						//для дат и чисел с префиксом автозаполняются только целочисленные последовательности
+						// for dates and numbers with a prefix only integer sequences are autofilled
 						let nFirstVal = oFirstData.getVal();
 						let bIsNotIntegerSequence = oSequence.a1 !== parseInt(oSequence.a1);
 						let bDateCalcModeHasDiffDay = aDigits.length > 1 && bIsCalcDateMode && this.isDiffDaysForCalcMode(aDigits, nFirstVal);
@@ -23314,7 +23573,7 @@
 				for(var i = 0, length = aSortRowIndex.length; i < length; i++) {
 					var nRowIndex = aSortRowIndex[i];
 					var row = this.oDataRow[nRowIndex];
-					//собираем информация о последовательностях в row
+					// collecting information about the sequences in row
 					var aSortIndex = [];
 					for(var j in row)
 						aSortIndex.push(j - 0);
@@ -25288,6 +25547,40 @@
 		this.allFormulasCountMap = null;
 	}
 
+	CDynamicArrayManager.prototype._initCountMap = function () {
+		if (!this.allFormulasCountMap) {
+			this.allFormulasCountMap = {};
+		}
+	};
+
+	CDynamicArrayManager.prototype._incrementCount = function (cmIndex) {
+		this._initCountMap();
+		if (!this.allFormulasCountMap[cmIndex]) {
+			this.allFormulasCountMap[cmIndex] = 0;
+		}
+		this.allFormulasCountMap[cmIndex]++;
+	};
+
+	CDynamicArrayManager.prototype._decrementCount = function (cmIndex) {
+		if (this.allFormulasCountMap && this.allFormulasCountMap[cmIndex]) {
+			this.allFormulasCountMap[cmIndex]--;
+			if (this.allFormulasCountMap[cmIndex] === 0) {
+				delete this.allFormulasCountMap[cmIndex];
+			}
+		}
+	};
+
+	CDynamicArrayManager.prototype.copyCountMapFrom = function (sourceManager) {
+		if (!sourceManager || !sourceManager.allFormulasCountMap) {
+			this.allFormulasCountMap = null;
+			return;
+		}
+		this.allFormulasCountMap = {};
+		for (var cmIndex in sourceManager.allFormulasCountMap) {
+			this.allFormulasCountMap[cmIndex] = sourceManager.allFormulasCountMap[cmIndex];
+		}
+	};
+
 	CDynamicArrayManager.prototype.changeFormula = function (to, from, parent) {
 		if (!AscCommonExcel.bIsSupportDynamicArrays) {
 			return;
@@ -25306,9 +25599,15 @@
 			}
 			if (toCmIndex != null && to.checkFirstCellArray(parent)) {
 				this.addDynamicFormula(toCmIndex);
-				if (to.getVm() != null && !this.ws.workbook.bUndoChanges) {
+				if (to.getVm() != null && !this.ws.workbook.bUndoChanges && !this.ws.workbook.bRedoChanges) {
 					this.ws.workbook.dependencyFormulas.addToVolatileArrays(to);
 				}
+			}
+		} else if (fromCmIndex != null && from && from.checkFirstCellArray(parent)) {
+			if (fromVmIndex != null && (toVmIndex == null || toVmIndex === 0)) {
+				// cm unchanged, but vm cleared: formula unblocked (e.g. redo of expand) → remove listener
+				var listenerId = from.getListenerId();
+				this.ws.workbook.dependencyFormulas.endListeningVolatileArray(listenerId);
 			}
 		}
 	};
@@ -25318,24 +25617,16 @@
 			return;
 		}
 		//add special structure - it help remove metadata/richdata after delete all dynamic formulas
-		if (!this.allFormulasCountMap) {
-			this.allFormulasCountMap = {};
-		}
-		if (!this.allFormulasCountMap[cmIndex]) {
-			this.allFormulasCountMap[cmIndex] = 0;
-		}
-		this.allFormulasCountMap[cmIndex]++;
+		this._incrementCount(cmIndex);
 	};
 
 	CDynamicArrayManager.prototype.deleteDynamicFormula = function (cmIndex, vmIndex, fP) {
 		if (!AscCommonExcel.bIsSupportDynamicArrays) {
 			return;
 		}
-		if (this.allFormulasCountMap && this.allFormulasCountMap[cmIndex]) {
-			this.allFormulasCountMap[cmIndex]--;
-		}
+		this._decrementCount(cmIndex);
 		let isRemovedMetaData;
-		if (this.allFormulasCountMap[cmIndex] < 1) {
+		if (this.getDynamicFormulaCount(cmIndex) < 1) {
 			isRemovedMetaData = this.ws.workbook.checkRemoveMetadataByCmIndex(cmIndex);
 		}
 		if (!isRemovedMetaData && vmIndex != null) {
@@ -25347,7 +25638,7 @@
 		if (!AscCommonExcel.bIsSupportDynamicArrays) {
 			return null;
 		}
-		return this.allFormulasCountMap && this.allFormulasCountMap[cmIndex];
+		return (this.allFormulasCountMap && this.allFormulasCountMap[cmIndex]) || 0;
 	};
 	
 	CDynamicArrayManager.prototype.recalculateVolatileArrays = function () {
@@ -25368,9 +25659,36 @@
 			return;
 		}
 
+		// Anchor formulas (containing ANCHORARRAY / # operator) depend on their head formula
+		// having already expanded. Process them last so head formulas run first.
+		const anchorIds = [];
+		const regularIds = [];
 		for (let listenerId in volatileArrayList) {
+			const f = volatileArrayList[listenerId];
+			let isAnchor = false;
+			if (f && f.outStack) {
+				for (let i = 0; i < f.outStack.length; i++) {
+					if (f.outStack[i] && f.outStack[i].name === 'ANCHORARRAY') {
+						isAnchor = true;
+						break;
+					}
+				}
+			}
+			if (isAnchor) {
+				anchorIds.push(listenerId);
+			} else {
+				regularIds.push(listenerId);
+			}
+		}
+		const orderedIds = regularIds.concat(anchorIds);
+
+		for (let oi = 0; oi < orderedIds.length; oi++) {
+			const listenerId = orderedIds[oi];
 			const formula = volatileArrayList[listenerId];
-			
+			if (!formula) {
+				continue;
+			}
+
 			// Store old range before recalculation
 			const oldDynamicRef = formula.getDynamicRef();
 			const oldRef = oldDynamicRef ? oldDynamicRef.clone() : null;
@@ -25487,7 +25805,10 @@
 			const newR2 = (formula.parent.nRow + arraySize.row) > AscCommon.gc_nMaxRow ? AscCommon.gc_nMaxRow - 1 : (formula.parent.nRow + arraySize.row - 1);
 			const newC2 = (formula.parent.nCol + arraySize.col) > AscCommon.gc_nMaxCol ? AscCommon.gc_nMaxCol - 1 : (formula.parent.nCol + arraySize.col - 1);
 
-			if (formulaResult.type !== cElementType.array) {
+			// cellsRange/cellsRange3D is produced by ANCHORARRAY (`A1#`) — treat as a spillable source.
+			if (formulaResult.type !== cElementType.array &&
+				formulaResult.type !== cElementType.cellsRange &&
+				formulaResult.type !== cElementType.cellsRange3D) {
 				return false;
 			}
 
@@ -25626,7 +25947,9 @@
 		const formulaRes = oFormula.calculate(null, null, null, null, calculateResult || null, null, true);
 
 		if (!formulaRes || (formulaRes.type !== AscCommonExcel.cElementType.array && formulaRes.type !== AscCommonExcel.cElementType.cellsRange && formulaRes.type !== AscCommonExcel.cElementType.cellsRange3D)) {
-			return null;
+			// one value, but another one without dynamic arrays, as =MAX(A1:A5*B1:B5): an array formula in one cell, like Excel
+			return formulaRes && oFormula.hasImplicitIntersections() ?
+				new Asc.Range(oFormula.parent.nCol, oFormula.parent.nRow, oFormula.parent.nCol, oFormula.parent.nRow) : null;
 		}
 
 		let res;

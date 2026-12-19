@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -97,80 +112,16 @@ function (window, undefined) {
 	};
 
 	function sumxCalc(arg, func) {
-
-		function sumX(a, b, _3d) {
-			var sum = 0, i, j;
-
-			if (!_3d) {
-				if (a.length == b.length && a[0] && b[0] && a[0].length == b[0].length) {
-					for (i = 0; i < a.length; i++) {
-						for (j = 0; j < a[0].length; j++) {
-							if (a[i][j] instanceof cNumber && b[i][j] instanceof cNumber) {
-								sum += func(a[i][j].getValue(), b[i][j].getValue())
-							} else {
-								return new cError(cErrorType.wrong_value_type);
-							}
-						}
-					}
-					return new cNumber(sum);
-				} else {
-					return new cError(cErrorType.wrong_value_type);
-				}
-			} else {
-				if (a.length == b.length && a[0] && b[0] && a[0].length == b[0].length && a[0][0] && b[0][0] && a[0][0].length == b[0][0].length) {
-					for (i = 0; i < a.length; i++) {
-						for (j = 0; j < a[0].length; j++) {
-							for (var k = 0; k < a[0][0].length; k++) {
-								if (a[i][j][k] instanceof cNumber && b[i][j][k] instanceof cNumber) {
-									sum += func(a[i][j][k].getValue(), b[i][j][k].getValue())
-								} else {
-									return new cError(cErrorType.wrong_value_type);
-								}
-							}
-						}
-					}
-					return new cNumber(sum);
-				} else {
-					return new cError(cErrorType.wrong_value_type);
-				}
-			}
+		var pairs = AscCommonExcel.collectPairedNumbers(arg[0], arg[1]);
+		if (pairs instanceof cError) {
+			return pairs;
 		}
 
-		var arg0 = arg[0], arg1 = arg[1];
-
-		if (arg0 instanceof cArea3D && arg1 instanceof cArea3D) {
-			return sumX(arg0.getMatrix(), arg1.getMatrix(), true);
+		var sum = 0;
+		for (var i = 0; i < pairs.x.length; i++) {
+			sum += func(pairs.x[i], pairs.y[i]);
 		}
-
-		if (arg0 instanceof cRef || arg0 instanceof cRef3D) {
-			arg0 = arg0.getValue();
-		}
-
-		if (arg0 instanceof cArea || arg0 instanceof cArray) {
-			arg0 = arg0.getMatrix();
-		} else if (arg0 instanceof cError) {
-			return arg0;
-		} else if (arg0 instanceof cNumber) {
-			arg0 = [[arg0]];
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		if (arg1 instanceof cRef || arg1 instanceof cRef3D) {
-			arg1 = arg1.getValue();
-		}
-
-		if (arg1 instanceof cArea || arg1 instanceof cArray || arg1 instanceof cArea3D) {
-			arg1 = arg1.getMatrix();
-		} else if (arg1 instanceof cError) {
-			return arg1;
-		} else if (arg1 instanceof cNumber) {
-			arg1 = [[arg1]];
-		} else {
-			return new cError(cErrorType.wrong_value_type);
-		}
-
-		return sumX(arg0, arg1, false);
+		return new cNumber(sum);
 	};
 
 
@@ -388,12 +339,19 @@ function (window, undefined) {
 		}
 		return 1;
 	};
+	cAGGREGATE.prototype.enabledToSingle = {"allFrom": 2};
 	cAGGREGATE.prototype.Calculate = function (arg) {
 		let oArguments = this._prepareArguments([arg[0], arg[1]], arguments[1]);
 		let argClone = oArguments.args;
 
 		argClone[0] = argClone[0].tocNumber();
 		argClone[1] = argClone[1].tocNumber();
+		if (cElementType.number === argClone[0].type) {
+			argClone[0] = new cNumber(Math.trunc(argClone[0].getValue()));
+		}
+		if (cElementType.number === argClone[1].type) {
+			argClone[1] = new cNumber(Math.trunc(argClone[1].getValue()));
+		}
 
 		let argError;
 		if (argError = this._checkErrorArg(argClone)) {
@@ -523,16 +481,12 @@ function (window, undefined) {
 			let oldExcludeErrorsVal = f.excludeErrorsVal;
 			let oldIgnoreNestedStAg = f.excludeNestedStAg;
 
-			f.excludeHiddenRows = ignoreHiddenRows;
-			f.excludeErrorsVal = ignoreErrorsVal;
-			f.excludeNestedStAg = ignoreNestedStAg;
-
 			let newArgs = [];
-			//14 - 19 особенные функции, требующие второго аргумента
+			// 14 - 19 are special functions that require a second argument
 			let doNotCheckRef = nFunc >= 14 && nFunc <= 19;
 			for (let i = 2; i < arg.length; i++) {
-				//аргумент может быть только ссылка на ячейку или диапазон ячеек
-				//в противном случае - ошибка
+				// the argument can only be a reference to a cell or a range of cells
+				// otherwise - an error
 				if (doNotCheckRef || this.checkRef(arg[i])) {
 					newArgs.push(arg[i]);
 				} else {
@@ -544,11 +498,17 @@ function (window, undefined) {
 				return new cError(cErrorType.wrong_value_type);
 			}
 
-			res = f.Calculate(newArgs);
-
-			f.excludeHiddenRows = oldExcludeHiddenRows;
-			f.excludeErrorsVal = oldExcludeErrorsVal;
-			f.excludeNestedStAg = oldIgnoreNestedStAg;
+			// f is the shared prototype of SUM, AVERAGE...: the flags must not stay set for the other formulas
+			f.excludeHiddenRows = ignoreHiddenRows;
+			f.excludeErrorsVal = ignoreErrorsVal;
+			f.excludeNestedStAg = ignoreNestedStAg;
+			try {
+				res = f.Calculate(newArgs);
+			} finally {
+				f.excludeHiddenRows = oldExcludeHiddenRows;
+				f.excludeErrorsVal = oldExcludeErrorsVal;
+				f.excludeNestedStAg = oldIgnoreNestedStAg;
+			}
 		}
 
 		return res;
@@ -571,36 +531,24 @@ function (window, undefined) {
 	cARABIC.prototype.isXLFN = true;
 	cARABIC.prototype.argumentsType = [argType.text];
 	cARABIC.prototype.Calculate = function (arg) {
+		// like Excel: any order of the digits, a digit before a larger one is subtracted, a minus sign is allowed
 		var to_arabic = function (roman) {
-			roman = roman.toUpperCase();
-			if (roman < 1) {
-				return 0;
-			} else if (!/^M*(?:D?C{0,3}|C[MD])(?:L?X{0,3}|X[CL])(?:V?I{0,3}|I[XV])$/i.test(roman)) {
+			roman = roman.trim().toUpperCase();
+			if (!/^-?[MDCLXVI]*$/.test(roman) || "-" === roman) {
 				return NaN;
 			}
 
-			var chars = {
-				"M": 1000,
-				"CM": 900,
-				"D": 500,
-				"CD": 400,
-				"C": 100,
-				"XC": 90,
-				"L": 50,
-				"XL": 40,
-				"X": 10,
-				"IX": 9,
-				"V": 5,
-				"IV": 4,
-				"I": 1
-			};
-			var arabic = 0;
-			roman.replace(/[MDLV]|C[MD]?|X[CL]?|I[XV]?/g, function (i) {
-				arabic += chars[i];
-			});
+			var digits = {"M": 1000, "D": 500, "C": 100, "L": 50, "X": 10, "V": 5, "I": 1};
+			var isNegative = "-" === roman[0], arabic = 0, max = 0;
+			for (var i = roman.length - 1; i >= (isNegative ? 1 : 0); i--) {
+				var digit = digits[roman[i]];
+				arabic += digit < max ? -digit : digit;
+				max = Math.max(max, digit);
+			}
 
-			return arabic;
+			return isNegative ? -arabic : arabic;
 		};
+
 
 		var arg0 = arg[0];
 		if (cElementType.cellsRange === arg0.type || cElementType.cellsRange3D === arg0.type) {
@@ -625,7 +573,7 @@ function (window, undefined) {
 			return arg0;
 		}
 
-		//TODO проверить возвращение ошибок!
+		// TODO check returning errors!
 		var res = to_arabic(arg0.getValue());
 		return isNaN(res) ? new cError(cErrorType.wrong_value_type) : new cNumber(res);
 	};
@@ -875,6 +823,9 @@ function (window, undefined) {
 		argClone[0] = argClone[0].tocNumber();
 		argClone[1] = argClone[1].tocNumber();
 		argClone[2] = argClone[2] ? argClone[2].tocNumber() : new cNumber(0);
+		if (argClone[1] && cElementType.number === argClone[1].type) {
+			argClone[1] = new cNumber(Math.trunc(argClone[1].getValue()));
+		}
 
 		var argError;
 		if (argError = this._checkErrorArg(argClone)) {
@@ -886,7 +837,7 @@ function (window, undefined) {
 			var radix = parseInt(argArray[1]);
 			var min_length = parseInt(argArray[2]);
 
-			if (radix < 2 || radix > 36 || number < 0 || number > Math.pow(2, 53) || min_length < 0) {
+			if (radix < 2 || radix > 36 || number < 0 || number > Math.pow(2, 53) || min_length < 0 || min_length > 255) {
 				return new cError(cErrorType.not_numeric);
 			}
 
@@ -928,8 +879,8 @@ function (window, undefined) {
 		if (arg1 instanceof cArea || arg1 instanceof cArea3D) {
 			arg1 = arg1.cross(arguments[1]);
 		}
-		arg0 = arg[0].tocNumber();
-		arg1 = arg[1].tocNumber();
+		arg0 = arg0.tocNumber();
+		arg1 = arg1.tocNumber();
 		if (arg0 instanceof cError) {
 			return arg0;
 		}
@@ -955,7 +906,9 @@ function (window, undefined) {
 				var nolpiat = 5 * Math.sign(quotient) *
 					Math.pow(10, Math.floor(Math.log10(Math.abs(quotient))) - cExcelSignificantDigits);
 
-				if (Math.abs(quotient - quotientTr) > nolpiat) {
+				// nolpiat carries the sign of the quotient: compare with its magnitude, so exact
+				// multiples of a negative number stay unchanged (CEILING(-10,0.5) = -10, like Excel).
+				if (Math.abs(quotient - quotientTr) > Math.abs(nolpiat)) {
 					++quotientTr;
 				}
 				return new cNumber(quotientTr * significance);
@@ -1022,9 +975,8 @@ function (window, undefined) {
 		var argClone = oArguments.args;
 
 		argClone[0] = argClone[0].tocNumber();
-		if (!argClone[1]) {
-			argClone[1] = argClone[0] > 0 ? new cNumber(1) : new cNumber(-1);
-		}
+		// omitted: 1; a cell is converted, an empty cell is 0
+		argClone[1] = argClone[1] && cElementType.empty !== argClone[1].type ? argClone[1].tocNumber() : new cNumber(1);
 		argClone[2] = argClone[2] ? argClone[2].tocNumber() : new cNumber(0);
 
 		var argError;
@@ -1122,6 +1074,12 @@ function (window, undefined) {
 
 		arg0 = arg0.tocNumber();
 		arg1 = arg1.tocNumber();
+		if (cElementType.number === arg0.type) {
+			arg0 = new cNumber(Math.trunc(arg0.getValue()));
+		}
+		if (cElementType.number === arg1.type) {
+			arg1 = new cNumber(Math.trunc(arg1.getValue()));
+		}
 
 		if (cElementType.error === arg0.type) {
 			return arg0;
@@ -1228,6 +1186,12 @@ function (window, undefined) {
 
 		argClone[0] = argClone[0].tocNumber();
 		argClone[1] = argClone[1].tocNumber();
+		if (cElementType.number === argClone[0].type) {
+			argClone[0] = new cNumber(Math.trunc(argClone[0].getValue()));
+		}
+		if (cElementType.number === argClone[1].type) {
+			argClone[1] = new cNumber(Math.trunc(argClone[1].getValue()));
+		}
 
 		var argError;
 		if (argError = this._checkErrorArg(argClone)) {
@@ -1238,12 +1202,15 @@ function (window, undefined) {
 			var a = argArray[0];
 			var b = argArray[1];
 
-			if (a < 0 || b < 0 || a < b) {
+			if (a < 0 || b < 0 || (a === 0 && b > 0)) {
 				return new cError(cErrorType.not_numeric);
 			}
 
-			a = parseInt(a);
-			b = parseInt(b);
+			a = Math.trunc(a);
+			b = Math.trunc(b);
+			if (b === 0) {
+				return new cNumber(1);
+			}
 			return new cNumber(Math.binomCoeff(a + b - 1, b));
 		}
 
@@ -1398,8 +1365,8 @@ function (window, undefined) {
 	cCOTH.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 
-		//TODO в документации к COTH написано максимальное значение - Math.pow(2, 27), но MS EXCEL в данном случае не выдает ошибку
-		//проверку на максиимальное значение убрал
+		// TODO the documentation for COTH states the maximum value is Math.pow(2, 27), but MS EXCEL does not give an error in this case
+		// the maximum value check was removed
 		if (cElementType.cellsRange === arg0.type || cElementType.cellsRange3D === arg0.type) {
 			arg0 = arg0.cross(arguments[1]);
 		}
@@ -1502,8 +1469,8 @@ function (window, undefined) {
 	cCSCH.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 
-		//TODO в документации к COTH написано максимальное значение - Math.pow(2, 27), но MS EXCEL в данном случае не выдает ошибку
-		//проверку на максиимальное значение убрал
+		// TODO the documentation for COTH states the maximum value is Math.pow(2, 27), but MS EXCEL does not give an error in this case
+		// the maximum value check was removed
 		if (cElementType.cellsRange === arg0.type || cElementType.cellsRange3D === arg0.type) {
 			arg0 = arg0.cross(arguments[1]);
 		}
@@ -1657,7 +1624,7 @@ function (window, undefined) {
 	 * @constructor
 	 * @extends {cCEILING}
 	 */
-	//TODO нигде нет отписания к этой функции! работает так же как и cCEILING на всех примерах.
+	// TODO there is no description of this function anywhere! works the same as cCEILING in all examples.
 	function cECMA_CEILING() {
 	}
 
@@ -1758,6 +1725,7 @@ function (window, undefined) {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
 			})
+			return arg0;
 		}
 		if (!(arg0 instanceof cNumber)) {
 			return new cError(cErrorType.not_numeric);
@@ -1827,6 +1795,7 @@ function (window, undefined) {
 	cFACTDOUBLE.prototype.argumentsMax = 1;
 	cFACTDOUBLE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cFACTDOUBLE.prototype.argumentsType = [argType.any];
+	cFACTDOUBLE.prototype.enabledToSingle = {"0": true};
 	cFACTDOUBLE.prototype.Calculate = function (arg) {
 		function factDouble(n) {
 			n = Math.floor(n);
@@ -1904,8 +1873,8 @@ function (window, undefined) {
 			arg1 = arg1.cross(arguments[1]);
 		}
 
-		arg0 = arg[0].tocNumber();
-		arg1 = arg[1].tocNumber();
+		arg0 = arg0.tocNumber();
+		arg1 = arg1.tocNumber();
 		if (arg0 instanceof cError) {
 			return arg0;
 		}
@@ -1915,9 +1884,9 @@ function (window, undefined) {
 
 		function floorHelper(number, significance) {
 			if (significance == 0) {
-				return new cNumber(0.0);
+				return new cError(cErrorType.division_by_zero);
 			}
-			if ((number > 0 && significance < 0) || (number < 0 && significance > 0)) {
+			if (number > 0 && significance < 0) {
 				return new cError(cErrorType.not_numeric);
 			} else if (number / significance === Infinity) {
 				return new cError(cErrorType.not_numeric);
@@ -1927,7 +1896,8 @@ function (window, undefined) {
 					return new cNumber(0.0);
 				}
 
-				var nolpiat = 5 * (quotient < 0 ? -1.0 : quotient > 0 ? 1.0 : 0.0) *
+				// a negative number with a positive significance is rounded away from zero: the tolerance must not push it further
+				var nolpiat = 5 * (quotient < 0 && significance < 0 ? -1.0 : 1.0) *
 					Math.pow(10, Math.floor(Math.log10(Math.abs(quotient))) - cExcelSignificantDigits);
 
 				return new cNumber(Math.floor(quotient + nolpiat) * significance);
@@ -1971,10 +1941,6 @@ function (window, undefined) {
 				}
 			});
 			return arg1;
-		}
-
-		if (arg0 instanceof cString || arg1 instanceof cString) {
-			return new cError(cErrorType.wrong_value_type);
 		}
 
 		return floorHelper(arg0.getValue(), arg1.getValue());
@@ -2042,9 +2008,8 @@ function (window, undefined) {
 		var argClone = oArguments.args;
 
 		argClone[0] = argClone[0].tocNumber();
-		if (!argClone[1]) {
-			argClone[1] = argClone[0] > 0 ? new cNumber(1) : new cNumber(-1);
-		}
+		// omitted: 1; a cell is converted, an empty cell is 0
+		argClone[1] = argClone[1] && cElementType.empty !== argClone[1].type ? argClone[1].tocNumber() : new cNumber(1);
 		argClone[2] = argClone[2] ? argClone[2].tocNumber() : new cNumber(0);
 
 		var argError;
@@ -2088,6 +2053,54 @@ function (window, undefined) {
 	cGCD.prototype.argumentsMin = 1;
 	cGCD.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cGCD.prototype.argumentsType = [[argType.any]];
+	cGCD.prototype.enabledToSingle = {"*": true};
+	/**
+	 * Numbers of all arguments for GCD, LCM and MULTINOMIAL: text that is a number counts also in ranges, booleans are
+	 * errors, blank cells are skipped, but one blank cell as the only argument is an error
+	 */
+	function collectIntegerArguments(arg, omittedValue) {
+		const values = [];
+		let error = null;
+
+		const addValue = function (elem) {
+			if (error || !elem || cElementType.empty === elem.type) {
+				return;
+			}
+			if (cElementType.bool === elem.type) {
+				error = new cError(cErrorType.wrong_value_type);
+				return;
+			}
+			elem = elem.tocNumber();
+			if (cElementType.error === elem.type) {
+				error = elem;
+			} else {
+				values.push(elem.getValue());
+			}
+		};
+
+		for (let i = 0; i < arg.length && !error; i++) {
+			const argI = arg[i];
+			if (cElementType.cellsRange === argI.type || cElementType.cellsRange3D === argI.type) {
+				argI.getValue().forEach(addValue);
+			} else if (cElementType.array === argI.type) {
+				argI.foreach(addValue);
+			} else if (cElementType.cell === argI.type || cElementType.cell3D === argI.type) {
+				const value = argI.getValue();
+				if (1 === arg.length && cElementType.empty === value.type) {
+					error = new cError(cErrorType.wrong_value_type);
+				}
+				addValue(value);
+			} else if (cElementType.empty === argI.type) {
+				values.push(omittedValue);
+			} else {
+				addValue(argI);
+			}
+		}
+
+		return {values: values, error: error};
+	}
+
+
 	/**
 	 * GCD - Returns the greatest common divisor of two or more integers
 	 * The greatest common divisor is the largest integer that divides all numbers without a remainder
@@ -2098,7 +2111,12 @@ function (window, undefined) {
 	cGCD.prototype.Calculate = function (arg) {
 
 		const MAX_USED_VALUE = Math.pow(2,53);
-		let _gcd = 0, argArr;
+		const collected = collectIntegerArguments(arg, 0);
+		if (collected.error) {
+			return collected.error;
+		}
+
+		let _gcd = 0;
 
 		function gcd(a, b) {
 			let _a = Math.floor(a), _b = Math.floor(b);
@@ -2107,73 +2125,12 @@ function (window, undefined) {
 			return _a;
 		}
 
-		const checkElemType = function (elem) {
-			let res;
-			if (elem.type === cElementType.empty) {
-				return new cError(cErrorType.not_available);
-			} else if (elem.type === cElementType.bool) {
-				return new cError(cErrorType.wrong_value_type);
-			} else {
-				res = elem.tocNumber();
+		for (let i = 0; i < collected.values.length; i++) {
+			const value = collected.values[i];
+			if (value < 0 || value >= MAX_USED_VALUE) {
+				return new cError(cErrorType.not_numeric);
 			}
-
-			return res;
-		}
-
-
-		for (let i = 0; i < arg.length; i++) {
-			let argI = arg[i];
-
-			if (argI.type === cElementType.cellsRange || argI.type === cElementType.cellsRange3D) {
-				argArr = argI.getValue();
-
-				for (let j = 0; j < argArr.length; j++) {
-					let elemValue = checkElemType(argArr[j]);
-
-					if (elemValue.type === cElementType.error) {
-						return elemValue;
-					}
-
-					elemValue = elemValue.getValue();
-					if (elemValue < 0 || elemValue > MAX_USED_VALUE) {
-						return new cError(cErrorType.not_numeric);
-					}
-
-					_gcd = gcd(_gcd, elemValue);
-				}
-			} else if (argI.type === cElementType.array) {
-
-				if (argI.foreach(function (arrElem, row, col) {
-					let arrElemValue = checkElemType(arrElem);
-
-					if (arrElemValue.type === cElementType.error) {
-						_gcd = arrElemValue;
-						return true;
-					}
-
-					arrElemValue = arrElemValue.getValue();
-					if (arrElemValue < 0 || arrElemValue >= MAX_USED_VALUE) {
-						_gcd = new cError(cErrorType.not_numeric);
-						return true;
-					}
-					_gcd = gcd(_gcd, arrElemValue);
-
-				})) {
-					return _gcd;
-				}
-			} else {
-				argI = checkElemType(argI);
-
-				if (argI.type === cElementType.error) {
-					return argI;
-				}
-
-				if (argI.getValue() < 0 || argI.getValue() >= MAX_USED_VALUE) {
-					return new cError(cErrorType.not_numeric);
-				}
-
-				_gcd = gcd(_gcd, argI.getValue())
-			}
+			_gcd = gcd(_gcd, value);
 		}
 
 		return new cNumber(_gcd);
@@ -2216,18 +2173,17 @@ function (window, undefined) {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
 			})
+			return arg0;
 		} else {
 			return new cNumber(Math.floor(arg0.getValue()))
 		}
-
-		return new cNumber(Math.floor(arg0.getValue()));
 	};
 
 	/**
 	 * @constructor
 	 * @extends {AscCommonExcel.cBaseFunction}
 	 */
-	//TODO точная копия функции CEILING.PRECISE. зачем excel две одинаковые функции?
+	// TODO exact copy of the CEILING.PRECISE function. why does excel have two identical functions?
 	function cISO_CEILING() {
 	}
 
@@ -2279,6 +2235,7 @@ function (window, undefined) {
 	cLCM.prototype.argumentsMin = 1;
 	cLCM.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cLCM.prototype.argumentsType = [[argType.any]];
+	cLCM.prototype.enabledToSingle = {"*": true};
 	/**
 	 * The least common multiple is the smallest positive integer that is a multiple of all integer arguments number1, number2, and so on. 
 	 * Use LCM to add fractions with different denominators.
@@ -2287,9 +2244,13 @@ function (window, undefined) {
 	 */
 	cLCM.prototype.Calculate = function (arg) {
 
-		const EMPTY_VAL = 1;
 		const INT_LIMIT = Math.pow(2,53) + 1; // max num used in this function
-		let _lcm = 1, argArr;
+		const collected = collectIntegerArguments(arg, 1);
+		if (collected.error) {
+			return collected.error;
+		}
+
+		let _lcm = 1;
 
 		function gcd(a, b) {
 			let _a = parseInt(a), _b = parseInt(b);
@@ -2306,128 +2267,22 @@ function (window, undefined) {
 			return Math.abs(parseInt(a) * parseInt(b)) / gcd(a, b);
 		}
 
-		for (let i = 0; i < arg.length; i++) {
-			let argI = arg[i];
-			if (argI.type === cElementType.cellsRange || argI.type === cElementType.cellsRange3D) {
-				argArr = argI.getValue();
-				for (let j = 0; j < argArr.length; j++) {
+		if (!collected.values.length) {
+			return new cNumber(0);
+		}
 
-					if (argArr[j].type === cElementType.string) {
-						argArr[j] = argArr[j].tocNumber();
-					}
+		if (collected.values.some(function (value) { return value < 0 || value > INT_LIMIT; })) {
+			return new cError(cErrorType.not_numeric);
+		}
 
-					if (argArr[j].type === cElementType.error) {
-						return argArr[j];
-					}
-
-					let argValue = argArr[j].getValue();
-					if (argArr[j].type === cElementType.bool) {
-						return new cError(cErrorType.wrong_value_type);
-					}
-
-					if (argArr[j].type === cElementType.empty) {
-						argValue = EMPTY_VAL;
-					}
-
-					if (argValue < 0) {
-						return new cError(cErrorType.not_numeric);
-					} else if (argValue < 1) {
-						argValue = 0;
-					} else if (argValue > INT_LIMIT) {
-						return new cError(cErrorType.not_numeric);
-					}
-
-					if (_lcm.type &&_lcm.type === cElementType.error) {
-						return _lcm;
-					} else {
-						_lcm = lcm(_lcm, argValue);
-					}
-				}
-			} else if (argI.type === cElementType.array) {
-				argArr = argI;
-
-				if (argI.foreach(function (arrElem) {
-
-					let argValue = arrElem && arrElem.getValue();
-					if (arrElem.type === cElementType.error) {
-						_lcm = arrElem;
-						return true;
-					}
-
-					if (arrElem.type === cElementType.bool) {
-						_lcm = new cError(cErrorType.wrong_value_type);
-						return;
-					}
-
-					if (arrElem.type === cElementType.string) {
-						arrElem = arrElem.tocNumber();
-						if (arrElem.type === cElementType.error) {
-							_lcm = new cError(cErrorType.wrong_value_type);
-							return;
-						}
-						argValue = arrElem.getValue();
-					}
-
-					if (arrElem.type === cElementType.empty) {
-						argValue = EMPTY_VAL;
-					}
-
-					if (argValue < 0) {
-						_lcm = new cError(cErrorType.not_numeric);
-						return true;
-					} else if (argValue < 1) {
-						_lcm = new cNumber(0);
-						return true;
-					} else if (argValue > INT_LIMIT) {
-						_lcm = new cError(cErrorType.not_numeric);
-						return true;
-					}
-
-					if (_lcm.type && _lcm.type === cElementType.error) {
-						return _lcm;
-					} else {
-						_lcm = lcm(_lcm, argValue);
-					}
-
-				})) {
-					return _lcm;
-				}
-			} else {
-				let isEmptyArg = (argI.type === cElementType.empty);
-
-				if (argI.type === cElementType.bool) {
-					return new cError(cErrorType.wrong_value_type);
-				}
-
-				argI = argI.tocNumber();
-
-				if (argI.type === cElementType.error) {
-					return argI;
-				}
-
-				let argValue = argI.getValue();
-				if (isEmptyArg) {
-					argValue = EMPTY_VAL;
-				}
-
-				if (argValue < 0) {
-					return new cError(cErrorType.not_numeric);
-				} else if (argValue < 1) {
-					return new cNumber(0);
-				} else if (argValue > INT_LIMIT) {
-					return new cError(cErrorType.not_numeric);
-				}
-
-				if (_lcm.type && _lcm.type === cElementType.error) {
-					return _lcm;
-				} else {
-					_lcm = lcm(_lcm, argValue);
-				}
+		for (let i = 0; i < collected.values.length; i++) {
+			if (collected.values[i] < 1) {
+				return new cNumber(0);
 			}
+			_lcm = lcm(_lcm, collected.values[i]);
 		}
 
 		return new cNumber(_lcm);
-
 	};
 
 	/**
@@ -2467,6 +2322,7 @@ function (window, undefined) {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
 			})
+			return arg0;
 		} else {
 			if (arg0.getValue() <= 0) {
 				return new cError(cErrorType.not_numeric);
@@ -2619,6 +2475,7 @@ function (window, undefined) {
 					this.array[r][c] = new cError(cErrorType.wrong_value_type);
 				}
 			})
+			return arg0;
 		} else {
 			if (arg0.getValue() <= 0) {
 				return new cError(cErrorType.not_numeric);
@@ -2644,6 +2501,7 @@ function (window, undefined) {
 	cMDETERM.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cMDETERM.prototype.arrayIndexes = {0: 1};
 	cMDETERM.prototype.argumentsType = [argType.array];
+	cMDETERM.prototype.enabledToSingle = {"0": true};
 	cMDETERM.prototype.Calculate = function (arg) {
 
 		function determ(A) {
@@ -2702,7 +2560,19 @@ function (window, undefined) {
 				arg0 = cElementType.cellsRange3D === arg0.type ? arg0.getMatrix()[0] : arg0.getMatrix();
 			}
 		} else {
-			return new cError(cErrorType.not_available);
+			if (cElementType.error === arg0.type || cElementType.number === arg0.type) {
+				return arg0;
+			}
+			return new cError(cErrorType.wrong_value_type);
+		}
+
+		for (let row = 0; row < arg0.length; row++) {
+			let error = arg0[row] && arg0[row].find(function (elem) {
+				return elem && cElementType.error === elem.type;
+			});
+			if (error) {
+				return error;
+			}
 		}
 
 		if (arg0[0].length != arg0.length) {
@@ -2734,6 +2604,7 @@ function (window, undefined) {
 	cMINVERSE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cMINVERSE.prototype.arrayIndexes = {0: 1};
 	cMINVERSE.prototype.argumentsType = [argType.array];
+	cMINVERSE.prototype.enabledToSingle = {"0": true};
 	cMINVERSE.prototype.Calculate = function (arg) {
 		function Determinant(A) {
 			let N = A.length, B = [], denom = 1, exchanges = 0, i, j;
@@ -2781,7 +2652,7 @@ function (window, undefined) {
 			}
 		}
 
-		function MatrixCofactor(i, j, __A) {        //Алгебраическое дополнение матрицы
+		function MatrixCofactor(i, j, __A) {        // Algebraic complement of the matrix
 			let N = __A.length, sign = ((i + j) % 2 == 0) ? 1 : -1;
 
 			for (let m = 0; m < N; m++) {
@@ -2798,7 +2669,7 @@ function (window, undefined) {
 			return sign * Determinant(__A);
 		}
 
-		function AdjugateMatrix(_A) {             //Союзная (присоединённая) матрица к A. (матрица adj(A), составленная из алгебраических дополнений A).
+		function AdjugateMatrix(_A) {             // Adjugate (adjoint) matrix of A. (the matrix adj(A), composed of the algebraic complements of A).
 			let N = _A.length, B = [], adjA = [];
 
 			for (let i = 0; i < N; i++) {
@@ -2862,7 +2733,7 @@ function (window, undefined) {
 				return new cNumber(1 / arg0.getFirstElement());
 			}
 			arg0 = arg0.getMatrix();
-			//TODO при мерже релиза, перейти на функцию getArrayCopy/ добавить параметр getMatrix для генерации копии
+			// TODO when merging the release, switch to the getArrayCopy function / add a getMatrix parameter to generate a copy
 			arg0 = _getArrayCopy(arg0);
 		} else if (cElementType.number === arg0.type) {
 			return new cNumber(1 / arg0);
@@ -2899,6 +2770,7 @@ function (window, undefined) {
 	cMMULT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cMMULT.prototype.arrayIndexes = {0: 1, 1: 1};
 	cMMULT.prototype.argumentsType = [argType.array, argType.array];
+	cMMULT.prototype.enabledToSingle = {"0": true, "1": true};
 	cMMULT.prototype.Calculate = function (arg) {
 
 		function mult(A, B) {
@@ -3073,6 +2945,7 @@ function (window, undefined) {
 	cMROUND.prototype.argumentsMax = 2;
 	cMROUND.prototype.argumentsType = [argType.any, argType.any];
 	cMROUND.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
+	cMROUND.prototype.enabledToSingle = {"0": true, "1": true};
 	cMROUND.prototype.Calculate = function (arg) {
 
 		var multiple;
@@ -3088,7 +2961,7 @@ function (window, undefined) {
 			nolpiat =
 				5 * (x / Math.abs(x)) * Math.pow(10, Math.floor(Math.log10(Math.abs(x))) - cExcelSignificantDigits);
 			x = x + nolpiat;
-			x = x | x;
+			x = Math.trunc(x);
 
 			return x * multiple;
 		}
@@ -3176,82 +3049,28 @@ function (window, undefined) {
 	cMULTINOMIAL.prototype.argumentsMin = 1;
 	cMULTINOMIAL.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cMULTINOMIAL.prototype.argumentsType = [[argType.any]];
+	cMULTINOMIAL.prototype.enabledToSingle = {"*": true};
 	cMULTINOMIAL.prototype.Calculate = function (arg) {
-		var arg0 = new cNumber(0), fact = 1;
-
-		for (var i = 0; i < arg.length; i++) {
-			if (arg[i] instanceof cArea || arg[i] instanceof cArea3D) {
-				var _arrVal = arg[i].getValue();
-				for (var j = 0; j < _arrVal.length; j++) {
-					if (_arrVal[j] instanceof cNumber) {
-						if (_arrVal[j].getValue() < 0) {
-							return new cError(cErrorType.not_numeric);
-						}
-						arg0 = _func[arg0.type][_arrVal[j].type](arg0, _arrVal[j], "+");
-						fact *= Math.fact(_arrVal[j].getValue());
-					} else if (_arrVal[j] instanceof cError) {
-						return _arrVal[j];
-					} else {
-						return new cError(cErrorType.wrong_value_type);
-					}
-				}
-			} else if (arg[i] instanceof cArray) {
-				if (arg[i].foreach(function (arrElem) {
-					if (arrElem instanceof cNumber) {
-						if (arrElem.getValue() < 0) {
-							return true;
-						}
-
-						arg0 = _func[arg0.type][arrElem.type](arg0, arrElem, "+");
-						fact *= Math.fact(arrElem.getValue());
-					} else {
-						return true;
-					}
-				})) {
-					return new cError(cErrorType.wrong_value_type);
-				}
-			} else if (arg[i] instanceof cRef || arg[i] instanceof cRef3D) {
-				var _arg = arg[i].getValue();
-
-				if (_arg.getValue() < 0) {
-					return new cError(cErrorType.not_numeric);
-				}
-
-				if (_arg instanceof cNumber) {
-					if (_arg.getValue() < 0) {
-						return new cError(cError.not_numeric);
-					}
-					arg0 = _func[arg0.type][_arg.type](arg0, _arg, "+");
-					fact *= Math.fact(_arg.getValue());
-				} else if (_arg instanceof cError) {
-					return _arg;
-				} else {
-					return new cError(cErrorType.wrong_value_type);
-				}
-			} else if (arg[i] instanceof cNumber) {
-
-				if (arg[i].getValue() < 0) {
-					return new cError(cErrorType.not_numeric);
-				}
-
-				arg0 = _func[arg0.type][arg[i].type](arg0, arg[i], "+");
-				fact *= Math.fact(arg[i].getValue());
-			} else if (arg[i] instanceof cError) {
-				return arg[i];
-			} else {
-				return new cError(cErrorType.wrong_value_type);
-			}
-
-			if (arg0 instanceof cError) {
-				return new cError(cErrorType.wrong_value_type);
-			}
+		const collected = collectIntegerArguments(arg, 0);
+		if (collected.error) {
+			return collected.error;
 		}
 
-		if (arg0.getValue() > 170) {
+		let sum = 0, fact = 1;
+		for (let i = 0; i < collected.values.length; i++) {
+			const value = collected.values[i];
+			if (value < 0) {
+				return new cError(cErrorType.not_numeric);
+			}
+			sum += value;
+			fact *= Math.fact(value);
+		}
+
+		if (sum > 170) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 
-		return new cNumber(Math.fact(arg0.getValue()) / fact);
+		return new cNumber(Math.fact(sum) / fact);
 	};
 
 	/**
@@ -3423,6 +3242,9 @@ function (window, undefined) {
 	cPOWER.prototype.Calculate = function (arg) {
 
 		function powerHelper(a, b) {
+			if (a === 0 && b === 0) {
+				return new cError(cErrorType.not_numeric);
+			}
 			if (a === 0 && b < 0) {
 				return new cError(cErrorType.division_by_zero);
 			}
@@ -3560,6 +3382,7 @@ function (window, undefined) {
 	cPRODUCT.prototype.argumentsMin = 1;
 	cPRODUCT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cPRODUCT.prototype.argumentsType = [[argType.number]];
+	cPRODUCT.prototype.enabledToSingle = {"*": true};
 	cPRODUCT.prototype.Calculate = function (arg) {
 
 		let element, arg0 = new cNumber(1), isFoundValue;
@@ -3573,7 +3396,8 @@ function (window, undefined) {
 				for (let row = 0; row < dimensions.row; row++) {
 					for (let col = 0; col < dimensions.col; col++) {
 						let elem = is3DArea ? element.getValueByRowCol(row, col) : element.getValue2(row, col);
-						if(!elem || elem.type === cElementType.empty || elem.type === cElementType.bool) {
+						if(!elem || elem.type === cElementType.empty || elem.type === cElementType.bool ||
+							elem.type === cElementType.string) {
 							continue;
 						}
 
@@ -3646,11 +3470,12 @@ function (window, undefined) {
 	cQUOTIENT.prototype.argumentsMax = 2;
 	cQUOTIENT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cQUOTIENT.prototype.argumentsType = [argType.any, argType.any];
+	cQUOTIENT.prototype.enabledToSingle = {"0": true, "1": true};
 	cQUOTIENT.prototype.Calculate = function (arg) {
 
 		function quotient(a, b) {
 			if (b.getValue() != 0) {
-				return new cNumber(parseInt(a.getValue() / b.getValue()));
+				return new cNumber(Math.trunc(a.getValue() / b.getValue()));
 			} else {
 				return new cError(cErrorType.division_by_zero);
 			}
@@ -3665,7 +3490,7 @@ function (window, undefined) {
 		}
 
 		var arg0 = arg[0], arg1 = arg[1];
-		if (arg0 instanceof cArea || arg1 instanceof cArea3D) {
+		if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
 			arg0 = arg0.cross(arguments[1]);
 		}
 		if (arg1 instanceof cArea || arg1 instanceof cArea3D) {
@@ -3702,7 +3527,7 @@ function (window, undefined) {
 			return arg1;
 		}
 
-		if (!(arg0 instanceof cNumber) || (arg1 && !(arg0 instanceof cNumber))) {
+		if (!(arg0 instanceof cNumber) || !(arg1 instanceof cNumber)) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 
@@ -3788,9 +3613,9 @@ function (window, undefined) {
 		//var oArguments = this._prepareArguments(arg, arguments[1]);
 		var argClone = arg;
 
-		//если какой-то из аргументов массив - обрабатываю здесь
-		//если обрабатывать выше и проходиться по массиву, то данная функция всегда будет возвращать массив
-		//а нам нужно только значение с индексом 0,0 у возвращаемого массива
+		// if any of the arguments is an array - it is handled here
+		// if we handle it above and iterate over the array, this function will always return an array
+		// and we need only the value with index 0,0 of the returned array
 
 		var i, j;
 		var matrixRowCount;
@@ -3953,6 +3778,7 @@ function (window, undefined) {
 	cRANDBETWEEN.prototype.ca = true;
 	cRANDBETWEEN.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cRANDBETWEEN.prototype.argumentsType = [argType.any, argType.any];
+	cRANDBETWEEN.prototype.enabledToSingle = {"0": true, "1": true};
 	cRANDBETWEEN.prototype.Calculate = function (arg) {
 
 		function randBetween(a, b) {
@@ -4264,8 +4090,6 @@ function (window, undefined) {
 			arg0 = arg0.getValue();
 			if (arg0 instanceof cError) {
 				return arg0;
-			} else if (arg0 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg0 = arg0.tocNumber();
 			}
@@ -4277,8 +4101,6 @@ function (window, undefined) {
 			arg1 = arg1.getValue();
 			if (arg1 instanceof cError) {
 				return arg1;
-			} else if (arg1 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg1 = arg1.tocNumber();
 			}
@@ -4389,8 +4211,6 @@ function (window, undefined) {
 			arg0 = arg0.getValue();
 			if (arg0 instanceof cError) {
 				return arg0;
-			} else if (arg0 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg0 = arg0.tocNumber();
 			}
@@ -4402,8 +4222,6 @@ function (window, undefined) {
 			arg1 = arg1.getValue();
 			if (arg1 instanceof cError) {
 				return arg1;
-			} else if (arg1 instanceof cString) {
-				return new cError(cErrorType.wrong_value_type);
 			} else {
 				arg1 = arg1.tocNumber();
 			}
@@ -4645,8 +4463,8 @@ function (window, undefined) {
 	cSECH.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 
-		//TODO в документации к COTH написано максимальное значение - Math.pow(2, 27), но MS EXCEL в данном случае не выдает ошибку
-		//проверку на максиимальное значение убрал
+		// TODO the documentation for COTH states the maximum value is Math.pow(2, 27), but MS EXCEL does not give an error in this case
+		// the maximum value check was removed
 		if (cElementType.cellsRange === arg0.type || cElementType.cellsRange3D === arg0.type) {
 			arg0 = arg0.cross(arguments[1]);
 		}
@@ -4685,6 +4503,7 @@ function (window, undefined) {
 	cSERIESSUM.prototype.arrayIndexes = {3: 1};
 	cSERIESSUM.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cSERIESSUM.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any];
+	cSERIESSUM.prototype.enabledToSingle = {"*": true};
 	cSERIESSUM.prototype.Calculate = function (arg) {
 
 		function Seriessum_SingleVal(x, n, m, a) {
@@ -4713,25 +4532,25 @@ function (window, undefined) {
 			for (let row = 0; row < dimensions.row; row++) {
 				for (let col = 0; col < dimensions.col; col++) {
 					let elem = arr.getValueByRowCol ? arr.getValueByRowCol(row, col) : arr.getElementRowCol(row, col);
-					if (elem) {
-						if (elem.type === cElementType.error) {
-							return elem;
-						} else if (elem.type === cElementType.empty) {
-							return new cError(cErrorType.not_available);
-						} else if (elem.type === cElementType.bool) {
-							return new cError(cErrorType.wrong_value_type);
-						}
-
-						elem = elem.tocNumber();
-						if (elem.type === cElementType.number) {
-							let power = Math.pow(x, n + (index * m));
-							if (Number.isNaN(power)) {
-								power = 0;
+						if (elem) {
+							if (elem.type === cElementType.error) {
+								return elem;
+							} else if (elem.type === cElementType.empty) {
+								// Blank coefficients contribute zero, but still advance the power.
+							} else if (elem.type === cElementType.bool) {
+								return new cError(cErrorType.wrong_value_type);
 							}
-							sum += elem.getValue() * power;
-						} else {
-							return new cError(cErrorType.wrong_value_type);
-						}
+
+							elem = elem.tocNumber();
+							if (elem.type === cElementType.number) {
+								let power = Math.pow(x, n + (index * m));
+								if (Number.isNaN(power)) {
+									power = 0;
+								}
+								sum += elem.getValue() * power;
+							} else {
+								return new cError(cErrorType.wrong_value_type);
+							}
 					}
 					index++;
 				}
@@ -4814,6 +4633,13 @@ function (window, undefined) {
 		}
 		if (arg3.type === cElementType.number || arg3.type === cElementType.cell || arg3.type === cElementType.cell3D) {
 			arg3 = arg3.tocNumber();
+		} else if (arg3.type === cElementType.error) {
+			return arg3;
+			} else if (arg3.type === cElementType.string) {
+				arg3 = arg3.tocNumber();
+				if (arg3.type === cElementType.error) {
+					return arg3;
+				}
 		} else if (arg3.type === cElementType.cellsRange || arg3.type === cElementType.cellsRange3D || arg3.type === cElementType.array) {
 			return Seriessum_Arr(arg0, arg1, arg2, arg3);
 		} else {
@@ -4931,8 +4757,49 @@ function (window, undefined) {
 	cSINGLE.prototype.isXLFN = true;
 	cSINGLE.prototype.Calculate = function (arg) {
 		let arg0 = arg[0];
-		if (arg0.type === cElementType.cellsRange || arg0.type === cElementType.cellsRange3D) {
-			arg0 = arg0.cross(arguments[1]);
+		let opt_bbox = arguments[1];
+		if (arg0.type === cElementType.cellsRange) {
+			let r = arg0.getRange();
+			if (!r) {
+				return new cError(cErrorType.wrong_name);
+			}
+			let areaBbox = arg0.getBBox0();
+			let ws = arg0.getWS();
+			if (areaBbox.r1 === areaBbox.r2 && areaBbox.c1 === areaBbox.c2) {
+				return new cRef(ws.getCell3(areaBbox.r1, areaBbox.c1).getName(), ws);
+			}
+			let cross = opt_bbox && r.cross(opt_bbox);
+			if (cross) {
+				if (undefined !== cross.r) {
+					return new cRef(ws.getCell3(cross.r, areaBbox.c1).getName(), ws);
+				} else if (undefined !== cross.c) {
+					return new cRef(ws.getCell3(areaBbox.r1, cross.c).getName(), ws);
+				}
+			}
+			return new cError(cErrorType.wrong_value_type);
+		} else if (arg0.type === cElementType.cellsRange3D) {
+			if (!arg0.isSingleSheet()) {
+				return new cError(cErrorType.wrong_value_type);
+			}
+			let r = arg0.getRange();
+			if (!r) {
+				return new cError(cErrorType.wrong_name);
+			}
+			let areaBbox = arg0.getBBox0();
+			let ws = arg0.getWS();
+			let externalLink = arg0.externalLink;
+			if (areaBbox.r1 === areaBbox.r2 && areaBbox.c1 === areaBbox.c2) {
+				return new cRef3D(ws.getCell3(areaBbox.r1, areaBbox.c1).getName(), ws, externalLink);
+			}
+			let cross = opt_bbox && r.cross(opt_bbox);
+			if (cross) {
+				if (undefined !== cross.r) {
+					return new cRef3D(ws.getCell3(cross.r, areaBbox.c1).getName(), ws, externalLink);
+				} else if (undefined !== cross.c) {
+					return new cRef3D(ws.getCell3(areaBbox.r1, cross.c).getName(), ws, externalLink);
+				}
+			}
+			return new cError(cErrorType.wrong_value_type);
 		} else if (arg0.type === cElementType.array) {
 			arg0 = arg0.getElement(0);
 		}
@@ -5030,6 +4897,7 @@ function (window, undefined) {
 	cSQRTPI.prototype.argumentsMax = 1;
 	cSQRTPI.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cSQRTPI.prototype.argumentsType = [argType.any];
+	cSQRTPI.prototype.enabledToSingle = {"0": true};
 	cSQRTPI.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
@@ -5074,6 +4942,7 @@ function (window, undefined) {
 		}
 		return 1;
 	};
+	cSUBTOTAL.prototype.enabledToSingle = {"allFrom": 1};
 	cSUBTOTAL.prototype.Calculate = function (arg) {
 		let f, exclude = false, arg0 = arg[0];
 
@@ -5085,7 +4954,7 @@ function (window, undefined) {
 			return arg0;
 		}
 
-		arg0 = arg0.getValue();
+		arg0 = Math.trunc(arg0.getValue());
 
 		switch (arg0) {
 			case cSubTotalFunctionType.excludes.AVERAGE:
@@ -5154,60 +5023,63 @@ function (window, undefined) {
 			let oldIgnoreNestedStAg = f.excludeNestedStAg;
 			let oldCheckExclude = f.checkExclude;
 
+			// f is a shared prototype: restore its flags in every case, also after an error
 			f.excludeHiddenRows = exclude;
 			f.excludeNestedStAg = true;
 			f.checkExclude = true;
-
-			for (let i = 1; i < arg.length; i++) {
-				// array may come as a result of computing internal functions (for example, offset or if)
-				if (arg[i].type == cElementType.array) {
-					resDimensions = arg[i].getDimensions();
-					if (!resArr) {
-						resArr = new cArray();
-					}
-
-					for (let r = 0; r < resDimensions.row; r++) {
-						if (!resArr.rowCount || resArr.rowCount < (r + 1)) {
-							resArr.addRow();
+			try {
+				for (let i = 1; i < arg.length; i++) {
+					// array may come as a result of computing internal functions (for example, offset or if)
+					if (arg[i].type == cElementType.array) {
+						resDimensions = arg[i].getDimensions();
+						if (!resArr) {
+							resArr = new cArray();
 						}
-						for (let c = 0; c < resDimensions.col; c++) {
-							let existedArrayElem = resArr.getValue2(r, c);
-							let newArrayElem = f.Calculate([arg[i].getElementRowCol(r, c)]);
-							if (!existedArrayElem) {
-								res ? resArr.addElementInRow(cSUM.prototype.Calculate([res, newArrayElem]), r) : resArr.addElementInRow(newArrayElem, r);
-							} else {
-								if (c > (resArr.countElementInRow[r] - 1)) {
-									resArr.addElementInRow(cSUM.prototype.Calculate([existedArrayElem, newArrayElem]), r);
+
+						for (let r = 0; r < resDimensions.row; r++) {
+							if (!resArr.rowCount || resArr.rowCount < (r + 1)) {
+								resArr.addRow();
+							}
+							for (let c = 0; c < resDimensions.col; c++) {
+								let existedArrayElem = resArr.getValue2(r, c);
+								let newArrayElem = f.Calculate([arg[i].getElementRowCol(r, c)]);
+								if (!existedArrayElem) {
+									res ? resArr.addElementInRow(cSUM.prototype.Calculate([res, newArrayElem]), r) : resArr.addElementInRow(newArrayElem, r);
 								} else {
-									resArr.array[r][c] = cSUM.prototype.Calculate([existedArrayElem, newArrayElem]);
+									if (c > (resArr.countElementInRow[r] - 1)) {
+										resArr.addElementInRow(cSUM.prototype.Calculate([existedArrayElem, newArrayElem]), r);
+									} else {
+										resArr.array[r][c] = cSUM.prototype.Calculate([existedArrayElem, newArrayElem]);
+									}
 								}
 							}
 						}
-					}
-					// if we found an array, set res to null for further calculation
-					res = null;
-
-				} else if (arg[i].type === cElementType.error) {
-					return arg[i];
-				} else {
-					res = res ? cSUM.prototype.Calculate([f.Calculate([arg[i]]), res]) : f.Calculate([arg[i]]);
-					if (res && resArr) {
-						// add result to each element of the array
-						resArr.foreach(function(elem, r, c) {
-							// elem = elem + res;
-							resArr.array[r][c] = cSUM.prototype.Calculate([elem, res]);
-						});
-
-						// if we have an array, set res to null for further calculation
+						// if we found an array, set res to null for further calculation
 						res = null;
+
+					} else if (arg[i].type === cElementType.error) {
+						return arg[i];
+					} else {
+						res = res ? cSUM.prototype.Calculate([f.Calculate([arg[i]]), res]) : f.Calculate([arg[i]]);
+						if (res && resArr) {
+							// add result to each element of the array
+							resArr.foreach(function(elem, r, c) {
+								// elem = elem + res;
+								resArr.array[r][c] = cSUM.prototype.Calculate([elem, res]);
+							});
+
+							// if we have an array, set res to null for further calculation
+							res = null;
+						}
 					}
 				}
-			}
 
-			res = resArr ? resArr : f.Calculate(arg.slice(1));
-			f.excludeHiddenRows = oldExcludeHiddenRows;
-			f.excludeNestedStAg = oldIgnoreNestedStAg;
-			f.checkExclude = oldCheckExclude;
+				res = resArr ? resArr : f.Calculate(arg.slice(1));
+			} finally {
+				f.excludeHiddenRows = oldExcludeHiddenRows;
+				f.excludeNestedStAg = oldIgnoreNestedStAg;
+				f.checkExclude = oldCheckExclude;
+			}
 		} else {
 			res = new cError(cErrorType.wrong_value_type);
 		}
@@ -5230,6 +5102,7 @@ function (window, undefined) {
 	cSUM.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSUM.prototype.inheritFormat = true;
 	cSUM.prototype.argumentsType = [[argType.number]];
+	cSUM.prototype.enabledToSingle = {"*": true};
 	cSUM.prototype.Calculate = function (arg) {
 		var element, _arg, arg0 = new cNumber(0);
 		for (var i = 0; i < arg.length; i++) {
@@ -5291,6 +5164,7 @@ function (window, undefined) {
 	cSUMIF.prototype.arrayIndexes = {0: 1, 2: 1};
 	cSUMIF.prototype.exactTypes = {0: 1};
 	cSUMIF.prototype.argumentsType = [argType.reference, argType.any, argType.reference];
+	cSUMIF.prototype.enabledToSingle = {"0": true, "2": true};
 	cSUMIF.prototype.Calculate = function (arg) {
 		let arg0 = arg[0], arg1 = arg[1], arg2 = arg[2] ? arg[2] : arg[0], _sum = 0, matchingInfo;
 		if (cElementType.cell !== arg0.type && cElementType.cell3D !== arg0.type &&
@@ -5323,6 +5197,15 @@ function (window, undefined) {
 			arg1 = arg1.getElementRowCol(0, 0);
 		}
 
+		if (cElementType.cell === arg1.type || cElementType.cell3D === arg1.type) {
+			arg1 = arg1.getValue();
+		}
+		// an error as criterion matches nothing
+		if (cElementType.error === arg1.type) {
+			return new cNumber(0);
+		}
+
+		arg1 = AscCommonExcel.criterionToString(arg1);
 		if (cElementType.string !== arg1.type) {
 			arg1 = arg1.tocString();
 		}
@@ -5331,9 +5214,22 @@ function (window, undefined) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 
-		matchingInfo = AscCommonExcel.matchingValue(arg1);
-		if (cElementType.cellsRange === arg0.type || cElementType.cell === arg0.type) {
-			let arg0Matrix = arg0.getMatrix(), arg2Matrix = arg[2] ? arg2.getMatrix() : arg0Matrix, valMatrix2;
+		matchingInfo = AscCommonExcel.getCriterion(arg1);
+		if (cElementType.cellsRange === arg0.type || cElementType.cell === arg0.type || cElementType.cell3D === arg0.type) {
+			let arg0Matrix = arg0.getMatrix(), arg2Matrix, valMatrix2;
+			if (arg[2]) {
+				let arg2Range = arg2.getRange();
+				let arg2WS = arg2.getWS();
+				let extendedRange = arg2WS.getRange3(
+					arg2Range.bbox.r1,
+					arg2Range.bbox.c1,
+					arg2Range.bbox.r1 + arg0Matrix.length - 1,
+					arg2Range.bbox.c1 + arg0Matrix[0].length - 1
+				);
+				arg2Matrix = new cArea(extendedRange.getName(), arg2WS).getMatrix();
+			} else {
+				arg2Matrix = arg0Matrix;
+			}
 			for (let i = 0; i < arg0Matrix.length; i++) {
 				for (let j = 0; j < arg0Matrix[i].length; j++) {
 					if (arg2Matrix[i] && (valMatrix2 = arg2Matrix[i][j]) && cElementType.number === valMatrix2.type &&
@@ -5417,7 +5313,7 @@ function (window, undefined) {
 	function cSUMIFS() {
 	}
 
-	//TODO есть расхождение с MS - смотри в файле + arrayIndexes - нужно формировать при условии что все нечетные аргумента - массивы(начиная с 3 аргумента)
+	// TODO there is a discrepancy with MS - see in the file + arrayIndexes - needs to be formed on the condition that all odd arguments are arrays (starting from the 3rd argument)
 	//***array-formula***
 	cSUMIFS.prototype = Object.create(cBaseFunction.prototype);
 	cSUMIFS.prototype.constructor = cSUMIFS;
@@ -5432,8 +5328,16 @@ function (window, undefined) {
 	};
 	cSUMIFS.prototype.exactTypes = {0: 1, 1: 1};	// in this function every odd argument is should be checked for type reference
 	cSUMIFS.prototype.argumentsType = [argType.reference, [argType.reference, argType.any]];
+	cSUMIFS.prototype.enabledToSingle = {"arg0orOdd": true};
 	cSUMIFS.prototype.Calculate = function (arg) {
 		let arg0 = arg[0];
+		// an error as criterion matches nothing
+		for (let k = 2; k < arg.length; k += 2) {
+			let criterion = cElementType.cell === arg[k].type || cElementType.cell3D === arg[k].type ? arg[k].getValue() : arg[k];
+			if (cElementType.error === criterion.type) {
+				return new cNumber(0);
+			}
+		}
 		if (cElementType.cell !== arg0.type && cElementType.cell3D !== arg0.type && cElementType.cellsRange !== arg0.type) {
 			if (cElementType.cellsRange3D === arg0.type) {
 				arg0 = arg0.tocArea();
@@ -5464,7 +5368,7 @@ function (window, undefined) {
 		};
 
 		let getElems = function (a1, a2, p, calcSum) {
-			let matchingInfo = AscCommonExcel.matchingValue(a2);
+			let matchingInfo = AscCommonExcel.getCriterion(a2);
 
 			let arg1Matrix = a1.getMatrix(), enterMatrix;
 			if (p && p.length) {
@@ -5534,14 +5438,14 @@ function (window, undefined) {
 				return new cError(cErrorType.wrong_value_type);
 			}
 
-			//в кэш кладём истинное значение для поиска, а не весь диапазон
+			// in the cache we put the actual value to search for, not the whole range
 			if (cElementType.cellsRange === arg2.type || cElementType.cellsRange3D === arg2.type) {
 				arg2 = arg2.cross(arguments[1]);
 			} else if (cElementType.array === arg2.type) {
 				arg2 = arg2.getElementRowCol(0, 0);
 			}
 
-			arg2 = arg2.tocString();
+			arg2 = AscCommonExcel.criterionToString(arg2).tocString();
 
 			parent = cacheElem;
 			cacheElem = getMatrixFromCache(arg1, arg2, cacheElem);
@@ -5623,10 +5527,16 @@ function (window, undefined) {
 	cSUMPRODUCT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSUMPRODUCT.prototype.argumentsType = [[argType.array]];
 	cSUMPRODUCT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
+	cSUMPRODUCT.prototype.enabledToSingle = {"*": true};
 	cSUMPRODUCT.prototype.Calculate = function (arg) {
 		let arg0 = new cNumber(0), resArr = [], col = 0, row = 0, res = 1, _res = [], i;
 
 		for (i = 0; i < arg.length; i++) {
+			// an omitted argument or one empty cell is an error in Excel
+			if (cElementType.empty === arg[i].type || ((cElementType.cell === arg[i].type || cElementType.cell3D === arg[i].type) &&
+				cElementType.empty === arg[i].getValue().type)) {
+				return new cError(cErrorType.wrong_value_type);
+			}
 			if (cElementType.cellsRange === arg[i].type || cElementType.array === arg[i].type) {
 				resArr[i] = arg[i].getMatrix();
 			} else if (cElementType.cellsRange3D === arg[i].type) {
@@ -5648,15 +5558,16 @@ function (window, undefined) {
 
 			let matrixSize = arg[i].getDimensions();
 
+			let isSizeChanged = row !== matrixSize.row || col !== matrixSize.col;
 			row = Math.max(matrixSize.row, row);
 			col = Math.max(matrixSize.col, col);
 
-			if (row !== matrixSize.row || col !== matrixSize.col) {
-				return new cError(cErrorType.not_numeric);
-			}
-
 			if (cElementType.error === arg[i].type) {
 				return arg[i];
+			}
+
+			if (row !== matrixSize.row || col !== matrixSize.col || (i > 0 && isSizeChanged)) {
+				return new cError(cErrorType.wrong_value_type);
 			}
 		}
 
@@ -5671,13 +5582,7 @@ function (window, undefined) {
 					}
 					if (cElementType.error === arg0.type) {
 						return arg0;
-					} else if (cElementType.string === arg0.type) {
-						if (cElementType.error === arg0.tocNumber().type) {
-							res *= 0;
-						} else {
-							res *= arg0.tocNumber().getValue();
-						}
-					} else if (cElementType.bool === arg0.type) {
+					} else if (cElementType.string === arg0.type || cElementType.bool === arg0.type) {
 						res *= 0;
 					} else {
 						res *= arg0.tocNumber().getValue();
@@ -5708,6 +5613,7 @@ function (window, undefined) {
 	cSUMSQ.prototype.argumentsMin = 1;
 	cSUMSQ.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cSUMSQ.prototype.argumentsType = [[argType.number]];
+	cSUMSQ.prototype.enabledToSingle = {"*": true};
 	cSUMSQ.prototype.Calculate = function (arg) {
 		var arg0 = new cNumber(0), _arg;
 
@@ -5764,6 +5670,7 @@ function (window, undefined) {
 	cSUMX2MY2.prototype.argumentsMax = 2;
 	cSUMX2MY2.prototype.arrayIndexes = {0: 1, 1: 1};
 	cSUMX2MY2.prototype.argumentsType = [argType.array, argType.array];
+	cSUMX2MY2.prototype.enabledToSingle = {"0": true, "1": true};
 	cSUMX2MY2.prototype.Calculate = function (arg) {
 		var func = function (a, b) {
 			return a * a - b * b;
@@ -5786,6 +5693,7 @@ function (window, undefined) {
 	cSUMX2PY2.prototype.argumentsMax = 2;
 	cSUMX2PY2.prototype.arrayIndexes = {0: 1, 1: 1};
 	cSUMX2PY2.prototype.argumentsType = [argType.array, argType.array];
+	cSUMX2PY2.prototype.enabledToSingle = {"0": true, "1": true};
 	cSUMX2PY2.prototype.Calculate = function (arg) {
 
 		var func = function (a, b) {
@@ -5809,6 +5717,7 @@ function (window, undefined) {
 	cSUMXMY2.prototype.argumentsMax = 2;
 	cSUMXMY2.prototype.arrayIndexes = {0: 1, 1: 1};
 	cSUMXMY2.prototype.argumentsType = [argType.array, argType.array];
+	cSUMXMY2.prototype.enabledToSingle = {"0": true, "1": true};
 	cSUMXMY2.prototype.Calculate = function (arg) {
 
 		var func = function (a, b) {
@@ -5913,11 +5822,11 @@ function (window, undefined) {
 		// https://0.30000000000000004.com/
 
 		function truncHelper(a, b) {
-			//TODO возможно стоит добавить ограничения для коэффициента b(ms не ограничивает; LO - максимальные значения 20/-20)
+			// TODO perhaps restrictions should be added for the coefficient b (ms does not restrict; LO - maximum values 20/-20)
 			if (b > 20) {
 				b = 20;
 			} else if (!Number.isInteger(b)) {
-				b = +b.toFixed();
+				b = Math.trunc(b);
 			}
 
 			let numDegree = Math.pow(10, b);

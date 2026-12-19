@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2025
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 
@@ -230,7 +245,7 @@ $(function () {
 		ws.getRange2("B101").setValue("4");
 		ws.getRange2("C101").setValue("5");
 
-		//формируем массив значений
+		// form an array of values
 		const randomArray = [];
 		let randomStrArray = "{";
 		let maxArg = 4;
@@ -1255,7 +1270,7 @@ $(function () {
 
 		// Need to fix: diff results from ms
 
-		//функция возвращает ref
+		// the function returns a ref
 		//testArrayFormula2(assert, "CHOOSE", 2, 9);
 	});
 
@@ -2025,7 +2040,7 @@ $(function () {
 		// Case #7: Reference link. Invalid reference outside of range. Returns #NAME? error.
 		// Case #8: Reference link. Invalid reference outside of range. Returns #NAME? error.
 
-		//TODO нужна другая функция для тестирования
+		// TODO another function is needed for testing
 		//testArrayFormula2(assert, "COLUMNS", 1, 1);
 	});
 
@@ -2999,6 +3014,15 @@ $(function () {
 		oParser = new parserFormula("FILTER(ZZ100:ZZ101,ZZ100:ZZ101)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().type, AscCommonExcel.cElementType.error);
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!");
+
+		oParser = new parserFormula("SUM(FILTER(ZZ100:ZZ101,ZZ100:ZZ101))", "A1", ws);
+		assert.ok(oParser.parse());
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!");
+
+		oParser = new parserFormula("AVERAGE(FILTER(ZZ100:ZZ101,ZZ100:ZZ101))", "A1", ws);
+		assert.ok(oParser.parse());
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!");
 
 		ws.getRange2("F10").setValue("1");
 		ws.getRange2("F11").setValue("3");
@@ -3287,19 +3311,19 @@ $(function () {
 		oParser.setArrayFormulaRef(ws.getRange2("C2:E7").bbox);
 		assert.ok(oParser.parse(), 'FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*(FALSE))');
 		array = oParser.calculate();
-		assert.strictEqual(array.getValue(), "#VALUE!", 'Result of FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*(FALSE))');
+		assert.strictEqual(array.getValue(), "#CALC!", 'Result of FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*(FALSE))');
 
 		oParser = new parserFormula('FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*(0))', "C2", ws);
 		oParser.setArrayFormulaRef(ws.getRange2("C2:E7").bbox);
 		assert.ok(oParser.parse(), 'FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*(0))');
 		array = oParser.calculate();
-		assert.strictEqual(array.getValue(), "#VALUE!", 'Result of FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*(0))');
+		assert.strictEqual(array.getValue(), "#CALC!", 'Result of FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*(0))');
 
 		oParser = new parserFormula('FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*({0}))', "C2", ws);
 		oParser.setArrayFormulaRef(ws.getRange2("C2:E7").bbox);
 		assert.ok(oParser.parse(), 'FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*({0}))');
 		array = oParser.calculate();
-		assert.strictEqual(array.getValue(), "#VALUE!", 'Result of FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*({0}))');
+		assert.strictEqual(array.getValue(), "#CALC!", 'Result of FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*({0}))');
 
 		oParser = new parserFormula('FILTER(F10:H15,(F10:F15>5)*(G10:G15<23)*(H10:H15)*({1,2}))', "C2", ws);
 		oParser.setArrayFormulaRef(ws.getRange2("C2:E7").bbox);
@@ -3322,7 +3346,7 @@ $(function () {
 
 		oParser = new parserFormula('FILTER(12,"FALSE")', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(12,"FALSE")');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of FILTER(12,"FALSE")');		// #CALC!
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!", 'Result of FILTER(12,"FALSE")');
 
 		oParser = new parserFormula('FILTER(12,"0",25)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(12,"0",25)');
@@ -3346,7 +3370,7 @@ $(function () {
 
 		oParser = new parserFormula('FILTER(12,FALSE)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(12,FALSE)');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of FILTER(12,FALSE)');	// #CALC!
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!", 'Result of FILTER(12,FALSE)');
 
 		oParser = new parserFormula('FILTER(12,12)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(12,12)');
@@ -3354,7 +3378,7 @@ $(function () {
 
 		oParser = new parserFormula('FILTER(12,0)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(12,0)');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of FILTER(12,0)');		// #CALC!
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!", 'Result of FILTER(12,0)');
 
 		oParser = new parserFormula('FILTER(FALSE,TRUE)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(FALSE,TRUE)');
@@ -3390,11 +3414,11 @@ $(function () {
 
 		oParser = new parserFormula('FILTER(TRUE,B10)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(TRUE,B10)');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of FILTER(TRUE,B10)');	// #CALC!
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!", 'Result of FILTER(TRUE,B10)');
 
 		oParser = new parserFormula('FILTER(TRUE,B11)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER(TRUE,B11)');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of FILTER(TRUE,B11)');	// #CALC!
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!", 'Result of FILTER(TRUE,B11)');
 
 		// value && range
 		oParser = new parserFormula('FILTER("z", {TRUE})', "A2", ws);
@@ -3411,7 +3435,7 @@ $(function () {
 
 		oParser = new parserFormula('FILTER("12", {FALSE})', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER("12", {FALSE})');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of FILTER("12", {FALSE})');	// #CALC!
+		assert.strictEqual(oParser.calculate().getValue(), "#CALC!", 'Result of FILTER("12", {FALSE})');
 
 		// range && value
 		oParser = new parserFormula('FILTER({1;2;3},FALSE,25)', "C2", ws);
@@ -3445,7 +3469,7 @@ $(function () {
 		oParser = new parserFormula('FILTER({1;2;3},FALSE,)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER({1;2;3},FALSE,)');
 		array = oParser.calculate();
-		assert.strictEqual(array.getValue(), "#VALUE!", 'Result of FILTER({1,2,3},FALSE,)');
+		assert.strictEqual(array.getValue(), "#CALC!", 'Result of FILTER({1,2,3},FALSE,)');
 
 		oParser = new parserFormula('FILTER({1;2;3},FALSE,B10)', "A2", ws);
 		assert.ok(oParser.parse(), 'FILTER({1;2;3},FALSE,B10)');
@@ -3584,7 +3608,7 @@ $(function () {
 		// Case #9: Table, Formula. Table column filtered by condition. 2 of 3 arguments used.
 		oParser = new parserFormula('FILTER(Table1[Column1],Table1[Column1]>5)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FILTER(Table1[Column1],Table1[Column1]>5) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Positive case: Table, Formula. Table column filtered by condition. 2 of 3 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '#CALC!', 'Test: Positive case: Table, Formula. Table column filtered by condition. 2 of 3 arguments used.');
 		// Case #10: Table, Formula, String. Table column with string if_empty. 3 of 3 arguments used.
 		oParser = new parserFormula('FILTER(Table1[Column1],Table1[Column1]>5,"No Data")', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FILTER(Table1[Column1],Table1[Column1]>5,"No Data") is parsed.');
@@ -3777,7 +3801,7 @@ $(function () {
 
 		oParser = new parserFormula("FORMULATEXT(S100:105)", "A1", ws);
 		assert.ok(oParser.parse());
-		//"#N/A" - в ms excel
+		// "#N/A" - in ms excel
 		assert.strictEqual(oParser.calculate().getValue(), newFormulaParser ? "#N/A" : "#VALUE!");
 
 		oParser = new parserFormula("FORMULATEXT(S103)", "A1", ws);
@@ -4369,7 +4393,7 @@ $(function () {
 		wb.editDefinesNames(null, defNameArea3D);
 		wb.editDefinesNames(null, defName3D2);
 
-		// Positive сases:
+		// Positive cases:
 		// Case #1: Number, Array, Number
 		oParser = new parserFormula("HLOOKUP(1,{1,2;2,3;3,4},2)", "A2", ws);
 		assert.ok(oParser.parse());
@@ -5312,8 +5336,8 @@ $(function () {
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "Lemons");
 
-		//данная функция возвращает area а далее уже в функции simplifyRefType находится резальтат
-		// - пересечение а ячейкой, где располагается формула
+		// this function returns an area, and then the result is found in simplifyRefType
+		// - intersection with the cell where the formula is located
 		oParser = new parserFormula("INDEX(A651:C655,,2)", "A2", ws);
 		assert.ok(oParser.parse());
 		var parent = AscCommonExcel.g_oRangeCache.getAscRange(oParser.parent);
@@ -5801,6 +5825,10 @@ $(function () {
 		ws.getRange2("A25").setValue("25");
 		ws.getRange2("B25").setValue("62");
 
+		ws.getRange2("A30").setValue("alpha");
+		ws.getRange2("A31").setValue("beta");
+		ws.getRange2("A32").setValue("gamma");
+
 
 		oParser = new parserFormula("INDIRECT(A22)", "A2", ws);
 		assert.ok(oParser.parse());
@@ -5809,6 +5837,10 @@ $(function () {
 		oParser = new parserFormula("INDIRECT(A23)", "A2", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue().getValue(), 45);
+
+		oParser = new parserFormula('INDIRECT("A"&MATCH("delta",A30:A32,0))', "A2", ws);
+		assert.ok(oParser.parse(), "INDIRECT with an error MATCH is parsed.");
+		assert.strictEqual(oParser.calculate().getValue(), "#N/A");
 
 		ws.getRange2("A100:A102").cleanAll();
 
@@ -7000,12 +7032,12 @@ $(function () {
 		// Case #27: Number, Number, String. Lookup value greater than single lookup value, returns #VALUE!
 		oParser = new parserFormula('LOOKUP(3,4,"a")', "A2", ws);
 		assert.ok(oParser.parse(), 'LOOKUP(3,4,"a")');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of LOOKUP(3,4,"a")');
+		assert.strictEqual(oParser.calculate().getValue(), "#N/A", 'Result of LOOKUP(3,4,"a")');
 
 		// Case #28: Number, String, Number. Lookup with string in lookup array, returns #VALUE!
 		oParser = new parserFormula('LOOKUP(3,"a",1)', "A2", ws);
 		assert.ok(oParser.parse(), 'LOOKUP(3,"a",1)');
-		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!", 'Result of LOOKUP(3,"a",1)');
+		assert.strictEqual(oParser.calculate().getValue(), "#N/A", 'Result of LOOKUP(3,"a",1)');
 
 		// Case #29: Number, Area. Lookup value smaller than minimum in 2D range, returns #N/A
 		oParser = new parserFormula('LOOKUP(-1,A1300:B1322)', "A2", ws);
@@ -7477,7 +7509,7 @@ $(function () {
 		// Case #6: Number, Reference link, Number. Exact match with reference link, match_type 0. 3 of 3 arguments used.
 		// Case #11: Number, Area, Number. Invalid match_type (2), returns #N/A. 3 of 3 arguments used.
 
-		//TODO excel по-другому работает
+		// TODO excel works differently
 		/*oParser = new parserFormula( "MATCH(123,F106:F117,1)", "A2", ws );
 		assert.ok( oParser.parse() );
 		assert.strictEqual( oParser.calculate().getValue(), 6 );*/
@@ -8101,7 +8133,7 @@ $(function () {
 		assert.ok(oParser.parse(), 'Test: ROW(XFD1048576:XFD1048576) is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), 1048576, 'Test: Bounded case: Area. Single-cell range at maximum row. Returns 1048576. 1 argument used.');
 
-		// Need to fix: формула не должна парситься если используется тип аргумента отличный от reference
+		// Need to fix: the formula must not be parsed if an argument type other than reference is used
 
 	});
 
@@ -8352,7 +8384,7 @@ $(function () {
 		// Case #16: Formula. Formula resulting in #NUM! error, propagates error.
 		// Case #20: Formula. Formula returning a string, returns #VALUE!.
 
-		//TODO нужна другая функция для тестирования
+		// TODO another function is needed for testing
 		//testArrayFormula2(assert, "COLUMNS", 1, 1);
 	});
 
@@ -10749,7 +10781,7 @@ $(function () {
 
 
 	QUnit.test("Test: \"TAKE\"", function (assert) {
-		//1. добавляем общие тесты
+		// 1. add common tests
 
 		ws.getRange2("A1").setValue("1");
 		ws.getRange2("A2").setValue("2");
@@ -10863,34 +10895,34 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(0, 0).getValue(), 1);
 		assert.strictEqual(array.getElementRowCol(1, 0).getValue(), 2);
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("TAKE(1,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("TAKE(\"test\",1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("TAKE(true,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "TRUE");
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("TAKE(#VALUE!,3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("TAKE(,2)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("TAKE(B1, 1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "q");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("TAKE({2;\"\";\"test\"},3)", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -10909,25 +10941,25 @@ $(function () {
 		array = oParser.calculate();
 		assert.strictEqual(array.getElementRowCol(0, 0).getValue(), 1, "Result of TAKE({1;2;3},1,2)");
 
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("TAKE(1,\"test\")", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("TAKE(1,true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("TAKE(1, #VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("TAKE(1,)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), 1);
 
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("TAKE(1,A1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
@@ -10936,7 +10968,7 @@ $(function () {
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("TAKE(1,{2;\"\";\"test\"})", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
@@ -11898,7 +11930,7 @@ $(function () {
 
 		AscCommonExcel.g_oVLOOKUPCache.clean();
 
-		// Positive сases:
+		// Positive cases:
 		// Case #1: Number, Array, Number
 		oParser = new parserFormula("VLOOKUP(1,{1,2,3;2,3,4},2)", "A2", ws);
 		assert.ok(oParser.parse());
@@ -13509,7 +13541,7 @@ $(function () {
 	});
 
 	QUnit.test("Test: \"VSTACK\"", function (assert) {
-		//1. добавляем общие тесты
+		// 1. add common tests
 		putStackData();
 		oParser = new parserFormula("VSTACK(A1:B3,B5:D5,B8:B11,B14:E18)", "A1", ws);
 		assert.ok(oParser.parse());
@@ -13573,34 +13605,34 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(12, 2).getValue(), '');
 		assert.strictEqual(array.getElementRowCol(12, 3).getValue(), 'g');
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("VSTACK(1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("VSTACK(\"test\")", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("VSTACK(true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "TRUE");
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("VSTACK(#VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("VSTACK(1,,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("VSTACK(B1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test2");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("VSTACK({1,2})", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -13842,7 +13874,7 @@ $(function () {
 
 
 	QUnit.test("Test: \"HSTACK\"", function (assert) {
-		//1. добавляем общие тесты
+		// 1. add common tests
 		putStackData();
 		oParser = new parserFormula("HSTACK(A1:B3,B5:D5,B8:B11,B14:E18,A1)", "A1", ws);
 		assert.ok(oParser.parse());
@@ -13888,34 +13920,34 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(4, 9).getValue(), 'g');
 
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("HSTACK(1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("HSTACK(\"test\")", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("HSTACK(true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "TRUE");
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("HSTACK(#VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("HSTACK(1,,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("HSTACK(B1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test2");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("HSTACK({1,2})", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -14154,7 +14186,7 @@ $(function () {
 
 
 	QUnit.test("Test: \"TOROW\"", function (assert) {
-		//1. добавляем общие тесты
+		// 1. add common tests
 
 		ws.getRange2("A1").setValue("2");
 		ws.getRange2("A2").setValue("");
@@ -14209,34 +14241,34 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(0, 2).getValue(), 'test');
 
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("TOROW(1,3,FALSE)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("TOROW(\"test\",3,FALSE)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("TOROW(true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "TRUE");
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("TOROW(#VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("TOROW(1,,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("TOROW(B1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test2");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("TOROW({1,2})", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -14520,7 +14552,7 @@ $(function () {
 
 
 	QUnit.test("Test: \"TOCOL\"", function (assert) {
-		//1. добавляем общие тесты
+		// 1. add common tests
 
 		ws.getRange2("A1").setValue("2");
 		ws.getRange2("A2").setValue("");
@@ -14575,34 +14607,34 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(2, 0).getValue(), 'test');
 
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("TOCOL(1,3,FALSE)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("TOCOL(\"test\",3,FALSE)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("TOCOL(true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "TRUE");
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("TOCOL(#VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("TOCOL(1,,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("TOCOL(B1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test2");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("TOCOL({1,2})", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -14884,7 +14916,7 @@ $(function () {
 	});
 
 	QUnit.test("Test: \"WRAPROWS\"", function (assert) {
-		//1. добавляем общие тесты
+		// 1. add common tests
 
 		ws.getRange2("A1").setValue("2");
 		ws.getRange2("A2").setValue("");
@@ -14923,34 +14955,34 @@ $(function () {
 
 
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("WRAPROWS(1,3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("WRAPROWS(\"test\",3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("WRAPROWS(true,3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "TRUE");
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("WRAPROWS(#VALUE!,3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("WRAPROWS(,2)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("WRAPROWS(B1, 10)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test2");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("WRAPROWS({2;\"\";\"test\"},2)", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -14961,26 +14993,26 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(1, 1).getValue(), '#N/A');
 
 
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("WRAPROWS(1,\"test\")", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("WRAPROWS(1,true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("WRAPROWS(1, #VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("WRAPROWS(1,)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#NUM!");
 
 
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("WRAPROWS(1,A1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
@@ -14989,41 +15021,41 @@ $(function () {
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("WRAPROWS(1,{2;\"\";\"test\"})", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
 
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("WRAPROWS(1,3,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
 
 
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("WRAPROWS(1,3,\"test\")", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("WRAPROWS(1,3,true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("WRAPROWS(1,3,#VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("WRAPROWS(1,3,)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("WRAPROWS(1,3, B1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("WRAPROWS(1,3, {1,2,3})", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -15276,7 +15308,7 @@ $(function () {
 	});
 
 	QUnit.test("Test: \"WRAPCOLS\"", function (assert) {
-		//1. добавляем общие тесты
+		// 1. add common tests
 
 		ws.getRange2("A1").setValue("2");
 		ws.getRange2("A2").setValue("");
@@ -15316,34 +15348,34 @@ $(function () {
 
 
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("WRAPCOLS(1,3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("WRAPCOLS(\"test\",3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("WRAPCOLS(true,3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "TRUE");
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("WRAPCOLS(#VALUE!,3)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("WRAPCOLS(,2)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("WRAPCOLS(B1, 10)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), "test2");
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("WRAPCOLS({2;\"\";\"test\"},2)", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -15354,26 +15386,26 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(1, 1).getValue(), '#N/A');
 
 
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("WRAPCOLS(1,\"test\")", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("WRAPCOLS(1,true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("WRAPCOLS(1, #VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("WRAPCOLS(1,)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#NUM!");
 
 
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("WRAPCOLS(1,A1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
@@ -15382,41 +15414,41 @@ $(function () {
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
 
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("WRAPCOLS(1,{2;\"\";\"test\"})", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
 
 
-		//2. аргументы - разные типы. нужно пербрать все аргументы
-		//2.1 аргумент - number
+		// 2. arguments - different types. Need to go through all the arguments
+		// 2.1 argument - number
 		oParser = new parserFormula("WRAPCOLS(1,3,1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
 
 
-		//2.2 аргумент - string
+		// 2.2 argument - string
 		oParser = new parserFormula("WRAPCOLS(1,3,\"test\")", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.3 аргумент - bool
+		// 2.3 argument - bool
 		oParser = new parserFormula("WRAPCOLS(1,3,true)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.4 аргумент - error
+		// 2.4 argument - error
 		oParser = new parserFormula("WRAPCOLS(1,3,#VALUE!)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getValue(), "#VALUE!");
-		//2.5 аргумент - empty
+		// 2.5 argument - empty
 		oParser = new parserFormula("WRAPCOLS(1,3,)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.6 аргумент - cellsRange
-		//2.7 аргумент - cell
+		// 2.6 argument - cellsRange
+		// 2.7 argument - cell
 		oParser = new parserFormula("WRAPCOLS(1,3, B1)", "A1", ws);
 		assert.ok(oParser.parse());
 		assert.strictEqual(oParser.calculate().getElementRowCol(0, 0).getValue(), 1);
-		//2.8 аргумент - array
+		// 2.8 argument - array
 		oParser = new parserFormula("WRAPCOLS(1,3, {1,2,3})", "A1", ws);
 		assert.ok(oParser.parse());
 		array = oParser.calculate();
@@ -15893,7 +15925,7 @@ $(function () {
 
 		oParser = new parserFormula('XMATCH(1,{2,2,2,1,2,2},1,-2)', "A2", ws);
 		assert.ok(oParser.parse(), 'XMATCH(1,{2,2,2,1,2,2},1,-2)');
-		assert.strictEqual(oParser.calculate().getValue(), 5, 'Result of XMATCH(1,{2,2,2,1,2,2},1,-2)');	// 6
+		assert.strictEqual(oParser.calculate().getValue(), 6, 'Result of XMATCH(1,{2,2,2,1,2,2},1,-2)');	// 6
 
 		oParser = new parserFormula('XMATCH(1,{2,2,2,1,2,2},-1,-2)', "A2", ws);
 		assert.ok(oParser.parse(), 'XMATCH(1,{2,2,2,1,2,2},-1,-2)');
@@ -16021,10 +16053,10 @@ $(function () {
 		assert.ok(oParser.parse(), "Call: XMATCH(10,B50:B59,0,-2)");
 		assert.strictEqual(oParser.calculate().getValue(), "#N/A", "Result of XMATCH(10,B50:B59,0,-2)");
 
-		// TODO excel выдает другой результат (3)
+		// TODO excel gives a different result (3)
 		oParser = new parserFormula("XMATCH(10,B50:B59,1,-2)", "A2", ws); 
 		assert.ok(oParser.parse(), "Call: XMATCH(10,B50:B59,1,-2)");
-		assert.strictEqual(oParser.calculate().getValue(), 2, "Result of XMATCH(10,B50:B59,1,-2)");
+		assert.strictEqual(oParser.calculate().getValue(), 3, "Result of XMATCH(10,B50:B59,1,-2)");
 
 		oParser = new parserFormula("XMATCH(10,B50:B59,-1,-2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(10,B50:B59,-1,-2)");
@@ -16067,15 +16099,15 @@ $(function () {
 		assert.ok(oParser.parse(), "Call: XMATCH(3,C50:C59,0,2)");
 		assert.strictEqual(oParser.calculate().getValue(), 5, "Result of XMATCH(3,C50:C59,0,2)");
 
-		// TODO ms выдает другой результат (6)
+		// TODO ms gives a different result (6)
 		oParser = new parserFormula("XMATCH(4,C50:C59,1,2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(4,C50:C59,1,2)");
-		assert.strictEqual(oParser.calculate().getValue(), 8, "Result of XMATCH(4,C50:C59,1,2)");
+		assert.strictEqual(oParser.calculate().getValue(), 6, "Result of XMATCH(4,C50:C59,1,2)");
 
-		// TODO ms выдает другой результат (5)
+		// TODO ms gives a different result (5)
 		oParser = new parserFormula("XMATCH(4,C50:C59,-1,2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(4,C50:C59,-1,2)");
-		assert.strictEqual(oParser.calculate().getValue(), "#N/A", "Result of XMATCH(4,C50:C59,-1,2)");
+		assert.strictEqual(oParser.calculate().getValue(), 5, "Result of XMATCH(4,C50:C59,-1,2)");
 
 		oParser = new parserFormula("XMATCH(3,C50:C59,0,-2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(3,C50:C59,0,-2)");
@@ -16083,12 +16115,12 @@ $(function () {
 
 		oParser = new parserFormula("XMATCH(-4,C50:C59,1,-2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(-4,C50:C59,1,-2)");
-		assert.strictEqual(oParser.calculate().getValue(), 8, "Result of XMATCH(-4,C50:C59,1,-2)");
+		assert.strictEqual(oParser.calculate().getValue(), 10, "Result of XMATCH(-4,C50:C59,1,-2)");
 
-		// TODO ms выдает другой результат (1)
+		// TODO ms gives a different result (1)
 		oParser = new parserFormula("XMATCH(4,C50:C59,-1,-2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(4,C50:C59,-1,-2)");
-		assert.strictEqual(oParser.calculate().getValue(), 2, "Result of XMATCH(4,C50:C59,-1,-2)");
+		assert.strictEqual(oParser.calculate().getValue(), 1, "Result of XMATCH(4,C50:C59,-1,-2)");
 
 		// ---------------------- arrays of strings ---------------------- //
 		ws.getRange2("E50").setValue("idas");
@@ -16116,10 +16148,10 @@ $(function () {
 		assert.ok(oParser.parse(), "Call: XMATCH(E60,E50:E59, 1, 1)");
 		assert.strictEqual(oParser.calculate().getValue(), 8, "Result of XMATCH(E60,E50:E59, 1, 1)");
 
-		// TODO ms и js выдают разные результаты при подобных сравнениях строк. К примеру "_d" считается меньше чем "1d23dd" тогда как у нас в редакторе по-другому(как в js)
+		// TODO ms and js give different results for such string comparisons. For example "_d" is considered less than "1d23dd", whereas in our editor it is different (as in js)
 		oParser = new parserFormula("XMATCH(E60,E50:E59,-1,1)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(E60,E50:E59,-1,1)");
-		assert.strictEqual(oParser.calculate().getValue(), 4, "Result of XMATCH(E60,E50:E59,-1,1)");		// 10
+		assert.strictEqual(oParser.calculate().getValue(), 10, "Result of XMATCH(E60,E50:E59,-1,1)");
 
 		oParser = new parserFormula("XMATCH(E60,E50:E59,1,-1)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(E60,E50:E59,1,-1)");
@@ -16127,7 +16159,7 @@ $(function () {
 
 		oParser = new parserFormula("XMATCH(E60,E50:E59,-1,-1)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(E60,E50:E59,-1,-1)");
-		assert.strictEqual(oParser.calculate().getValue(), 4, "Result of XMATCH(E60,E50:E59,-1,-1)");		// 10
+		assert.strictEqual(oParser.calculate().getValue(), 10, "Result of XMATCH(E60,E50:E59,-1,-1)");
 
 		oParser = new parserFormula("XMATCH(E60,E50:E59,1,1)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(E60,E50:E59,1,1)");
@@ -16388,7 +16420,7 @@ $(function () {
 
 		oParser = new parserFormula("XMATCH(I62,I50:I61,1,2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(I62,I50:I61,1)");
-		assert.strictEqual(oParser.calculate().getValue(), "#N/A", "Result of XMATCH(I62,I50:I61,1)");
+		assert.strictEqual(oParser.calculate().getValue(), 1, "Result of XMATCH(I62,I50:I61,1)");
 
 		oParser = new parserFormula("XMATCH(I62,I50:I61,-1,2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(I62,I50:I61,1)");
@@ -16432,11 +16464,11 @@ $(function () {
 
 		oParser = new parserFormula("XMATCH(I60,I50:I59,1,2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(10,I50:I59,1,2)");
-		assert.strictEqual(oParser.calculate().getValue(), "#N/A", "Result of XMATCH(10,I50:I59,1,2)");
+		assert.strictEqual(oParser.calculate().getValue(), 1, "Result of XMATCH(10,I50:I59,1,2)");
 
 		oParser = new parserFormula("XMATCH(I60,I50:I59,-1,2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(10,I50:I59,-1,2)");
-		assert.strictEqual(oParser.calculate().getValue(), 8, "Result of XMATCH(10,I50:I59,-1,2)");
+		assert.strictEqual(oParser.calculate().getValue(), "#N/A", "Result of XMATCH(10,I50:I59,-1,2)");
 
 		oParser = new parserFormula("XMATCH(I60,I50:I59,0,-2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(10,I50:I59,0,-2)");
@@ -16444,11 +16476,11 @@ $(function () {
 
 		oParser = new parserFormula("XMATCH(I60,I50:I59,1,-2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(10,I50:I59,1,-2)");
-		assert.strictEqual(oParser.calculate().getValue(), "#N/A", "Result of XMATCH(10,I50:I59,1,-2)");
+		assert.strictEqual(oParser.calculate().getValue(), 6, "Result of XMATCH(10,I50:I59,1,-2)");
 
 		oParser = new parserFormula("XMATCH(I60,I50:I59,-1,-2)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(10,I50:I59,-1,-2)");
-		assert.strictEqual(oParser.calculate().getValue(), "#N/A", "Result of XMATCH(10,I50:I59,-1,-2)");
+		assert.strictEqual(oParser.calculate().getValue(), 7, "Result of XMATCH(10,I50:I59,-1,-2)");
 
 		oParser = new parserFormula("XMATCH(2,{1,2,3})", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(2,{1,2,3})");
@@ -16478,17 +16510,17 @@ $(function () {
 		assert.ok(oParser.parse(), "Call: XMATCH(I59,\"a\",0)");
 		assert.strictEqual(oParser.calculate().getValue(), 1, "Result of XMATCH(I59,\"a\",0)");
 
-		// TODO ms возвращает массив c длиной искомого значения
+		// TODO ms returns an array with the length of the lookup value
 		oParser = new parserFormula("XMATCH(I50:I55,I50:I59,0)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH(I50:I55,I50:I59,0)");
 		assert.strictEqual(oParser.calculate().getValue(), 1, "Result of XMATCH(I50:I55,I50:I59,0)");
 
-		// TODO ms возвращает массив c длиной искомого значения
+		// TODO ms returns an array with the length of the lookup value
 		oParser = new parserFormula("XMATCH({12,2,9},I50:I59,0)", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH({12,2,9},I50:I59,0)");
 		assert.strictEqual(oParser.calculate().getValue(), 4, "Result of XMATCH({12,2,9},I50:I59,0)");
 
-		// TODO ms возвращает массив c длиной искомого значения
+		// TODO ms returns an array with the length of the lookup value
 		oParser = new parserFormula("XMATCH({2,2,2},{2,2,3,4,5,2})", "A2", ws);
 		assert.ok(oParser.parse(), "Call: XMATCH({2,2,2},{2,2,3,4,5,2})");
 		assert.strictEqual(oParser.calculate().getValue(), 1, "Result of XMATCH({2,2,2},{2,2,3,4,5,2})");

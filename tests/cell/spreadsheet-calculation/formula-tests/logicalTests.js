@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2025
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 
@@ -226,7 +241,7 @@ $(function () {
 		ws.getRange2("B101").setValue("4");
 		ws.getRange2("C101").setValue("5");
 
-		//формируем массив значений
+		// form an array of values
 		const randomArray = [];
 		let randomStrArray = "{";
 		let maxArg = 4;
@@ -819,6 +834,34 @@ $(function () {
 		assert.strictEqual(array.getElementRowCol(0,1).getValue(), 200);
 		assert.strictEqual(array.getElementRowCol(0,2).getValue(), 30);
 
+	});
+
+	QUnit.test("Test: IF with fullCalcOnLoad", function (assert) {
+		const ws2 = getSecondSheet();
+		ws2.getRange2("B1").setValue("=IF(A1>A2,\"low\",\"high\")");
+		ws2.getRange2("A1").setValue("1");
+		ws2.getRange2("A2").setValue("2");
+		ws2._getCell(0, 1, function (cell) {
+			cell.setValueNumberInternal(0);
+		});
+
+		ws2._getCell(0, 1, function (cell) {
+			assert.strictEqual(cell.getFormula(), "IF(A1>A2,\"low\",\"high\")", "Test: formula is preserved");
+		});
+		assert.strictEqual(ws2.getRange2("B1").getValue(), "0", "Test: stale cached value is shown before init");
+
+		wb.calcPr = new AscCommonExcel.CCalcPr();
+		wb.calcPr.fullCalcOnLoad = true;
+		wb.init({}, false);
+		assert.strictEqual(ws2.getRange2("B1").getValue(), "high", "Test: fullCalcOnLoad recalculates stale formula cache");
+
+		ws2._getCell(0, 1, function (cell) {
+			cell.setValueNumberInternal(0);
+		});
+		wb.calcPr = new AscCommonExcel.CCalcPr();
+		wb.calcPr.fullCalcOnLoad = false;
+		wb.init({}, false);
+		assert.strictEqual(ws2.getRange2("B1").getValue(), "0", "Test: without fullCalcOnLoad stale formula cache stays");
 	});
     
 	QUnit.test("Test: \"IFERROR\"", function (assert) {
@@ -2181,7 +2224,7 @@ $(function () {
 
 		oParser = new parserFormula('XOR(A101:A103)', "A2", ws);
 		assert.ok(oParser.parse(), 'XOR(A101:A103)');
-		assert.strictEqual(oParser.calculate().getValue(), "TRUE");
+		assert.strictEqual(oParser.calculate().getValue(), "FALSE");
 
 		oParser = new parserFormula('XOR(A101:A104)', "A2", ws);
 		assert.ok(oParser.parse(), 'XOR(A101:A104)');
@@ -2201,7 +2244,7 @@ $(function () {
 
 		oParser = new parserFormula('XOR(A101:A105)', "A2", ws);
 		assert.ok(oParser.parse(), 'XOR(A101:A105)');
-		assert.strictEqual(oParser.calculate().getValue(), "TRUE");
+		assert.strictEqual(oParser.calculate().getValue(), "FALSE");
 
 		oParser = new parserFormula('XOR(B101:A106)', "A2", ws);
 		assert.ok(oParser.parse(), 'XOR(B101:A106)');
@@ -2443,6 +2486,147 @@ $(function () {
 		// Case #15: Date, Date. Invalid string causes #VALUE!. 2 arguments used.
 
 		testArrayFormula2(assert, "XOR", 1, 8, null, true);
+	});
+
+	QUnit.test("Test: \"LET\"", function (assert) {
+		ws.getRange2("A1").setValue("5");
+		ws.getRange2("A2").setValue("7");
+
+		oParser = new parserFormula('LET(x, 1, x + 2)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET(x, 1, x + 2) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 3, 'LET with one name returns the calculation.');
+
+		oParser = new parserFormula('LET(x, 2, y, x + 3, x * y)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET(x, 2, y, x + 3, x * y) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 10, 'LET with two names lets later values use earlier names.');
+
+		ws.getRange2("A3").setValue("100");
+		wb.dependencyFormulas.addDefName("x", "Sheet1!$A$3");
+		oParser = new parserFormula('LET(x, 2, x + 1)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET(x, 2, x + 1) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 3, 'LET name shadows a defined name.');
+		wb.dependencyFormulas.removeDefName(undefined, "x");
+
+		oParser = new parserFormula('LET(x, A1, x + A2)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET(x, A1, x + A2) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 12, 'LET can bind a cell reference and use it.');
+
+		oParser = new parserFormula('LET(x, 2, LET(y, x + 3, x * y))', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET(x, 2, LET(y, x + 3, x * y)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 10, 'Nested LET names use the enclosing scope.');
+
+		oParser = new parserFormula('LET(x, 1, x + 2)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET(x, 1, x + 2) is parsed.');
+		assert.strictEqual(oParser.assemble(true), '_xlfn.LET(_xlpm.x,1,_xlpm.x+2)', 'LET file form prefixes local names.');
+		assert.strictEqual(oParser.assembleLocale(AscCommonExcel.cFormulaFunctionToLocale, true), 'LET(x,1,x+2)', 'LET display form does not prefix local names.');
+
+		oParser = new parserFormula('_xlfn.LET(_xlpm.x,4,_xlpm.y,3,_xlpm.x*_xlpm.y+_xlpm.x+_xlpm.y)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET file form is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 19, 'LET file form calculates local names.');
+		assert.strictEqual(oParser.assembleLocale(AscCommonExcel.cFormulaFunctionToLocale, true), 'LET(x,4,y,3,x*y+x+y)', 'LET loaded from file displays without prefixes.');
+		assert.strictEqual(oParser.assemble(true), '_xlfn.LET(_xlpm.x,4,_xlpm.y,3,_xlpm.x*_xlpm.y+_xlpm.x+_xlpm.y)', 'LET file form is preserved.');
+
+		ws.getRange2("A3").setValue("100");
+		wb.dependencyFormulas.addDefName("definedName", "Sheet1!$A$3");
+		oParser = new parserFormula('LET(x, 2, definedName + x)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET with a defined name is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 102, 'LET does not shadow an unrelated defined name.');
+		assert.strictEqual(oParser.assemble(true), '_xlfn.LET(_xlpm.x,2,definedName+_xlpm.x)', 'LET file form keeps defined names unchanged.');
+		wb.dependencyFormulas.removeDefName(undefined, "definedName");
+	});
+
+	QUnit.test("Test: \"LAMBDA\"", function (assert) {
+		ws.getRange2("A1").setValue("5");
+		ws.getRange2("A2").setValue("7");
+
+		oParser = new parserFormula('LAMBDA(x, x + 1)(A1)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LAMBDA(x, x + 1)(A1) is parsed.');
+
+		assert.strictEqual(oParser.calculate().getValue(), 6, 'Inline LAMBDA binds its argument.');
+		assert.strictEqual(oParser.assemble(true), '_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(A1)', 'Inline LAMBDA file form is preserved.');
+		assert.strictEqual(oParser.assembleLocale(AscCommonExcel.cFormulaFunctionToLocale, true), 'LAMBDA(x,x+1)(A1)', 'Inline LAMBDA display form is readable.');
+
+		oParser = new parserFormula('_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(A1)', 'A2', ws);
+		assert.ok(oParser.parse(), 'Inline LAMBDA file form is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 6, 'Inline LAMBDA file form calculates.');
+		assert.strictEqual(oParser.assemble(true), '_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)(A1)', 'Inline LAMBDA file form round-trips.');
+
+		oParser = new parserFormula('LET(x, 10, LAMBDA(x, x + 1)(2))', 'A2', ws);
+		assert.ok(oParser.parse(), 'LET with an inline LAMBDA is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 3, 'LAMBDA parameter shadows the LET name.');
+
+		oParser = new parserFormula('LAMBDA(x, y, x * y)(2, 3)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LAMBDA(x, y, x * y)(2, 3) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 6, 'Inline LAMBDA supports two parameters.');
+
+		oParser = new parserFormula('LAMBDA(x, x + 1)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LAMBDA(x, x + 1) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), '#CALC!', 'Uncalled LAMBDA returns #CALC!.');
+
+		oParser = new parserFormula('LAMBDA(x, x + 1)(2, 3)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LAMBDA(x, x + 1)(2, 3) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Wrong inline LAMBDA argument count returns #VALUE!.');
+
+		oParser = new parserFormula('LAMBDA(x, y, x * y)(A1, A2)', 'A2', ws);
+		assert.ok(oParser.parse(), 'LAMBDA(x, y, x * y)(A1, A2) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 35, 'Inline LAMBDA supports cell arguments.');
+		assert.strictEqual(oParser.assemble(true), '_xlfn.LAMBDA(_xlpm.x,_xlpm.y,_xlpm.x*_xlpm.y)(A1,A2)', 'Two-argument inline LAMBDA call is saved like Excel.');
+		assert.strictEqual(oParser.assembleLocale(AscCommonExcel.cFormulaFunctionToLocale, true), 'LAMBDA(x,y,x*y)(A1,A2)', 'Two-argument inline LAMBDA call is displayed like Excel.');
+
+		oParser = new parserFormula('(1+2)(3)', 'A2', ws);
+		assert.ok(oParser.parse(), '(1+2)(3) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 9, 'Parentheses without a function keep implicit multiplication.');
+	});
+
+	QUnit.test("Test: \"Named LAMBDA\"", function (assert) {
+		ws.getRange2("A601").setValue("5");
+		ws.getRange2("A602").setValue("3");
+		ws.getRange2("A603").setValue("4");
+
+		wb.editDefinesNames(null, new Asc.asc_CDefName('ADDONE', 'LAMBDA(x,x+1)'));
+		wb.editDefinesNames(null, new Asc.asc_CDefName('HYP', 'LAMBDA(a,b,SQRT(a^2+b^2))'));
+		wb.editDefinesNames(null, new Asc.asc_CDefName('RATE2', '0.5'));
+		wb.editDefinesNames(null, new Asc.asc_CDefName('FACTR', 'LAMBDA(n,IF(n<=1,1,n*FACTR(n-1)))'));
+		wb.editDefinesNames(null, new Asc.asc_CDefName('DBL', '_xlfn.LAMBDA(_xlpm.x,_xlpm.x*2)'));
+
+		oParser = new parserFormula('ADDONE(A601)', 'A601', ws);
+		assert.ok(oParser.parse(), 'ADDONE(A601) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 6, 'Named LAMBDA binds its argument.');
+
+		oParser = new parserFormula('HYP(A602,A603)', 'A601', ws);
+		assert.ok(oParser.parse(), 'HYP(A602,A603) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 5, 'Named LAMBDA supports multiple parameters.');
+
+		oParser = new parserFormula('ADDONE(HYP(A602,A603))*RATE2', 'A601', ws);
+		assert.ok(oParser.parse(), 'ADDONE(HYP(A602,A603))*RATE2 is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 3, 'Named LAMBDA can be nested and multiplied by a defined name.');
+
+		oParser = new parserFormula('ADDONE(1,2)', 'A601', ws);
+		assert.ok(oParser.parse(), 'ADDONE(1,2) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Wrong named LAMBDA argument count returns #VALUE!.');
+
+		oParser = new parserFormula('FACTR(3)', 'A601', ws);
+		assert.ok(oParser.parse(), 'FACTR(3) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), '#NUM!', 'Recursive named LAMBDA returns #NUM! without hanging.');
+
+		oParser = new parserFormula('NOSUCHF(1)', 'A601', ws);
+		assert.ok(oParser.parse(), 'NOSUCHF(1) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), '#NAME?', 'Unknown functions still return #NAME?.');
+
+		oParser = new parserFormula('ADDONE(A601)', 'A601', ws);
+		assert.ok(oParser.parse(), 'Named LAMBDA call is parsed.');
+		assert.strictEqual(oParser.assemble(true), 'ADDONE(A601)', 'Named LAMBDA call file form keeps the defined name.');
+
+		assert.strictEqual(wb.getDefinesNames('ADDONE').getRef(false), '_xlfn.LAMBDA(_xlpm.x,_xlpm.x+1)', 'Named LAMBDA file form preserves local-name prefixes.');
+		assert.strictEqual(wb.getDefinesNames('ADDONE').getRef(true), 'LAMBDA(x,x+1)', 'Named LAMBDA display form is readable.');
+
+		oParser = new parserFormula('DBL(A601)', 'A601', ws);
+		assert.ok(oParser.parse(), 'DBL(A601) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 10, 'Named LAMBDA loaded from file form calculates.');
+
+		['ADDONE', 'HYP', 'RATE2', 'FACTR', 'DBL'].forEach(function (name) {
+			wb.dependencyFormulas.removeDefName(null, name);
+		});
 	});
 
 	wb.dependencyFormulas.unlockRecal();

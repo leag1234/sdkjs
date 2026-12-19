@@ -17,9 +17,10 @@ node_modules
 package-lock.json
 */node_modules
 */package-lock.json
+!build/package-lock.json
+!tests/package-lock.json
 connector
-tests/package*
 .claude/
-
 # Versioned wasm artifacts are installed from a validated release manifest.
 /common/clientpdf/runtime/
+build/.eslintcache

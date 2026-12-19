@@ -298,6 +298,28 @@
 		this.private_SetTextPrByWordShortcut({FontSize : size});
 	};
 
+	// Every run of letters starts with a capital ("Like This", "McDonald"), as Word's Shift+F3 sees it.
+	// No \p{...} regular expression: the doctrenderer V8 is built without ICU and rejects it, which breaks
+	// loading the whole bundle on the server.
+	function isCapitalizedWords(text)
+	{
+		let seen = false, start = true;
+		for (let ch of text)
+		{
+			let up = ch.toLocaleUpperCase(), low = ch.toLocaleLowerCase();
+			if (up === low)
+			{
+				start = true;
+				continue;
+			}
+			if (start && ch !== up)
+				return false;
+			start = false;
+			seen = true;
+		}
+		return seen;
+	}
+
 	CDocument.prototype.private_CycleTextCase = function()
 	{
 		if (!this.IsSelectionUse())
@@ -312,7 +334,7 @@
 		let caseType;
 		if (text === upper && text !== lower)
 			caseType = Asc.c_oAscChangeTextCaseType.CapitalizeWords;
-		else if (text !== lower && /^(\P{L}*\p{Lu}\p{Ll}*)+\P{L}*$/u.test(text))
+		else if (text !== lower && isCapitalizedWords(text))
 			caseType = Asc.c_oAscChangeTextCaseType.LowerCase;
 		else
 			caseType = Asc.c_oAscChangeTextCaseType.UpperCase;

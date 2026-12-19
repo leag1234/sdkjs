@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -34,6 +49,7 @@ function (window, undefined) {
 	var cErrorType = AscCommonExcel.cErrorType;
 	var cNumber = AscCommonExcel.cNumber;
 	var cBool = AscCommonExcel.cBool;
+	var cString = AscCommonExcel.cString;
 	var cError = AscCommonExcel.cError;
 	var cArea = AscCommonExcel.cArea;
 	var cArea3D = AscCommonExcel.cArea3D;
@@ -79,6 +95,29 @@ function (window, undefined) {
 
 		return -res;
 	}
+
+	/**
+	 * Year fraction of the bond functions for basis 1 (actual/actual): up to one year, the year has 366 days when the
+	 * period contains a 29 February, otherwise 365; over several years, the average year as in YEARFRAC.
+	 */
+	function getBondYearFrac(startSerial, endSerial, basis) {
+		let start = cDate.prototype.getDateFromExcel(startSerial), end = cDate.prototype.getDateFromExcel(endSerial);
+		let days = Math.floor(endSerial) - Math.floor(startSerial);
+		if (AscCommonExcel.DayCountBasis.ActualActual !== basis || days > 366 || (days === 366 && !hasLeapDay(start, end))) {
+			return AscCommonExcel.yearFrac(start, end, basis);
+		}
+		return days / (hasLeapDay(start, end) ? 366 : 365);
+	}
+
+	function hasLeapDay(start, end) {
+		for (let year = start.getUTCFullYear(); year <= end.getUTCFullYear(); year++) {
+			if (((year % 4 === 0 && year % 100 !== 0) || year % 400 === 0) && Date.UTC(year, 1, 29) >= start.getTime() && Date.UTC(year, 1, 29) <= end.getTime()) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 
 	function getDDB(cost, salvage, life, period, factor) {
 		var ddb, ipmt, oldCost, newCost;
@@ -486,6 +525,7 @@ function (window, undefined) {
 	cACCRINT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cACCRINT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cACCRINT.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any, argType.any, argType.any];
+	cACCRINT.prototype.enabledToSingle = {"*": true};
 	cACCRINT.prototype.Calculate = function (arg) {
 		// the ACCRINT formula in ms does not always match the calculation using the formula manually
 		let issue = arg[0],
@@ -784,6 +824,7 @@ function (window, undefined) {
 	cACCRINTM.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cACCRINTM.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cACCRINTM.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any];
+	cACCRINTM.prototype.enabledToSingle = {"*": true};
 	cACCRINTM.prototype.Calculate = function (arg) {
 		var issue = arg[0], settlement = arg[1], rate = arg[2],
 			par = arg[3] && !(arg[3] instanceof cEmpty) ? arg[3] : new cNumber(1000),
@@ -863,13 +904,12 @@ function (window, undefined) {
 		basis = Math.floor(basis.getValue());
 
 		// Common checking
-		if (settlement < startRangeCurrentDateSystem || issue >= settlement ||
+		if (settlement < startRangeCurrentDateSystem || issue < 0 || issue >= settlement ||
 			rate <= 0 || par <= 0 || basis < 0 || basis > 4) {
 			return new cError(cErrorType.not_numeric);
 		}
 
-		var res = AscCommonExcel.yearFrac(cDate.prototype.getDateFromExcel(issue),
-			cDate.prototype.getDateFromExcel(settlement), basis);
+		var res = getBondYearFrac(issue, settlement, basis);
 
 		res *= rate * par;
 
@@ -892,6 +932,7 @@ function (window, undefined) {
 	cAMORDEGRC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cAMORDEGRC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cAMORDEGRC.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any, argType.any];
+	cAMORDEGRC.prototype.enabledToSingle = {"*": true};
 	cAMORDEGRC.prototype.Calculate = function (arg) {
 		var cost = arg[0], datePurch = arg[1], firstPer = arg[2], salvage = arg[3], period = arg[4], rate = arg[5],
 			basis = arg[6] && !(arg[6] instanceof cEmpty) ? arg[6] : new cNumber(0);
@@ -1086,6 +1127,7 @@ function (window, undefined) {
 	cAMORLINC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cAMORLINC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cAMORLINC.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any, argType.any];
+	cAMORLINC.prototype.enabledToSingle = {"*": true};
 	cAMORLINC.prototype.Calculate = function (arg) {
 		var cost = arg[0], datePurch = arg[1], firstPer = arg[2], salvage = arg[3], period = arg[4], rate = arg[5],
 			basis = arg[6] && !(arg[6] instanceof cEmpty) ? arg[6] : new cNumber(0);
@@ -1218,6 +1260,7 @@ function (window, undefined) {
 	cCOUPDAYBS.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUPDAYBS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCOUPDAYBS.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any];
+	cCOUPDAYBS.prototype.enabledToSingle = {"*": true};
 	cCOUPDAYBS.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], frequency = arg[2],
 			basis = arg[3] && !(arg[3] instanceof cEmpty) ? arg[3] : new cNumber(0);
@@ -1298,6 +1341,7 @@ function (window, undefined) {
 	cCOUPDAYS.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUPDAYS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCOUPDAYS.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any];
+	cCOUPDAYS.prototype.enabledToSingle = {"*": true};
 	cCOUPDAYS.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], frequency = arg[2],
 			basis = arg[3] && !(arg[3] instanceof cEmpty) ? arg[3] : new cNumber(0);
@@ -1377,6 +1421,7 @@ function (window, undefined) {
 	cCOUPDAYSNC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUPDAYSNC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCOUPDAYSNC.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any];
+	cCOUPDAYSNC.prototype.enabledToSingle = {"*": true};
 	cCOUPDAYSNC.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], frequency = arg[2],
 			basis = arg[3] && !(arg[3] instanceof cEmpty) ? arg[3] : new cNumber(0);
@@ -1456,6 +1501,7 @@ function (window, undefined) {
 	cCOUPNCD.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUPNCD.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCOUPNCD.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any];
+	cCOUPNCD.prototype.enabledToSingle = {"*": true};
 	cCOUPNCD.prototype.Calculate = function (arg) {
 		let settlement = arg[0], maturity = arg[1], frequency = arg[2],
 			basis = arg[3] && !(arg[3].type === cElementType.empty) ? arg[3] : new cNumber(0);
@@ -1533,6 +1579,7 @@ function (window, undefined) {
 	cCOUPNUM.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUPNUM.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCOUPNUM.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any];
+	cCOUPNUM.prototype.enabledToSingle = {"*": true};
 	cCOUPNUM.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], frequency = arg[2],
 			basis = arg[3] && !(arg[3] instanceof cEmpty) ? arg[3] : new cNumber(0);
@@ -1614,6 +1661,7 @@ function (window, undefined) {
 	cCOUPPCD.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCOUPPCD.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCOUPPCD.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any];
+	cCOUPPCD.prototype.enabledToSingle = {"*": true};
 	cCOUPPCD.prototype.Calculate = function (arg) {
 		let settlement = arg[0], maturity = arg[1], frequency = arg[2],
 			basis = arg[3] && !(arg[3].type === cElementType.empty) ? arg[3] : new cNumber(0);
@@ -1688,6 +1736,7 @@ function (window, undefined) {
 	cCUMIPMT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCUMIPMT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCUMIPMT.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any];
+	cCUMIPMT.prototype.enabledToSingle = {"*": true};
 	cCUMIPMT.prototype.Calculate = function (arg) {
 		var rate = arg[0], nper = arg[1], pv = arg[2], startPeriod = arg[3], endPeriod = arg[4], type = arg[5];
 
@@ -1806,6 +1855,7 @@ function (window, undefined) {
 	cCUMPRINC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cCUMPRINC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cCUMPRINC.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any];
+	cCUMPRINC.prototype.enabledToSingle = {"*": true};
 	cCUMPRINC.prototype.Calculate = function (arg) {
 		var rate = arg[0], nper = arg[1], pv = arg[2], startPeriod = arg[3],
 			endPeriod = arg[4] && !(arg[4] instanceof cEmpty) ? arg[4] : new cNumber(0),
@@ -1882,7 +1932,7 @@ function (window, undefined) {
 
 		var fv, res = 0, nStart = startPeriod;
 
-		if (startPeriod < 1 || endPeriod < startPeriod || endPeriod < 1 || rate <= 0 || nper <= 0 || pv <= 0 ||
+		if (startPeriod < 1 || endPeriod < startPeriod || endPeriod < 1 || endPeriod > nper || rate <= 0 || nper <= 0 || pv <= 0 ||
 			(type != 0 && type != 1)) {
 			return new cError(cErrorType.not_numeric);
 		}
@@ -1987,12 +2037,12 @@ function (window, undefined) {
 		period = period.getValue();
 		month = Math.floor(month.getValue());
 
-		if (salvage >= cost) {
-			return new cNumber(0);
-		}
-
-		if (month < 1 || month > 12 || salvage < 0 || life < 0 || period < 0 || life + 1 < period || cost < 0) {
+		if (month < 1 || month > 12 || salvage < 0 || life <= 0 || period < 1 || life + 1 < period || cost < 0 ||
+			!isFinite(life) || !isFinite(period) || !isFinite(month)) {
 			return new cError(cErrorType.not_numeric);
+		}
+		if (cost === 0) {
+			return new cNumber(0);
 		}
 
 		var rate = 1 - Math.pow(salvage / cost, 1 / life);
@@ -2098,11 +2148,12 @@ function (window, undefined) {
 		period = period.getValue();
 		factor = factor.getValue();
 
-		if (/*cost < salvage ||*/ cost <= 0 || salvage < 0 || factor <= 0 || life <= 0 || period <= 0 || life < period) {
+		if (cost < 0 || salvage < 0 || factor <= 0 || life <= 0 || period <= 0 || life < period ||
+			!isFinite(life) || !isFinite(period) || !isFinite(factor)) {
 			return new cError(cErrorType.not_numeric);
 		}
 
-		if (cost == 0 || salvage == 0) {
+		if (cost == 0) {
 			return new cNumber(0);
 		}
 
@@ -2127,6 +2178,7 @@ function (window, undefined) {
 	cDISC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cDISC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cDISC.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any];
+	cDISC.prototype.enabledToSingle = {"*": true};
 	cDISC.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], pr = arg[2], redemption = arg[3],
 			basis = arg[4] && !(arg[4] instanceof cEmpty) ? arg[4] : new cNumber(0);
@@ -2194,8 +2246,7 @@ function (window, undefined) {
 			return new cError(cErrorType.not_numeric);
 		}
 
-		var res = (1 - pr / redemption) / AscCommonExcel.yearFrac(cDate.prototype.getDateFromExcel(settlement),
-			cDate.prototype.getDateFromExcel(maturity), basis);
+		var res = (1 - pr / redemption) / getBondYearFrac(settlement, maturity, basis);
 
 //    this.value.numFormat = 9;
 		return new cNumber(res);
@@ -2218,6 +2269,7 @@ function (window, undefined) {
 	cDOLLARDE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cDOLLARDE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cDOLLARDE.prototype.argumentsType = [argType.any, argType.any];
+	cDOLLARDE.prototype.enabledToSingle = {"0": true, "1": true};
 	cDOLLARDE.prototype.Calculate = function (arg) {
 		var fractionalDollar = arg[0], fraction = arg[1];
 
@@ -2282,6 +2334,7 @@ function (window, undefined) {
 	cDOLLARFR.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cDOLLARFR.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cDOLLARFR.prototype.argumentsType = [argType.any, argType.any];
+	cDOLLARFR.prototype.enabledToSingle = {"0": true, "1": true};
 	cDOLLARFR.prototype.Calculate = function (arg) {
 		var decimalDollar = arg[0], fraction = arg[1];
 
@@ -2346,6 +2399,7 @@ function (window, undefined) {
 	cDURATION.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cDURATION.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cDURATION.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any];
+	cDURATION.prototype.enabledToSingle = {"*": true};
 	cDURATION.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], coupon = arg[2], yld = arg[3], frequency = arg[4],
 			basis = arg[5] && !(arg[5] instanceof cEmpty) ? arg[5] : new cNumber(0);
@@ -2447,6 +2501,7 @@ function (window, undefined) {
 	cEFFECT.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cEFFECT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cEFFECT.prototype.argumentsType = [argType.any, argType.any];
+	cEFFECT.prototype.enabledToSingle = {"0": true, "1": true};
 	cEFFECT.prototype.Calculate = function (arg) {
 		var nominalRate = arg[0], npery = arg[1];
 
@@ -2586,6 +2641,7 @@ function (window, undefined) {
 
 		let isArrayMethod = false;
 		let maxArray = {row: 1, col: 1};
+
 
 		if (rate.type === cElementType.cellsRange || rate.type === cElementType.cellsRange3D || rate.type === cElementType.array) {
 
@@ -2731,6 +2787,7 @@ function (window, undefined) {
 	cFVSCHEDULE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cFVSCHEDULE.prototype.arrayIndexes = {1: 1};
 	cFVSCHEDULE.prototype.argumentsType = [argType.any, argType.any];
+	cFVSCHEDULE.prototype.enabledToSingle = {"0": true, "1": true};
 	cFVSCHEDULE.prototype.Calculate = function (arg) {
 		var principal = arg[0], schedule = arg[1], shedList = [];
 
@@ -2740,16 +2797,16 @@ function (window, undefined) {
 			principal = principal.getElementRowCol(0, 0);
 		}
 
+		const addRate = function (v) {
+			// booleans and text inside a range or an array are errors, blanks are 0
+			shedList.push(v instanceof cBool || v instanceof cString ? new cError(cErrorType.wrong_value_type) : v.tocNumber());
+		};
 		if (schedule instanceof cArea || schedule instanceof cArea3D) {
-			schedule.foreach2(function (v) {
-				shedList.push(v.tocNumber());
-			})
+			schedule.foreach2(addRate);
 		} else if (schedule instanceof cArray) {
-			schedule.foreach(function (v) {
-				shedList.push(v.tocNumber());
-			})
+			schedule.foreach(addRate);
 		} else {
-			shedList.push(schedule.tocNumber())
+			shedList.push(schedule instanceof cBool ? new cError(cErrorType.wrong_value_type) : schedule.tocNumber());
 		}
 
 		principal = principal.tocNumber();
@@ -2762,7 +2819,7 @@ function (window, undefined) {
 
 		for (var i = 0; i < shedList.length; i++) {
 			if (shedList[i] instanceof cError) {
-				return new cError(cErrorType.wrong_value_type);
+				return shedList[i];
 			} else {
 				princ *= 1 + shedList[i].getValue();
 			}
@@ -2788,6 +2845,7 @@ function (window, undefined) {
 	cINTRATE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cINTRATE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cINTRATE.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any];
+	cINTRATE.prototype.enabledToSingle = {"*": true};
 	cINTRATE.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], investment = arg[2], redemption = arg[3],
 			basis = arg[4] && !(arg[4] instanceof cEmpty) ? arg[4] : new cNumber(0);
@@ -2855,9 +2913,7 @@ function (window, undefined) {
 			return new cError(cErrorType.not_numeric);
 		}
 
-		var res = ((redemption / investment) - 1) /
-			AscCommonExcel.yearFrac(cDate.prototype.getDateFromExcel(settlement),
-				cDate.prototype.getDateFromExcel(maturity), basis);
+		var res = ((redemption / investment) - 1) / getBondYearFrac(settlement, maturity, basis);
 
 		var res = new cNumber(res);
 		res.numFormat = 10;
@@ -2955,9 +3011,10 @@ function (window, undefined) {
 
 		var res;
 
-		if (per < 1 || per > nper || type != 0 && type != 1) {
+		if (per < 1 || per > nper) {
 			return new cError(cErrorType.not_numeric);
 		}
+		type = type === 0 ? 0 : 1;
 
 		res = getPMT(rate, nper, pv, fv, type);
 
@@ -2981,6 +3038,7 @@ function (window, undefined) {
 	cIRR.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cIRR.prototype.arrayIndexes = {0: 1};
 	cIRR.prototype.argumentsType = [argType.reference, argType.number];
+	cIRR.prototype.enabledToSingle = {"0": true};
 	cIRR.prototype.Calculate = function (arg) {
 		var arg0 = arg[0], arg1 = arg[1] ? arg[1] : new cNumber(0.1);
 
@@ -3032,10 +3090,10 @@ function (window, undefined) {
 				var fXbegin = npv(xBegin, arr), fXend = npv(xEnd, arr), fXi, xI;
 
 				if (Math.abs(fXbegin) < g_Eps) {
-					return new cNumber(fXbegin);
+					return new cNumber(xBegin);
 				}
 				if (Math.abs(fXend) < g_Eps) {
-					return new cNumber(fXend);
+					return new cNumber(xEnd);
 				}
 				do {
 					xI = xBegin + (xEnd - xBegin) / 2;
@@ -3057,24 +3115,35 @@ function (window, undefined) {
 		}
 
 		var arr = [];
+		var error;
 		if (arg0 instanceof cArray) {
 			arg0.foreach(function (v) {
-				if (v instanceof cNumber) {
+				if (v instanceof cError) {
+					error = v;
+				} else if (v instanceof cNumber) {
 					arr.push(v);
 				}
 			});
 		} else if (arg0.type === cElementType.cellsRange || arg0.type === cElementType.cellsRange3D) {
 			arg0.foreach2(function (v) {
-				if (v instanceof cNumber) {
+				if (v instanceof cError) {
+					error = v;
+				} else if (v instanceof cNumber) {
 					arr.push(v);
 				}
 			});
+		} else if (arg0 instanceof cError) {
+			error = arg0;
+		}
+
+		if (error) {
+			return error;
 		}
 
 		arg1 = arg1.tocNumber();
 
 		if (arg1 instanceof cError) {
-			return new cError(cErrorType.not_numeric);
+			return arg1;
 		}
 
 		var wasNeg = false, wasPos = false;
@@ -3180,6 +3249,7 @@ function (window, undefined) {
 	cMDURATION.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cMDURATION.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cMDURATION.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any];
+	cMDURATION.prototype.enabledToSingle = {"*": true};
 	cMDURATION.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], coupon = arg[2], yld = arg[3], frequency = arg[4],
 			basis = arg[5] && !(arg[5] instanceof cEmpty) ? arg[5] : new cNumber(0);
@@ -3285,6 +3355,7 @@ function (window, undefined) {
 	cMIRR.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cMIRR.prototype.arrayIndexes = {0: 1};
 	cMIRR.prototype.argumentsType = [argType.reference, argType.number, argType.number];
+	cMIRR.prototype.enabledToSingle = {"0": true};
 	cMIRR.prototype.Calculate = function (arg) {
 		var arg0 = arg[0], invest = arg[1], reinvest = arg[2];
 
@@ -3313,9 +3384,8 @@ function (window, undefined) {
 				return new cError(cErrorType.wrong_value_type);
 			}
 		} else {
-
 			if (arg0 instanceof cError) {
-				return new cError(cErrorType.not_numeric)
+				return arg0;
 			} else if (arg0 instanceof cNumber) {
 				valueArray.push(arg0);
 			}
@@ -3400,6 +3470,7 @@ function (window, undefined) {
 	cNOMINAL.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cNOMINAL.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cNOMINAL.prototype.argumentsType = [argType.any, argType.any];
+	cNOMINAL.prototype.enabledToSingle = {"0": true, "1": true};
 	cNOMINAL.prototype.Calculate = function (arg) {
 		var effectRate = arg[0], npery = arg[1];
 
@@ -3509,9 +3580,7 @@ function (window, undefined) {
 			return type;
 		}
 
-		if (type.getValue() != 1 && type.getValue() != 0) {
-			return new cError(cErrorType.not_numeric);
-		}
+		type = type.getValue() === 0 ? 0 : 1;
 
 		let res;
 		if (rate.getValue() != 0) {
@@ -3519,7 +3588,6 @@ function (window, undefined) {
 			pmt = pmt.getValue();
 			pv = pv.getValue();
 			fv = fv.getValue();
-			type = type.getValue();
 			res = (-fv * rate + pmt * (1 + rate * type)) / (rate * pv + pmt * (1 + rate * type));
 			res = Math.log(res) / Math.log(1 + rate)
 		} else {
@@ -3543,7 +3611,7 @@ function (window, undefined) {
 	cNPV.prototype.argumentsMin = 2;
 	cNPV.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cNPV.prototype.argumentsType = [argType.number, [argType.number]];
-	//TODO нужен новый тип - все элементы приходят в виде массива, кроме первого
+	// TODO a new type is needed - all elements come as an array, except the first
 	cNPV.prototype.arrayIndexes = {1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1, 7: 1};
 	cNPV.prototype.getArrayIndex = function (index) {
 		if (index === 0) {
@@ -3551,6 +3619,7 @@ function (window, undefined) {
 		}
 		return 1;
 	};
+	cNPV.prototype.enabledToSingle = {"allFrom": 1};
 	cNPV.prototype.Calculate = function (arg) {
 		var arg0 = arg[0], iStart = 1, res = 0, rate;
 
@@ -3582,24 +3651,33 @@ function (window, undefined) {
 			if (argI instanceof cArea || argI instanceof cArea3D) {
 				var argIArr = argI.getValue();
 				for (var j = 0; j < argIArr.length; j++) {
+					if (argIArr[j] instanceof cError) {
+						return argIArr[j];
+					}
 					if (argIArr[j] instanceof cNumber) {
 						res += elemCalc(rate, argIArr[j].getValue(), iStart++);
 					}
 				}
 				continue;
 			} else if (argI instanceof cArray) {
+				var arrayError;
 				argI.foreach(function (elem) {
-					if (elem instanceof cNumber) {
+					if (elem instanceof cError) {
+						arrayError = elem;
+					} else if (elem instanceof cNumber) {
 						res += elemCalc(rate, elem.getValue(), iStart++);
 					}
 				});
+				if (arrayError) {
+					return arrayError;
+				}
 				continue;
 			}
 
 			argI = argI.tocNumber();
 
 			if (argI instanceof cError) {
-				continue;
+				return argI;
 			}
 
 			res += elemCalc(rate, argI.getValue(), iStart++);
@@ -3627,6 +3705,7 @@ function (window, undefined) {
 	cODDFPRICE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cODDFPRICE.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any, argType.any, argType.any];
+	cODDFPRICE.prototype.enabledToSingle = {"*": true};
 	cODDFPRICE.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], issue = arg[2], first_coupon = arg[3], rate = arg[4], yld = arg[5],
 			redemption = arg[6], frequency = arg[7],
@@ -3765,6 +3844,7 @@ function (window, undefined) {
 	cODDFYIELD.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cODDFYIELD.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any, argType.any, argType.any];
+	cODDFYIELD.prototype.enabledToSingle = {"*": true};
 	cODDFYIELD.prototype.Calculate = function (arg) {
 		let settlement = arg[0], maturity = arg[1], issue = arg[2], first_coupon = arg[3], rate = arg[4], pr = arg[5],
 			redemption = arg[6], frequency = arg[7],
@@ -3966,6 +4046,7 @@ function (window, undefined) {
 	cODDLPRICE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cODDLPRICE.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any, argType.any];
+	cODDLPRICE.prototype.enabledToSingle = {"*": true};
 	cODDLPRICE.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], last_interest = arg[2], rate = arg[3], yld = arg[4],
 			redemption = arg[5], frequency = arg[6],
@@ -4100,6 +4181,7 @@ function (window, undefined) {
 	cODDLYIELD.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cODDLYIELD.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any, argType.any];
+	cODDLYIELD.prototype.enabledToSingle = {"*": true};
 	cODDLYIELD.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], last_interest = arg[2], rate = arg[3], pr = arg[4],
 			redemption = arg[5], frequency = arg[6],
@@ -4339,9 +4421,10 @@ function (window, undefined) {
 		type = type.getValue();
 		pv = pv.getValue();
 
-		if (type != 1 && type != 0 || nper == 0) {
+		if (nper == 0) {
 			return new cError(cErrorType.not_numeric);
 		}
+		type = type === 0 ? 0 : 1;
 
 		var res;
 		if (rate != 0) {
@@ -4447,9 +4530,10 @@ function (window, undefined) {
 
 		var res;
 
-		if (per < 1 || per > nper || type != 0 && type != 1) {
+		if (per < 1 || per > nper) {
 			return new cError(cErrorType.not_numeric);
 		}
+		type = type === 0 ? 0 : 1;
 
 		var fRmz = getPMT(rate, nper, pv, fv, type);
 
@@ -4476,6 +4560,7 @@ function (window, undefined) {
 	cPRICE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cPRICE.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any, argType.any];
+	cPRICE.prototype.enabledToSingle = {"*": true};
 	cPRICE.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], rate = arg[2], yld = arg[3], redemption = arg[4],
 			frequency = arg[5], basis = arg[6] && !(arg[6] instanceof cEmpty) ? arg[6] : new cNumber(0);
@@ -4588,6 +4673,7 @@ function (window, undefined) {
 	cPRICEDISC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cPRICEDISC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cPRICEDISC.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any];
+	cPRICEDISC.prototype.enabledToSingle = {"*": true};
 	cPRICEDISC.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], discount = arg[2], redemption = arg[3],
 			basis = arg[4] && !(arg[4] instanceof cEmpty) ? arg[4] : new cNumber(0);
@@ -4680,6 +4766,7 @@ function (window, undefined) {
 	cPRICEMAT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cPRICEMAT.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any];
+	cPRICEMAT.prototype.enabledToSingle = {"*": true};
 	cPRICEMAT.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], issue = arg[2], rate = arg[3], yld = arg[4],
 			basis = arg[5] && !(arg[5] instanceof cEmpty) ? arg[5] : new cNumber(0);
@@ -4846,13 +4933,11 @@ function (window, undefined) {
 			return type;
 		}
 
-		if (type.getValue() != 1 && type.getValue() != 0) {
-			return new cError(cErrorType.not_numeric);
-		}
+		type = type.getValue() === 0 ? 0 : 1;
 
 		var res;
 		if (rate.getValue() != 0) {
-			res = -1 * (fv.getValue() + pmt.getValue() * (1 + rate.getValue() * type.getValue()) *
+			res = -1 * (fv.getValue() + pmt.getValue() * (1 + rate.getValue() * type) *
 				((Math.pow((1 + rate.getValue()), nper.getValue()) - 1) / rate.getValue())) /
 				Math.pow(1 + rate.getValue(), nper.getValue())
 		} else {
@@ -4952,9 +5037,10 @@ function (window, undefined) {
 		type = type.getValue();
 		quess = quess.getValue();
 
-		if (type != 1 && type != 0 || nper <= 0) {
+		if (nper <= 0) {
 			return new cError(cErrorType.not_numeric);
 		}
+		type = type === 0 ? 0 : 1;
 
 		var res = new cNumber(RateIteration(nper, pmt, pv, fv, type, quess));
 		res.numFormat = 9;
@@ -4977,6 +5063,7 @@ function (window, undefined) {
 	cRECEIVED.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cRECEIVED.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cRECEIVED.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any];
+	cRECEIVED.prototype.enabledToSingle = {"*": true};
 	cRECEIVED.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], investment = arg[2], discount = arg[3],
 			basis = arg[4] && !(arg[4] instanceof cEmpty) ? arg[4] : new cNumber(0);
@@ -5044,8 +5131,7 @@ function (window, undefined) {
 			return new cError(cErrorType.not_numeric);
 		}
 
-		var res = investment / (1 - (discount * AscCommonExcel.yearFrac(cDate.prototype.getDateFromExcel(settlement),
-			cDate.prototype.getDateFromExcel(maturity), basis)));
+		var res = investment / (1 - discount * getBondYearFrac(settlement, maturity, basis));
 
 //    this.value.numFormat = 9;
 		return res >= 0 ? new cNumber(res) : new cError(cErrorType.not_numeric);
@@ -5221,7 +5307,7 @@ function (window, undefined) {
 		life = life.getValue();
 		per = per.getValue();
 
-		if (life == 1 || life <= 0 || salvage < 0 || per < 0) {
+		if (life <= 0 || salvage < 0 || per <= 0 || per > life || !isFinite(life) || !isFinite(per)) {
 			return new cError(cErrorType.not_numeric);
 		}
 
@@ -5249,6 +5335,7 @@ function (window, undefined) {
 	cTBILLEQ.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cTBILLEQ.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cTBILLEQ.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cTBILLEQ.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cTBILLEQ.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], discount = arg[2];
 
@@ -5329,6 +5416,7 @@ function (window, undefined) {
 	cTBILLPRICE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cTBILLPRICE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cTBILLPRICE.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cTBILLPRICE.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cTBILLPRICE.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], discount = arg[2];
 
@@ -5403,6 +5491,7 @@ function (window, undefined) {
 	cTBILLYIELD.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cTBILLYIELD.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cTBILLYIELD.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cTBILLYIELD.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cTBILLYIELD.prototype.Calculate = function (arg) {
 		let settlement = arg[0], maturity = arg[1], pr = arg[2];
 
@@ -5697,6 +5786,7 @@ function (window, undefined) {
 	cXIRR.prototype.arrayIndexes = {0: 1, 1: 1};
 	cXIRR.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cXIRR.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cXIRR.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cXIRR.prototype.Calculate = function (arg) {
 		let arg0 = arg[0], arg1 = arg[1], arg2 = arg[2] ? arg[2] : new cNumber(0.1);
 
@@ -5960,6 +6050,7 @@ function (window, undefined) {
 	cXNPV.prototype.arrayIndexes = {1: 1, 2: 1};
 	cXNPV.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cXNPV.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cXNPV.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	/**
 	 * XNPV - Returns the net present value for a schedule of cash flows that is not necessarily periodic. 
 	 * @param {number} rate - Discount rate
@@ -6143,6 +6234,7 @@ function (window, undefined) {
 	cYIELD.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cYIELD.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any, argType.any];
+	cYIELD.prototype.enabledToSingle = {"0": true, "1": true, "2": true, "3": true, "4": true, "5": true, "6": true};
 	cYIELD.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], rate = arg[2], pr = arg[3], redemption = arg[4], frequency = arg[5],
 			basis = arg[6] && !(arg[6] instanceof cEmpty) ? arg[6] : new cNumber(0);
@@ -6256,6 +6348,7 @@ function (window, undefined) {
 	cYIELDDISC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cYIELDDISC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cYIELDDISC.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any];
+	cYIELDDISC.prototype.enabledToSingle = {"0": true, "1": true, "2": true, "3": true, "4": true};
 	cYIELDDISC.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], pr = arg[2], redemption = arg[3],
 			basis = arg[4] && !(arg[4] instanceof cEmpty) ? arg[4] : new cNumber(0);
@@ -6351,6 +6444,7 @@ function (window, undefined) {
 	cYIELDMAT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cYIELDMAT.prototype.argumentsType = [argType.any, argType.any, argType.any, argType.any, argType.any,
 		argType.any];
+	cYIELDMAT.prototype.enabledToSingle = {"0": true, "1": true, "2": true, "3": true, "4": true, "5": true};
 	cYIELDMAT.prototype.Calculate = function (arg) {
 		var settlement = arg[0], maturity = arg[1], issue = arg[2], rate = arg[3], pr = arg[4],
 			basis = arg[5] && !(arg[5] instanceof cEmpty) ? arg[5] : new cNumber(0);

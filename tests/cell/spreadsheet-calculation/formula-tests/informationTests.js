@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2025
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 
@@ -226,7 +241,7 @@ $(function () {
 		ws.getRange2("B101").setValue("4");
 		ws.getRange2("C101").setValue("5");
 
-		//формируем массив значений
+		// form an array of values
 		const randomArray = [];
 		let randomStrArray = "{";
 		let maxArg = 4;
@@ -4174,6 +4189,66 @@ $(function () {
 		assert.ok(oParser.parse(), 'Test: ISREF(1/0) is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), 'FALSE', 'Test: Bounded case: Formula. Formula resulting in #DIV/0!, returns TRUE');
 
+		// Case #1: SINGLE on cRef passes through, returns TRUE
+		oParser = new parserFormula('ISREF(SINGLE(A100))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(A100)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'TRUE', 'Test: SINGLE case: cRef passes through, returns TRUE');
+
+		// Case #2: SINGLE on 1x1 area returns cRef to that cell, returns TRUE
+		oParser = new parserFormula('ISREF(SINGLE(A100:A100))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(A100:A100)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'TRUE', 'Test: SINGLE case: 1x1 area always resolves, returns TRUE');
+
+		// Case #3: SINGLE on single-column area, formula row inside range, returns cRef, TRUE
+		oParser = new parserFormula('ISREF(SINGLE(A1:A100))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(A1:A100)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'TRUE', 'Test: SINGLE case: single-column with row intersect, returns TRUE');
+
+		// Case #4: SINGLE on single-row area, formula col inside range, returns cRef, TRUE
+		oParser = new parserFormula('ISREF(SINGLE(A1:Z1))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(A1:Z1)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'TRUE', 'Test: SINGLE case: single-row with col intersect, returns TRUE');
+
+		// Case #5: SINGLE on cRef3D passes through, returns TRUE
+		oParser = new parserFormula('ISREF(SINGLE(Sheet2!A1))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(Sheet2!A1)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'TRUE', 'Test: SINGLE case: cRef3D passes through, returns TRUE');
+
+		// Case #6: SINGLE on 3D 1x1 area returns cRef3D, returns TRUE
+		oParser = new parserFormula('ISREF(SINGLE(Sheet2!A1:A1))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(Sheet2!A1:A1)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'TRUE', 'Test: SINGLE case: 3D 1x1 area, returns TRUE');
+
+		// Case #7: SINGLE on 3D single-column area with row intersect returns cRef3D, TRUE
+		oParser = new parserFormula('ISREF(SINGLE(Sheet2!A1:A10))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(Sheet2!A1:A10)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'TRUE', 'Test: SINGLE case: 3D single-column with row intersect, returns TRUE');
+
+		// Case #8: SINGLE on single-column area with NO intersect returns #VALUE!, ISREF FALSE
+		oParser = new parserFormula('ISREF(SINGLE(A100:A111))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(A100:A111)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'FALSE', 'Test: SINGLE case: no row intersect, ISREF returns FALSE');
+
+		// Case #9: SINGLE on 2D area returns #VALUE!, ISREF FALSE
+		oParser = new parserFormula('ISREF(SINGLE(A1:B100))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(A1:B100)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'FALSE', 'Test: SINGLE case: 2D area, ISREF returns FALSE');
+
+		// Case #10: SINGLE on number scalar returns the number, ISREF FALSE
+		oParser = new parserFormula('ISREF(SINGLE(123))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE(123)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'FALSE', 'Test: SINGLE case: number scalar, ISREF returns FALSE');
+
+		// Case #11: SINGLE on string scalar returns the string, ISREF FALSE
+		oParser = new parserFormula('ISREF(SINGLE("text"))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE("text")) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'FALSE', 'Test: SINGLE case: string scalar, ISREF returns FALSE');
+
+		// Case #12: SINGLE on array returns first element (value), ISREF FALSE
+		oParser = new parserFormula('ISREF(SINGLE({1,2,3}))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: ISREF(SINGLE({1,2,3})) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 'FALSE', 'Test: SINGLE case: array, ISREF returns FALSE');
+
 
 		testArrayFormula2(assert, "ISREF", 1, 1, null, true);
 	});
@@ -4688,7 +4763,7 @@ $(function () {
 		// Case #4: Area. Multi-cell range returns first cell’s value (1.1). 1 argument used.
 		// Case #12: Area3D. 3D multi-cell range, returns first cell’s value (2). 1 argument used.
 
-		//TODO нужна другая функция для тестирования
+		// TODO another function is needed for testing
 		//testArrayFormula2(assert, "N", 1, 1);
 	});
 
@@ -5315,10 +5390,10 @@ $(function () {
 		oParser = new parserFormula('TYPE(Sheet2!A1:A2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: TYPE(Sheet2!A1:A2) is parsed.');
 		//? assert.strictEqual(oParser.calculate().getValue(), 64, 'Test: Negative case: Area3D. 3D multi-cell range. Returns #VALUE!.');
-		// Case #3: Empty. Reference to empty cell. Returns #VALUE!.
+		// Case #3: Empty. Reference to empty cell. Returns 1.
 		oParser = new parserFormula('TYPE(A103)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: TYPE(A103) is parsed.');
-		//? assert.strictEqual(oParser.calculate().getValue(), 1, 'Test: Negative case: Empty. Reference to empty cell. Returns #VALUE!.');
+		assert.strictEqual(oParser.calculate().getValue(), 1, 'Test: Negative case: Empty. Reference to empty cell. Returns 1.');
 		// Case #4: String. Empty string. Returns 2.
 		oParser = new parserFormula('TYPE("")', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: TYPE("") is parsed.');
@@ -5414,7 +5489,7 @@ $(function () {
 		// Case #6: Name3D. 3D named range with multiple cells. Returns #VALUE!.
 
 
-		//TODO нужна другая функция для тестирования
+		// TODO another function is needed for testing
 		//testArrayFormula2(assert, "TYPE", 1, 1);
 	});
 

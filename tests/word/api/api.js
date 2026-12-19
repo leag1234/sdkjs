@@ -1,32 +1,47 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 $(function () {
 	
 	let logicDocument = AscTest.CreateLogicDocument();
-	// Выставим стандартные настройки для параграфа
+	// Set the standard settings for the paragraph
 	logicDocument.GetStyles().Set_DefaultParaPr(AscWord.CParaPr.fromObject({
 		Spacing : {
 			After : 10 * g_dKoef_pt_to_mm,
@@ -168,7 +183,7 @@ $(function () {
 		assert.deepEqual(numPr1, numPr2, "Check paragraphs have the same paragraph 2 numbering");
 		assert.strictEqual(numPr2.Lvl, 0, "Check numbering lvl of paragraph 2");
 		
-		// При двойном Enter на нулевом уровне в пустом параграфе нумерация должна убираться
+		// On double Enter at level zero in an empty paragraph, the numbering must be removed
 		assert.strictEqual(p2.IsEmpty(), true, "Check if paragraph 2 is empty");
 		
 		AscTest.MoveCursorToParagraph(p2, true);
@@ -185,7 +200,7 @@ $(function () {
 		AscTest.SetParagraphNumberingLvl(p2, 1);
 		assert.deepEqual(p2.GetNumPr().Lvl, 1, "Check level of second paragraph");
 		
-		// При двойном Enter на ненулевом уровне в пустом параграфе уровень нумераации должен уменьшаться
+		// On double Enter at a non-zero level in an empty paragraph, the numbering level must decrease
 		AscTest.MoveCursorToParagraph(p2, true);
 		AscTest.PressKey(AscTest.Key.enter);
 		
@@ -343,7 +358,7 @@ $(function () {
 		AscTest.MoveCursorRight(true, false, 5);
 		assert.strictEqual(logicDocument.GetSelectedText(), "quick", "Select word 'quick'");
 		
-		// TODO: Переделать заполнение формулы по-нормальному
+		// TODO: Redo the formula filling properly
 		let math = AscTest.CreateMath();
 		p.AddToContentToEnd(math);
 		math.SetThisElementCurrent();
@@ -354,9 +369,267 @@ $(function () {
 		}
 		
 		AscTest.MoveCursorToParagraph(p, false);
-		AscTest.MoveCursorLeft(false, false, 4); // 1 сдвиг для захода в формулу
+		AscTest.MoveCursorLeft(false, false, 4); // 1 shift to enter the formula
 		AscTest.MoveCursorRight(true, false, 2);
 		assert.strictEqual(logicDocument.GetSelectedText(), "bc", "Add math with text 'abcd' and partially select the text");
 		
+	});
+
+	function CreateParagraphWithText(text)
+	{
+		let p = AscTest.CreateParagraph();
+		AscTest.AddTextToParagraph(p, text);
+		return p;
+	}
+
+	function GetDocumentTotal()
+	{
+		return AscBuilder.Word.Api.GetDocument.call(AscTest.Editor).GetStatistics();
+	}
+
+	function CheckStatistics(assert, expected, message)
+	{
+		let stats = logicDocument.GetSelectionStatistics();
+		assert.strictEqual(stats.WordsCount, expected.WordsCount, message + ": words");
+		assert.strictEqual(stats.ParagraphCount, expected.ParagraphCount, message + ": paragraphs");
+		assert.strictEqual(stats.SymbolsCount, expected.SymbolsCount, message + ": symbols");
+		assert.strictEqual(stats.SymbolsWSCount, expected.SymbolsWSCount, message + ": symbols with spaces");
+	}
+
+	QUnit.module("Test selection statistics");
+
+	QUnit.test("No selection", function (assert)
+	{
+		AscTest.ClearDocument();
+		let p = CreateParagraphWithText("The quick brown fox");
+		logicDocument.AddToContent(0, p);
+		AscTest.MoveCursorToParagraph(p, true);
+
+		assert.strictEqual(logicDocument.GetSelectionStatistics(), null, "Collapsed cursor returns null");
+	});
+
+	QUnit.test("Part of a paragraph", function (assert)
+	{
+		AscTest.ClearDocument();
+		let p = CreateParagraphWithText("The quick brown fox");
+		logicDocument.AddToContent(0, p);
+		AscTest.SelectParagraphRange(p, 4, 15);
+		assert.strictEqual(logicDocument.GetSelectedText(), "quick brown", "Selected text");
+
+		CheckStatistics(assert, {
+			WordsCount     : 2,
+			ParagraphCount : 1,
+			SymbolsCount   : 10,
+			SymbolsWSCount : 11
+		}, "Partial paragraph");
+	});
+
+	QUnit.test("Several paragraphs", function (assert)
+	{
+		AscTest.ClearDocument();
+		logicDocument.AddToContent(0, CreateParagraphWithText("Hello world"));
+		logicDocument.AddToContent(1, CreateParagraphWithText("Second paragraph here"));
+		logicDocument.AddToContent(2, CreateParagraphWithText("Not selected"));
+		AscTest.SelectDocumentRange(0, 1);
+
+		CheckStatistics(assert, {
+			WordsCount     : 5,
+			ParagraphCount : 2,
+			SymbolsCount   : 29,
+			SymbolsWSCount : 32
+		}, "Two of three paragraphs");
+	});
+
+	QUnit.test("Table cells", function (assert)
+	{
+		AscTest.ClearDocument();
+		let table = AscTest.CreateTable(2, 2);
+		logicDocument.AddToContent(0, table);
+		AscTest.AddTextToParagraph(table.GetRow(0).GetCell(0).GetContent().GetElement(0), "a b");
+		AscTest.AddTextToParagraph(table.GetRow(0).GetCell(1).GetContent().GetElement(0), "c");
+		AscTest.AddTextToParagraph(table.GetRow(1).GetCell(0).GetContent().GetElement(0), "d e f");
+		AscTest.AddTextToParagraph(table.GetRow(1).GetCell(1).GetContent().GetElement(0), "g");
+		AscTest.SelectTableCells(table, 0, 0, 1, 0);
+
+		CheckStatistics(assert, {
+			WordsCount     : 3,
+			ParagraphCount : 2,
+			SymbolsCount   : 3,
+			SymbolsWSCount : 4
+		}, "First table row");
+	});
+
+	QUnit.test("Select all matches the document total", function (assert)
+	{
+		AscTest.ClearDocument();
+		let p1 = CreateParagraphWithText("Numbered item");
+		let p2 = CreateParagraphWithText("Plain paragraph with nbsp");
+		let table = AscTest.CreateTable(1, 2);
+		logicDocument.AddToContent(0, p1);
+		logicDocument.AddToContent(1, p2);
+		logicDocument.AddToContent(2, table);
+		AscTest.AddTextToParagraph(table.GetRow(0).GetCell(0).GetContent().GetElement(0), "cell one");
+		AscTest.AddTextToParagraph(table.GetRow(0).GetCell(1).GetContent().GetElement(0), "cell two");
+		AscTest.SelectParagraph(p1);
+		AscTest.AddNumbering(1, 1);
+
+		let total = GetDocumentTotal();
+		assert.strictEqual(total.WordsCount, 11, "Document total includes the list number as a word");
+		logicDocument.SelectAll();
+
+		CheckStatistics(assert, total, "Select all");
+	});
+
+	QUnit.test("A bullet is counted as a symbol, not as a word", function (assert)
+	{
+		AscTest.ClearDocument();
+		let p = CreateParagraphWithText("Bulleted item");
+		logicDocument.AddToContent(0, p);
+		AscTest.SelectParagraph(p);
+		AscTest.AddNumbering(0, 1);
+		assert.strictEqual(p.GetNumPr() && logicDocument.GetNumbering().GetNum(p.GetNumPr().NumId).GetLvl(0).IsBulleted(), true, "Paragraph has a bullet");
+
+		logicDocument.SelectAll();
+		let stats = logicDocument.GetSelectionStatistics();
+		assert.strictEqual(stats.WordsCount, 2, "Only the text words are counted");
+		assert.strictEqual(stats.SymbolsCount, "Bulleteditem".length + 1, "The bullet is counted as a symbol");
+	});
+
+	QUnit.test("List number counts only when the paragraph start is selected", function (assert)
+	{
+		AscTest.ClearDocument();
+		let p = CreateParagraphWithText("Numbered item");
+		logicDocument.AddToContent(0, p);
+		AscTest.SelectParagraph(p);
+		AscTest.AddNumbering(1, 1);
+
+		AscTest.SelectParagraphRange(p, 0, 8);
+		assert.strictEqual(logicDocument.GetSelectionStatistics().WordsCount, 2, "From the start: number and one word");
+
+		AscTest.SelectParagraphRange(p, 9, 13);
+		assert.strictEqual(logicDocument.GetSelectionStatistics().WordsCount, 1, "From the middle: one word");
+	});
+
+	QUnit.test("Selection statistics leave the track changes queue empty", function (assert)
+	{
+		AscTest.ClearDocument();
+		logicDocument.AddToContent(0, CreateParagraphWithText("Hello world"));
+		logicDocument.AddToContent(1, CreateParagraphWithText("Second paragraph"));
+		let trackManager = logicDocument.GetTrackRevisionsManager();
+		trackManager.ContinueTrackRevisions(true);
+		logicDocument.SelectAll();
+
+		logicDocument.GetSelectionStatistics();
+		assert.strictEqual(trackManager.IsAllChecked(), true, "Nothing is queued for the track changes check");
+	});
+
+	QUnit.test("Several footnotes or endnotes", function (assert)
+	{
+		function AddTwoNotes(isEndnote)
+		{
+			AscTest.ClearDocument();
+			let p1 = CreateParagraphWithText("Body one");
+			let p2 = CreateParagraphWithText("Body two");
+			logicDocument.AddToContent(0, p1);
+			logicDocument.AddToContent(1, p2);
+
+			let notes = [[p1, "alpha beta"], [p2, "gamma delta epsilon"]].map(function(item)
+			{
+				logicDocument.SetDocPosType(docpostype_Content);
+				AscTest.MoveCursorToParagraph(item[0], false);
+				let note = isEndnote ? logicDocument.AddEndnote() : logicDocument.AddFootnote();
+				AscTest.AddTextToParagraph(note.GetElement(0), item[1]);
+				return note;
+			});
+			AscTest.Recalculate();
+			return notes;
+		}
+
+		let isDocumentEditor = editor.isDocumentEditor;
+		editor.isDocumentEditor = true;
+
+		try
+		{
+			AddTwoNotes(false);
+			logicDocument.SetDocPosType(docpostype_Footnotes);
+			logicDocument.Footnotes.SelectAll(1);
+			assert.strictEqual(logicDocument.GetSelectionStatistics().WordsCount, 5, "Two footnotes");
+
+			// The endnotes controller has no SelectAll, so select from the first endnote to the second one directly
+			let endnotes = AddTwoNotes(true);
+			let selection = logicDocument.Endnotes.Selection;
+			logicDocument.SetDocPosType(docpostype_Endnotes);
+			selection.Use              = true;
+			selection.Direction        = 1;
+			selection.Start.Endnote    = endnotes[0];
+			selection.End.Endnote      = endnotes[1];
+			selection.Endnotes         = {};
+			endnotes.forEach(function(endnote)
+			{
+				selection.Endnotes[endnote.GetId()] = endnote;
+				endnote.SelectAll(1);
+			});
+			assert.strictEqual(logicDocument.GetSelectionStatistics().WordsCount, 5, "Two endnotes");
+		}
+		finally
+		{
+			logicDocument.SetDocPosType(docpostype_Content);
+			editor.isDocumentEditor = isDocumentEditor;
+		}
+	});
+
+	QUnit.test("Pages spanned by the selection", function (assert)
+	{
+		AscTest.ClearDocument();
+		let p1 = CreateParagraphWithText("First page");
+		let p2 = CreateParagraphWithText("Second page");
+		let p3 = CreateParagraphWithText("Third page");
+		p2.Set_PageBreakBefore(true);
+		p3.Set_PageBreakBefore(true);
+		logicDocument.AddToContent(0, p1);
+		logicDocument.AddToContent(1, p2);
+		logicDocument.AddToContent(2, p3);
+		AscTest.Recalculate();
+		assert.strictEqual(logicDocument.GetPagesCount(), 3, "Document has three pages");
+
+		AscTest.SelectParagraphRange(p1, 0, 5);
+		assert.strictEqual(logicDocument.GetSelectionStatistics().PageCount, 1, "Part of one page");
+
+		AscTest.SelectDocumentRange(0, 1);
+		assert.strictEqual(logicDocument.GetSelectionStatistics().PageCount, 2, "First two pages");
+
+		logicDocument.SelectAll();
+		assert.strictEqual(logicDocument.GetSelectionStatistics().PageCount, 3, "Select all");
+	});
+
+	QUnit.test("Selection in a header has no page count", function (assert)
+	{
+		AscTest.ClearDocument();
+		logicDocument.AddToContent(0, CreateParagraphWithText("Body"));
+		let header = AscTest.CreateDefaultHeader(logicDocument.GetFinalSectPr());
+		let p = header.GetElement(0);
+		AscTest.AddTextToParagraph(p, "Header text");
+		AscTest.Recalculate();
+		AscTest.SelectParagraph(p);
+
+		let stats = logicDocument.GetSelectionStatistics();
+		assert.strictEqual(stats.WordsCount, 2, "Header words are counted");
+		assert.strictEqual(stats.PageCount, -1, "Pages are not counted");
+	});
+
+	QUnit.test("asc_GetSelectionDocInfo", function (assert)
+	{
+		let getSelectionDocInfo = Asc.asc_docs_api.prototype.asc_GetSelectionDocInfo;
+
+		AscTest.ClearDocument();
+		let p = CreateParagraphWithText("The quick brown fox");
+		logicDocument.AddToContent(0, p);
+		AscTest.MoveCursorToParagraph(p, true);
+		assert.strictEqual(getSelectionDocInfo.call(AscTest.Editor), null, "No selection returns null");
+
+		AscTest.SelectParagraphRange(p, 4, 15);
+		let info  = getSelectionDocInfo.call(AscTest.Editor);
+		let stats = logicDocument.GetSelectionStatistics();
+		assert.deepEqual(Object.assign({}, info), stats, "Returns the selection statistics");
 	});
 });

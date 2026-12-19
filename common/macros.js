@@ -1,26 +1,36 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
  */
 
 "use strict";
@@ -429,23 +439,154 @@ function (window, undefined)
 	window['AscCommon'] = window['AscCommon'] || {};
 	window["AscCommon"].CDocumentMacros = CDocumentMacros;
 	window['AscCommon'].VbaProject = VbaProject;
+	const realEval = window.eval;
 
-	var _safe_eval_closure = new Function("Function", "Api", "window", "AscDesktopEditor", "alert", "document", "XMLHttpRequest", "self", "globalThis", "setTimeout", "setInterval", "value", "\"use strict\"; return eval(\"\\\"use strict\\\";\\r\\n\" + value)");
-	function _safePluginEval(value) {
+	function _sanitizeCode(value) {
+		if (/\bimport\s*\(/.test(value)) {
+			throw new Error("Security: dynamic import() is not allowed");
+		}
+		if (/\bimport\s+/.test(value)) {
+			throw new Error("Security: static import is not allowed");
+		}
+		return value;
+	}
+	
+	/**
+	 * @param {*} value code to run
+	 * @param {*} params { name: value } map injected as locals
+	 * @param {*} _this value of `this` inside the top-level user code (for PDF)
+	 * @param {*} isNoStrict run script in no strict mode
+	 * @returns 
+	 */
+	function _secureEval(value, params, _this, isNoStrict) {
+		value = _sanitizeCode(value);
+
 		let protoFunc = Object.getPrototypeOf(function(){});
 		// for minimization we use eval!!!
 		let protoFuncGen = null;
 		try {
-			protoFuncGen = eval("Object.getPrototypeOf(function*(){})");
+			protoFuncGen = realEval("Object.getPrototypeOf(function*(){})");
 		} catch (err) {
 			protoFuncGen = null;
 		}
+		// (async function(){}).constructor("alert(document.domain)")()
+		let protoFuncAsync = null;
+		try {
+			protoFuncAsync = realEval("Object.getPrototypeOf(async function(){})");
+		} catch (err) {
+			protoFuncAsync = null;
+		}
+		let protoFuncAsyncGen = null;
+		try {
+			protoFuncAsyncGen = realEval("Object.getPrototypeOf(async function*(){})");
+		} catch (err) {
+			protoFuncAsyncGen = null;
+		}
+		// `constructor` on the generator/async/async-generator prototypes is non-writable
+		// (but configurable), so a plain assignment would throw in strict mode - use
+		// defineProperty and remember how to restore it.
+		const neutralizeConstructor = function(proto) {
+			if (!proto)
+				return null;
+			const desc = Object.getOwnPropertyDescriptor(proto, "constructor");
+			if (!desc || !desc.configurable)
+				return null;
+			Object.defineProperty(proto, "constructor", {
+				value: function(){},
+				writable: desc.writable === true,
+				enumerable: desc.enumerable === true,
+				configurable: true
+			});
+			return function() {
+				Object.defineProperty(proto, "constructor", desc);
+			};
+		};
+
 		const normalConstructor = protoFunc.constructor;
 		const generatorNext = protoFuncGen ? protoFuncGen.prototype.next : null;
 		protoFunc.constructor = function(){};
 		if (protoFuncGen)
 			protoFuncGen.prototype.next = function(){};
+		const restoreGenCtor      = neutralizeConstructor(protoFuncGen);
+		const restoreAsyncCtor    = neutralizeConstructor(protoFuncAsync);
+		const restoreAsyncGenCtor = neutralizeConstructor(protoFuncAsyncGen);
 
+		const baseParams = {
+			"Function":       {},
+			"window":         {},
+			"document":       {},
+			"self":           {},
+			"globalThis":     {},
+			"top":            {},
+			"parent":         {},
+			"frames":         {},
+			"WebSocket":      function(){},
+			"importScripts":  function(){},
+			"XMLHttpRequest": function(){},
+			"alert":          function(){},
+			"setTimeout":     function(){},
+			"setInterval":    function(){}
+		};
+		const allParams = Object.assign({}, baseParams, params || {});
+
+		const names  = Object.keys(allParams).concat("value");
+		const values = Object.values(allParams).concat(value);
+
+		// Replace window.eval via property getter so the code can use direct eval once,
+		// then turn it into a stub. Direct eval requires the identifier `eval` to resolve
+		// to %eval% itself; returning the real eval from the getter on first read keeps
+		// direct-eval semantics for our own wrapper call (user code runs in the wrapper's
+		// scope with this === _this). All later reads return a stub, so `var e = eval; e(...)`
+		// can't escape to global scope.
+		const prevEvalDesc = Object.getOwnPropertyDescriptor(window, 'eval');
+		let evalCallsLeft = 1;
+		const evalStub = function(){};
+		Object.defineProperty(window, 'eval', {
+			configurable: true,
+			get: function() {
+				if (evalCallsLeft > 0) {
+					evalCallsLeft--;
+					return realEval;
+				}
+				return evalStub;
+			},
+			set: function(){} // for IE
+		});
+
+		let result;
+		try {
+			let expression = "\"use strict\"; return eval(\"\\\"use strict\\\";\\r\\n\" + value)";
+			if (isNoStrict) {
+				expression = "return eval(value)";
+			}
+
+			const _safe_eval_closure = Function.apply(
+				null,
+				names.concat(expression)
+			);
+			result = _safe_eval_closure.apply(_this || null, values);
+		} finally {
+			if (prevEvalDesc) {
+				Object.defineProperty(window, 'eval', prevEvalDesc);
+			} else {
+				delete window.eval;
+				window.eval = realEval;
+			}
+			protoFunc.constructor = normalConstructor;
+			if (protoFuncGen)
+				protoFuncGen.prototype.next = generatorNext;
+			if (restoreGenCtor)
+				restoreGenCtor();
+			if (restoreAsyncCtor)
+				restoreAsyncCtor();
+			if (restoreAsyncGenCtor)
+				restoreAsyncGenCtor();
+		}
+
+		return result;
+	}
+
+	function _safePluginEval(value) {
 		const timeout = function(cb, delay) {
 			var args = Array.prototype.slice.call(arguments, 2);
 			return setTimeout(function() {
@@ -472,21 +613,39 @@ function (window, undefined)
 				Api.parsedJSDoc.length = countOfAdding;
 		}
 
-		function _sanitizeCode(value) {
-			if (/\bimport\s*\(/.test(value)) {
-				throw new Error("Security: dynamic import() is not allowed in macros");
+		const pluginParams = {
+			"AscDesktopEditor": {},
+			"XMLHttpRequest":   customXMLHttpRequest,
+			"setTimeout":       timeout,
+			"setInterval":      interval,
+
+			"Api":              Api,
+			"App":              Api,
+			"ThisApplication":  Api
+		};
+
+		switch (window.g_asc_plugins.api.editorId)
+		{
+			case AscCommon.c_oEditorId.Word:
+			{
+				pluginParams["ThisDocument"] = Api.GetDocument();
+				break;
 			}
-			if (/\bimport\s+/.test(value)) {
-				throw new Error("Security: static import is not allowed in macros");
+			case AscCommon.c_oEditorId.Presentation:
+			{
+				pluginParams["ThisPresentation"] = Api.GetPresentation();
+				break;
 			}
-			return value;
+			case AscCommon.c_oEditorId.Spreadsheet:
+			{
+				pluginParams["ThisWorkbook"] = Api;
+				break;
+			}
+			default:
+				break;
 		}
-		value = _sanitizeCode(value);
-		const result = _safe_eval_closure.call(null, {}, Api, {}, {}, function(){}, {}, customXMLHttpRequest, {}, {}, timeout, interval, value);
-		protoFunc.constructor = normalConstructor;
-		if (protoFuncGen)
-			protoFuncGen.prototype.next = generatorNext;
-		return result;
+
+		return _secureEval(value, pluginParams, null);
 	};
 	window['AscCommon'].safePluginEval = function(value){
 		let result;
@@ -495,6 +654,22 @@ function (window, undefined)
 		try
 		{
 			result = _safePluginEval(value);
+		}
+		catch (err)
+		{
+			result = undefined;
+			console.error(err);
+		}
+		AscFonts.IsCheckSymbols = isCheckSymbols;
+		return result;
+	};
+	window['AscCommon'].secureEval = function(value, params, _this, isNoStrict){
+		let result;
+		let isCheckSymbols = AscFonts.IsCheckSymbols;
+		AscFonts.IsCheckSymbols = true;
+		try
+		{
+			result = _secureEval(value, params, _this, isNoStrict);
 		}
 		catch (err)
 		{

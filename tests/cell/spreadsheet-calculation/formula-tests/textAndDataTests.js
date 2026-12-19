@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2025
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 
@@ -233,7 +248,7 @@ $(function () {
 		ws.getRange2("B101").setValue("4");
 		ws.getRange2("C101").setValue("5");
 
-		//формируем массив значений
+		// form an array of values
 		const randomArray = [];
 		let randomStrArray = "{";
 		let maxArg = 4;
@@ -1744,7 +1759,7 @@ $(function () {
 		// Case #23: Area. Reference to a whole column.
 		oParser = new parserFormula('CODE(A:A)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CODE(A:A) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '#NUM!', 'Test: Positive case: Area. Reference to a whole column.');
+		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Positive case: Area. Reference to a whole column.');
 		// Case #24: Date. Date as a string is treated as text.
 		oParser = new parserFormula('CODE("31/12/2025")', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CODE("31/12/2025") is parsed.');
@@ -1767,11 +1782,14 @@ $(function () {
 		// Case #1: Empty. An empty string argument returns a #VALUE! error.
 		oParser = new parserFormula('CODE("")', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CODE("") is parsed.');
-		//? assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Empty. An empty string argument returns a #VALUE! error.');
+		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Empty. An empty string argument returns a #VALUE! error.');
 		// Case #2: Reference link. Reference to a completely empty cell returns a #VALUE! error.
 		oParser = new parserFormula('CODE(A105)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CODE(A105) is parsed.');
-		//? assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to a completely empty cell returns a #VALUE! error.');
+		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Reference link. Reference to a completely empty cell returns a #VALUE! error.');
+		oParser = new parserFormula('CODE(LEFT(A105,1))', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: Formula CODE(LEFT(A105,1)) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: CODE(LEFT(A105,1)) returns a #VALUE! error.');
 		// Case #3: Error. Passing an error value directly to the function.
 		oParser = new parserFormula('CODE(#N/A)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CODE(#N/A) is parsed.');
@@ -1879,7 +1897,7 @@ $(function () {
 		oParser = new parserFormula('CONCATENATE(AB2, " ", AC2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CONCATENATE(AB2, " ", AC2) is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), 'Andreas Hauser', 'Test: Positive case: Reference link, String, Reference link. Joins three things: the string in cell AB2, a space character, and the value in cell AC2. 3 arguments were used.');
-		// Case #3: Reference link, String, Reference link. Joins three things: the string in cell AС2, a space character, and the value in cell AB2. 3 arguments were used.
+		// Case #3: Reference link, String, Reference link. Joins three things: the string in cell AC2, a space character, and the value in cell AB2. 3 arguments were used.
 		oParser = new parserFormula('CONCATENATE(AC2, ", ", AB2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: Formula CONCATENATE(AC2, ", ", AB2) is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), 'Hauser, Andreas', 'Test: Positive case: Reference link, String, Reference link. Joins three things: the string in cell AС2, a space character, and the value in cell AB2. 3 arguments were used.');
@@ -3575,7 +3593,7 @@ $(function () {
 		// Case #8: Reference link. Reference links for number and decimals, no commas. 3 of 3 arguments used.
 		oParser = new parserFormula('FIXED(A100,A101,TRUE)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FIXED(A100,A101,TRUE) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '0.0', 'Test: Positive case: Reference link. Reference links for number and decimals, no commas. 3 of 3 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '0', 'Test: Positive case: Reference link. Reference links for number and decimals, no commas. 3 of 3 arguments used.');
 		// Case #9: Area. Single-cell range for number. 2 of 3 arguments used.
 		oParser = new parserFormula('FIXED(A100:A100,2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FIXED(A100:A100,2) is parsed.');
@@ -3627,7 +3645,7 @@ $(function () {
 		// Case #21: Reference link. Reference links with commas included. 3 of 3 arguments used.
 		oParser = new parserFormula('FIXED(A100,A101,FALSE)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FIXED(A100,A101,FALSE) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '0.0', 'Test: Positive case: Reference link. Reference links with commas included. 3 of 3 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '0', 'Test: Positive case: Reference link. Reference links with commas included. 3 of 3 arguments used.');
 
 		// Negative cases:
 		// Case #1: String. Nonnumeric string returns #VALUE!. 2 of 3 arguments used.
@@ -3701,15 +3719,15 @@ $(function () {
 		// Case #18: Ref3D. 3D reference to nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.
 		oParser = new parserFormula('FIXED(123.456,Sheet2!A2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FIXED(123.456,Sheet2!A2) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '123.50', 'Test: Negative case: Ref3D. 3D reference to nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '123.5', 'Test: Negative case: Ref3D. 3D reference to nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.');
 		// Case #19: Name. Named range with nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.
 		oParser = new parserFormula('FIXED(123.456,TestNameArea2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FIXED(123.456,TestNameArea2) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '123.0', 'Test: Negative case: Name. Named range with nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '123', 'Test: Negative case: Name. Named range with nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.');
 		// Case #20: Name3D. 3D named range with nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.
 		oParser = new parserFormula('FIXED(123.456,TestNameArea3D2)', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: FIXED(123.456,TestNameArea3D2) is parsed.');
-		assert.strictEqual(oParser.calculate().getValue(), '123.0', 'Test: Negative case: Name3D. 3D named range with nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.');
+		assert.strictEqual(oParser.calculate().getValue(), '123', 'Test: Negative case: Name3D. 3D named range with nonnumeric decimals returns #VALUE!. 2 of 3 arguments used.');
 
 		// Bounded cases:
 		// Case #1: Number. Minimum positive number with 2 decimals. 2 of 3 arguments used.
@@ -3733,7 +3751,7 @@ $(function () {
 		assert.ok(oParser.parse(), 'Test: FIXED(123456789012345,-127) is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), '0', 'Test: Bounded case: Number. Minimum decimals (-127). 2 of 3 arguments used.');
 
-		// TODO проблема с округлением чисел
+		// TODO problem with number rounding
 		// Need to fix: error type diff, MS result diff
 		// Case #10: Array. Array with single valid number. 2 of 3 arguments used.
 		// Case #16: Date. Date as serial number with 0 decimals. 2 of 3 arguments used.
@@ -7750,7 +7768,7 @@ $(function () {
 		array = oParser.calculate();
 		assert.strictEqual(array.getElementRowCol(0, 0).getValue(), "#VALUE!", 'Result of SEARCH({"*vmwtst*","hcd*tst","*vmctst*"}, A1:B2)[0,0]');
 		assert.strictEqual(array.getElementRowCol(0, 1).getValue(), "#VALUE!", 'Result of SEARCH({"*vmwtst*","hcd*tst","*vmctst*"}, A1:B2)[0,1]');
-		assert.strictEqual(array.getElementRowCol(0, 2).getValue(), AscCommonExcel.bIsSupportDynamicArrays ? "" : "", 'Result of SEARCH({"*vmwtst*","hcd*tst","*vmctst*"}, A1:B2)[0,2]');
+		assert.strictEqual(array.getElementRowCol(0, 2).getValue(), "#N/A", 'Result of SEARCH({"*vmwtst*","hcd*tst","*vmctst*"}, A1:B2)[0,2]');
 
 		ws.getRange2("A3:A5").cleanAll();
 
@@ -12587,6 +12605,12 @@ $(function () {
 		oParser = new parserFormula('VALUE("")', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: VALUE("") is parsed.');
 		assert.strictEqual(oParser.calculate().getValue(), '#VALUE!', 'Test: Negative case: Empty. Empty string returns #VALUE!. 1 argument used.');
+		oParser = new parserFormula('VALUE(A200)', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: VALUE(A200) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 0, 'Test: Negative case: Empty cell converts to zero. 1 argument used.');
+		oParser = new parserFormula('VALUE(' + ws.getName() + '!A200)', 'A2', ws);
+		assert.ok(oParser.parse(), 'Test: VALUE(Sheet!A200) is parsed.');
+		assert.strictEqual(oParser.calculate().getValue(), 0, 'Test: Negative case: Empty cell through a sheet reference converts to zero. 1 argument used.');
 		// Case #4: Error. Error value propagates #N/A. 1 argument used.
 		oParser = new parserFormula('VALUE(NA())', 'A2', ws);
 		assert.ok(oParser.parse(), 'Test: VALUE(NA()) is parsed.');

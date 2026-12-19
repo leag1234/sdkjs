@@ -1,0 +1,101 @@
+# Euro-Office merge notes
+
+One line per conflicted file. IDs are from the merge-side histories unless noted.
+
+- .github/CODEOWNERS: HEAD 9db1a16 rebranded owner; upstream 753f285 set Euro-Office owner. Kept both owners.
+- .gitignore: HEAD 2234a? added clientpdf runtime ignore; upstream a0d1ee/3d501f added eslint cache/package-lock rules. Combined all.
+- Readme.md: HEAD 9db1a16 kept ElixirOffice branding; upstream b723ec/aec73f improved origin/licence text. Kept ElixirOffice title and upstream attribution/licence.
+- build/scripts/deploy-assets.cjs: HEAD 612d658/82970e/842c4a added local wasm/fontkit exclusions; upstream a10bec/ef22cd removed obsolete IE/jquery exclusions. Kept current local exclusions and upstream cleanup.
+- build/test/webpack-sdk-terser-options.test.cjs: HEAD 9db1a16/991547/b493ab retained Terser-era tests; upstream 926ac50 moved to esbuild. Took upstream esbuild test/comment, preserving ElixirOffice regression context.
+- tests/word/paragraph-borders/paragraph-borders.html: HEAD used CDN test dependencies; upstream moved QUnit/jQuery to local node_modules. Took upstream offline dependencies.
+- tests/word/drawings/groupShapeTables.html: both added the page; HEAD used CDN dependencies, upstream used local dependencies and SPDX header. Took upstream.
+- tests/word/drawings/groupShapeTables.js: both added the page; HEAD had the legacy Ascensio header, upstream used the new SPDX header. Took upstream.
+- word/Editor/DocumentSettings.js: HEAD added CompatFlags and OverrideTableStyleFontSizeAndJustification (#66); upstream added DoNotUseHTMLParagraphAutoSpacing. Kept both settings.
+- word/Editor/Paragraph/TextShaper.js: HEAD added East Asian grid fields and mask-symbol support; upstream translated the mask comment. Kept both fields and upstream wording.
+- tests/word/document-calculation/table/pageBreak.js: HEAD added a cantSplit float-table regression; upstream added page-break-before and section-break table tests. Kept both test sets.
+- tests/runAll.js: HEAD kept fontSubstitution; upstream added new common/PDF/Word suites. Kept both lists.
+- common/macros.js: HEAD hardened eval and async constructors; upstream refactored that hardening into _secureEval with broader sandboxing. Took upstream security implementation.
+- common/libfont/map.js: HEAD added embedded-font lookup and symbol-font tables; upstream expanded substitute lists and removed XRegExp. Kept embedded lookup and upstream substitutions/refactor.
+- common/apiCommon.js: HEAD added asc_get/putLockAnchor; upstream translated comments. Kept lock-anchor API and upstream comments.
+- cell/api.js
+- cell/model/FormulaObjects/logicalFunctions.js
+- cell/model/FormulaObjects/lookupandreferenceFunctions.js
+- cell/model/FormulaObjects/parserFormula.js
+- cell/model/FormulaObjects/statisticalFunctions.js
+- cell/model/clipboard.js
+- cell/view/WorksheetView.js
+- common/apiCommon.js
+- common/editorscommon.js
+- common/libfont/map.js
+- common/macros.js
+- common/wordcopypaste.js
+- pdf/src/thumbnails.js
+- pdf/src/viewer.js
+- slide/Editor/Format/ShapePrototype.js
+- slide/api.js
+- tests/cell/spreadsheet-calculation/DynamicArraysTests.js
+- tests/cell/spreadsheet-calculation/conditionalFormattingTests.js
+- tests/cell/spreadsheet-calculation/copy-paste-tests.js
+- tests/cell/spreadsheet-calculation/formula-tests/FormulaTests.js
+- tests/cell/spreadsheet-calculation/formula-tests/lookupAndReferenceTests.js
+- tests/runAll.js
+- tests/word/document-calculation/table/pageBreak.js
+- tests/word/drawings/groupShapeTables.html
+- tests/word/drawings/groupShapeTables.js
+- tests/word/paragraph-borders/paragraph-borders.html
+- word/Drawing/Graphics.js
+- word/Drawing/HtmlPage.js
+- word/Editor/Document.js
+- word/Editor/DocumentContentBase.js
+- word/Editor/DocumentContentElementBase.js
+- word/Editor/DocumentSettings.js
+- word/Editor/Numbering/Num.js
+- word/Editor/Paragraph.js
+- word/Editor/Paragraph/Run/RunAutoCorrect.js
+- word/Editor/Paragraph/RunContent/Text.js
+- word/Editor/Paragraph/TextShaper.js
+- word/Editor/ParagraphContentBase.js
+- word/Editor/Paragraph_Recalculate.js
+- word/Editor/Run.js
+- word/Editor/Serialize2.js
+- word/Editor/Table.js
+- word/Editor/Table/TableCell.js
+- word/Editor/Table/TableRecalculate.js
+- word/Editor/Table/TableRow.js
+- common/editorscommon.js: ours added CSP-safe byte download and hyperlink safety helpers plus # in formula reference regexes; upstream removed XRegExp and refactored URL/download handling. Kept upstream refactor, re-applied all four ElixirOffice changes and exported hyperlink helpers.
+- cell/api.js: ours made print-option clones worksheet-aware (ef7d89f5dd and related print fixes); upstream explicitly copied effective fit-to-page values after a worksheet-less clone. Kept clone(ws), which already preserves effective fit values and supersedes the upstream workaround.
+- cell/model/FormulaObjects/logicalFunctions.js: ours implemented Excel-like AND/OR/XOR argument collection (f5f5094c2a); upstream added prototype enabledToSingle flags (fd493767cc) and translated comments. Kept our calculations and added upstream enabledToSingle flags.
+- cell/model/FormulaObjects/lookupandreferenceFunctions.js: ours replaced XMATCH binary search with typed Excel-compatible search (2bc878c2fc/c545846129) and treated empty match/search args as defaults; upstream translated comments, added dynamic-array cross/array extraction (5b4a9bf04a), and moved single-value flags. Kept our search and empty handling, accepted upstream argument extraction and comments.
+- cell/model/FormulaObjects/parserFormula.js: ours added Excel-like legacy array/criteria evaluation, combined array dimensions, file-form assembly, and precise implicit-intersection marks (2bc878c2fc, f5f5094c2a, 730946d0e6); upstream translated comments, fixed missing parentheses before recursion (d952b822ba), nearest wrapping function for implicit @ (aafcac531b), range-cell cycle checks (7130932f55), and dynamic-array handling (5b4a9bf04a). Kept our fidelity logic, retained upstream helper/flags and translated comments; uncertain whether upstream nearest-parent @ logic is fully covered by our implicit-intersection map.
+- cell/model/FormulaObjects/statisticalFunctions.js: ours rewrote statistical value/pair collection and criteria handling for Excel fidelity (4fb17fcb6e, f995abe226, d8a879d6cb, f5f5094c2a, 3eb75f7220); upstream added dynamic-array single-value flags (fd493767cc/9b2e2cca28), COUNTIF 3D-range cache guard (edf160f158), and empty-criterion MAXIFS/MINIFS behavior. Kept our calculations and existing COUNTIF guard, added all upstream flags and empty-criterion fix.
+- cell/model/clipboard.js: ours preserved CSV line breaks and made tall vertical-merge pasting linear (5ba93d4c2f, ca1c2593dc); upstream translated comments, removed jQuery/IE paths, and added large-paste confirmation (a14d3da0a0, dc5cdf7c05, fe91c5524d, 46659d3e7a). Kept both; conflict was only a translated comment.
+- cell/view/WorksheetView.js: ours fixed print row heights/margins, avoided always reserving headings in fit scale, and optimized sorting/autofit (9f279a1bb1, b98e361947, b826737f0d, 36996ce018, d3b70728b0); upstream added chart-sheet one-page/fit handling, page order/first-page fixes, RTL editor text, skip-empty-pages, and translations (a6763478c9, 7024eb6f8d, 5ff9a85c9a, f1176852d7, d69a1a9290, a14d3da0a0). Kept both; combined function signature and kept our heading-conditional scale.
+- common/wordcopypaste.js: ours added cross-instance image fallback, rotated-cell HTML, inline-picture fitting, and Word-like Merge Formatting (339e0d4124, a5838fe5fe, 5bb10b560a, 60e54051b3); upstream translated comments, removed jQuery/IE, fixed XHTML forms, nested lists, and sup/sub/small caps (a3a1e487ae, dc5cdf7c05, fe91c5524d, 3b8e9254f9, c1b9cf3e6b, 40b2871cf2, cf9e814aa7). Kept both; conflicts were comments and Merge Formatting implementation.
+- pdf/src/thumbnails.js: ours added local page reorder/append controls (23bb0a28c7, 9ed10d8f1f); upstream translated comments and strict mode (db266d9933, 14b2bde38f). Kept ours; canReorderPages already applies upstream restriction-view behavior outside local mode.
+- pdf/src/viewer.js: ours added hosted wheel handling with desktop zoom thresholds and history fix (9a06b24c33, 306bae5fa6); upstream translated comments, removed IE/asm.js fallback, and switched to wheel events (db266d9933, fe91c5524d, a10beccec0). Kept our bindMouseWheel, which uses wheel and preserves offline fallback.
+- slide/Editor/Format/ShapePrototype.js: ours clamped animation text targets when shape content was removed (d15d70e61e); upstream added the same fix plus timing-lock/paragraph-build handling (b8f7d8abd9, 5ea28bfc5c). Kept upstream timing-lock condition.
+- slide/api.js: ours fixed offline reporter initialization and messaging by binding a persistent window-level handler (c5ba85167d, 393bb88bd0); upstream added transition preview/event fixes and cleanup (136bcc27a5, a5434d85db, a3d8e227dd, f655781c91, fe91c5524d). Kept our persistent handler and upstream non-conflicted transition changes.
+- tests/cell/spreadsheet-calculation/DynamicArraysTests.js: ours added spill-dependency, rich-value, and formula-entry fidelity tests (2bc878c2fc, f5f5094c2a); upstream added Math-function dynamic-array spill tests and translated comments (5b4a9bf04a, fd493767cc). Kept both test suites and removed a duplicated shared helper.
+- tests/cell/spreadsheet-calculation/conditionalFormattingTests.js: ours covered CELL style compilation and conditional-format paste fixes (9a37005a84, 48745e2237, 7c8edb00c9); upstream added duplicate-priority renumbering (7c8edb00c9). Kept both.
+- tests/cell/spreadsheet-calculation/copy-paste-tests.js: ours covered framed-cell Enter paste, CSV line breaks, and linear tall merges (1fba4f5112, 5ba93d4c2f, ca1c2593dc); upstream covered chart-link sanitization and volatile conditional-format paste (7c8edb00c9, dc5cdf7c05). Kept both.
+- tests/cell/spreadsheet-calculation/formula-tests/FormulaTests.js: ours covered leading/localized decimals and plain input (db3da039bf); upstream added area-listener index, unclosed lookup, and range-cycle recursion tests (f8b060476f, 7a26739697). Kept both.
+- tests/cell/spreadsheet-calculation/formula-tests/lookupAndReferenceTests.js: ours kept FILTER #CALC! propagation and XMATCH fidelity tests (2bc878c2fc, c545846129, db3da039bf); upstream translated comments (b9e8fbcda3). Kept ours and upstream comment.
+- word/Drawing/Graphics.js: ours drew SVG hairlines in device pixels (b461508181); upstream translated comments and removed IE/Opera paths (4b838d5d10, fe91c5524d). Kept our SVG path and translated the comment.
+- word/Drawing/HtmlPage.js: ours retained local-font relayout on scroll, stable page shadows, and right-side comment markup width (605245b3b5, f7d4501411, 14d11ebaee, 18e6e3d9bd); upstream added pageless mode, standard wheel events, jQuery removal, and translations (820a9c5b9b, a6b39e128f, c91b92b04f, 4b838d5d10). Kept both; conflicts were comments only.
+- word/Editor/Document.js: ours added cell-widow replay, local-font relayout, margin selection, end-of-row table row insertion, border/table autocorrect APIs, and wrapped-table policy (619683ca81, 76b9ea0fc0, 6a66d1d504, 4b9397b665, 605245b3b5, 2171504701); upstream added turned-text navigation, word-count options/statistics, and translations (67a7740580, 2e0a48ae31, 486e37195c, f10c08d381, 951e7c2032, 5103323670). Kept ours; non-conflicted upstream features remain. Uncertain whether translated comments in four conflict blocks need re-adding.
+- word/Editor/DocumentContentBase.js: ours preserved paragraph style when merging into page-break-only paragraphs (4e55d57f2d) and made field-only section-break paragraphs zero-height (8645fa7a51); upstream translated comments and optimized section updates (5103323670, 82a2b79d7a, fb58afbfad). Kept ours; non-conflicted upstream changes remain.
+- word/Editor/DocumentContentElementBase.js: ours made body content controls transparent to keep-next chains (4f3835fdca); upstream translated comments (5103323670). Kept ours and translated surrounding comments.
+- word/Editor/Numbering/Num.js: ours added Word-like picture-bullet sizing and persistence (b5edd57705, 8b55b4d626); upstream translated comments (5103323670). Kept ours; translated the conflict comment.
+- word/Editor/Paragraph.js: ours added run character borders, East Asian/Latin auto spacing, first-line-indent autofit, page-break-only merge style, and deleted-text balloons (1164621824, 3f2634676f, d9ea2baada, 4e55d57f2d, 0368934c41); upstream added normAutofit line-spacing reduction, doNotUseHTMLParagraphAutoSpacing, turned-text hit testing, word-count/statistics, and translations (0c5d320b17, a5e0127800, 1bfc24a2c8, 67a7740580, f10c08d381, 5103323670). Kept ours; non-conflicted upstream changes remain.
+- word/Editor/Paragraph/Run/RunAutoCorrect.js: ours added symbol/text replacement, border-line/table autocorrect, and two-initial-capital fixes (2095a9e58c, 306d7f2c98, 1c7bed2b56, 6c05461283, 726b0872fe); upstream translated comments and fixed Danish quotes (5103323670, 989cb9d764). Kept ours; non-conflicted upstream changes remain.
+- word/Editor/Paragraph/RunContent/Text.js: ours excluded hyphen from list autocorrect and enabled symbol/text replacement flags (1c7bed2b56, 2095a9e58c); upstream translated comments and restored emoji spell-check exclusion (5103323670, f57f8303df). Kept ours; non-conflicted upstream changes remain.
+- word/Editor/ParagraphContentBase.js: ours fixed cursor placement in empty paragraph-like content and hyperlink exits (47521badad); upstream translated comments (5103323670). Kept ours; translated the conflict comments.
+- word/Editor/Paragraph_Recalculate.js: ours extended widow control through body content controls and table cells, added cell-marker reflow, East Asian document grid, and absolute tabs (3d56384b8f, 4f3835fdca, 4c37b38e3e, c1380f14fd, 012c5ddc61, 145de2f7ae); upstream translated comments and fixed normAutofit/footnote section page breaks (0c5d320b17, 3d42f7538b, 5103323670). Kept ours; non-conflicted upstream changes remain.
+- word/Editor/Run.js: ours added deleted-text balloon layout, East Asian grid spacing, CJK substitute line height, paragraph-relative anchors, absolute tabs, and STYLEREF headers (0368934c41, 012c5ddc61, 89445c576b, 32c239db9f, 145de2f7ae, 9a8843317f); upstream added word-count options/review/CJK counting and translations (193eeb3c7e, e072160d8e, 332b19025f, f10c08d381, 5103323670). Kept ours; non-conflicted upstream changes remain.
+- word/Editor/Serialize2.js: ours preserved DOCX style ids, pruned unused built-in gallery, kept compat flags, East Asian grid, and fallback charts (7880f2d099, d28b94aa2d, b8ef646a74, 012c5ddc61, 1c41601d8e); upstream added doNotUseHTMLParagraphAutoSpacing and skipped unused default table styles (1bfc24a2c8, bf9970c8d9), plus translations. Kept both; combined style selection with upstream skip map and both compat flags.
+- word/Editor/Table.js: ours added RTL table selection/ruler, stable nested pct grids, cell split, end-of-row row insertion, shading recolor, and paste formatting (fdfd59a595, 8f4de8ebec, af71e38153, 76b9ea0fc0, 43d37c17e2, 459abe70eb); upstream translated comments, fixed selected-cell indent, and independently fixed cell split (64e61e823c, 23af2e7059, 5103323670). Kept ours; non-conflicted upstream changes remain.
+- word/Editor/Table/TableCell.js: ours made table lookups null-safe through GetTable and preserved cell end-marker properties (dc173b5fca, 459abe70eb, 2191382e78); upstream translated comments (5103323670). Kept ours; translated surrounding comments.
+- word/Editor/Table/TableRecalculate.js: ours added floating cantSplit row movement, RTL geometry, stable grid, cell-widow replay, and footnote separator fixes (10197fda75, c7bcc3f436, fdfd59a595, 4c37b38e3e, 6075b3f4ae, 92aa92b415); upstream moved inline tables below overlapping floating tables, preserved their footnotes, and started tables after first-cell breaks (33b14ca8bf, a6f8d02119, bd2f972f01, 27645c12e8, 8bc441fe4c). Kept both; combined recalc loop and kept PrevPage replay condition.
+- word/Editor/Table/TableRow.js: ours added floating cantSplit row movement (10197fda75); upstream translated comments (5103323670). Kept ours and translated the header comment.
+- .github/CODEOWNERS: ours added @elixiroffice/frontend alongside upstream @Euro-Office/editor-core; kept both owners.
+- word/Editor/Table/TableRecalculate.js: final cleanup removed a stray conflict marker left in the staged resolution; behavior unchanged.

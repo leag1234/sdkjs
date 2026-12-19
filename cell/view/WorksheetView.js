@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -110,11 +125,11 @@
      */
     var kCurDefault = "default";
     var kCurCorner = "pointer";
-    // Курсор для автозаполнения
+    // Cursor for autofill
     var kCurFillHandle = "crosshair";
-    // Курсор для гиперссылки
+    // Cursor for hyperlink
     var kCurHyperlink = "pointer";
-    // Курсор для перемещения области выделения
+    // Cursor for moving the selection area
     var kCurMove = "move";
     var kCurSEResize = /*window.rightToleft ? "sw-resize" :*/ "se-resize";
     var kCurNEResize = "ne-resize";
@@ -161,8 +176,8 @@ function isAllowPasteLink(pastedWb) {
 		return sameDoc || (_core.contentStatus && !_core.category && window["AscDesktopEditor"]["LocalFileGetSaved"]());
 	}
 	if (_core.contentStatus && _core.category) {
-		//работаем внутри одного портала
-		//если разные документу, то вставляем ссылку на другой документ, если один и тот же, то вставляем обычную ссылку
+		// we work within a single portal
+		// if the documents differ, insert a link to the other document; if it is the same one, insert a regular link
 		return api.DocInfo && api.DocInfo.ReferenceData && _core.category === api.DocInfo.ReferenceData["instanceId"];
 	}
 
@@ -256,7 +271,7 @@ function isAllowPasteLink(pastedWb) {
 
 	function CacheRow() {
 		this.top = 0;
-		this.height = 0;			// Высота с точностью до 1 px
+		this.height = 0;			// Height accurate to 1 px
 		this.descender = 0;
 
 		this._heightForPrint = null;
@@ -269,7 +284,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
     function CacheElement() {
-        this.columnsWithText = {};							// Колонки, в которых есть текст
+        this.columnsWithText = {};							// Columns that contain text
         this.columns = {};
         this.erased = {};
         return this;
@@ -415,7 +430,7 @@ function isAllowPasteLink(pastedWb) {
      * @param {AscCommonExcel.asc_CHandlersList} handlers  Event handlers
      * @param {Object} buffers    DrawingContext + Overlay
      * @param {AscCommonExcel.StringRender} stringRender    StringRender
-     * @param {Number} maxDigitWidth    Максимальный размер цифры
+     * @param {Number} maxDigitWidth    Maximum digit width
      * @param {CCollaborativeEditing} collaborativeEditing
      * @param {Object} settings  Settings
      *
@@ -438,19 +453,19 @@ function isAllowPasteLink(pastedWb) {
 
 		this.stringRender = stringRender;
 
-		// Флаг, сигнализирует о том, что мы сделали resize, но это не активный лист (поэтому как только будем показывать, нужно перерисовать и пересчитать кеш)
+		// Flag indicating that we did a resize, but this is not the active sheet (so as soon as we show it, we need to redraw and recalculate the cache)
 		this.updateResize = false;
-		// Флаг, сигнализирует о том, что мы сменили zoom, но это не активный лист (поэтому как только будем показывать, нужно перерисовать и пересчитать кеш)
+		// Flag indicating that we changed the zoom, but this is not the active sheet (so as soon as we show it, we need to redraw and recalculate the cache)
 		this.updateZoom = false;
 		this.isZooming = false;
-		// ToDo Флаг-заглушка, для того, чтобы на mobile не было изменения высоты строк при zoom (по правильному высота просто не должна меняться)
+		// ToDo Stub flag so that row heights do not change on mobile when zooming (properly, the height just should not change)
 		this.notUpdateRowHeight = false;
 
 		this.cache = new Cache();
 
 		//---member declaration---
-		// Максимальная ширина числа из 0,1,2...,9, померенная в нормальном шрифте(дефалтовый для книги) в px(целое)
-		// Ecma-376 Office Open XML Part 1, пункт 18.3.1.13
+		// Maximum width of a digit among 0,1,2...,9, measured in the normal font (the default for the workbook) in px (integer)
+		// Ecma-376 Office Open XML Part 1, section 18.3.1.13
 		this.maxDigitWidth = maxDigitWidth;
 
 		this.defaultColWidthChars = 0;
@@ -462,7 +477,7 @@ function isAllowPasteLink(pastedWb) {
 		this.headersTop = 0;
 		this.headersWidth = 0;
 		this.headersHeight = 0;
-		this.headersHeightByFont = 0;	// Размер по шрифту (размер без скрытия заголовков)
+		this.headersHeightByFont = 0;	// Font-based size (size without hiding the headers)
 		this.groupWidth = 0;
 		this.groupHeight = 0;
 		this.cellsLeft = 0;
@@ -472,29 +487,29 @@ function isAllowPasteLink(pastedWb) {
 
 		this.highlightedCol = -1;
 		this.highlightedRow = -1;
-		this.topLeftFrozenCell = null;	// Верхняя ячейка для закрепления диапазона
+		this.topLeftFrozenCell = null;	// Top cell for freezing the range
 		this.visibleRange = new asc_Range(0, 0, 0, 0);
 		this.isChanged = false;
 		this.isChartAreaEditMode = false;
 		this.lockDraw = false;
-		this.isSelectOnShape = false;	// Выделен shape
+		this.isSelectOnShape = false;	// Shape is selected
 
 		this.startCellMoveResizeRange = null;
 		this.startCellMoveResizeRange2 = null;
 		this.moveRangeDrawingObjectTo = null;
 
-		// Координаты ячейки начала перемещения диапазона
+		// Coordinates of the cell where the range move started
 		this.startCellMoveRange = null;
-		// Дипазон перемещения
+		// Move range
 		this.activeMoveRange = null;
 		// Range for drag and drop
 		this.dragAndDropRange = null;
 		// Range fillHandle
 		this.activeFillHandle = null;
 		this.resizeTableIndex = null;
-		// Горизонтальное (0) или вертикальное (1) направление автозаполнения
+		// Horizontal (0) or vertical (1) autofill direction
 		this.fillHandleDirection = -1;
-		// Зона автозаполнения
+		// Autofill area
 		this.fillHandleArea = -1;
 		this.nRowsCount = 0;
 		this.nColsCount = 0;
@@ -521,20 +536,22 @@ function isAllowPasteLink(pastedWb) {
 
 		this.copyCutRange = null;
 
-		this.usePrintScale = false;//флаг нужен для того, чтобы возвращался scale только в случае печати, а при отрисовке, допустим сектки, он был равен 1
+		this.usePrintScale = false;// the flag is needed so that scale is returned only when printing, while when drawing, say, the grid, it is equal to 1
 
 		this.arrRowGroups = null;
 		this.arrColGroups = null;
 		this.clickedGroupButton = null;
-		this.ignoreGroupSize = null;//для печати не нужно учитывать отступы групп
+		this.ignoreGroupSize = null;// for printing, group indents should not be taken into account
 
-		//ифомарция о залоченности нового добавленного правила
-		//TODO пока сюда добавляю, пересмотреть!
+		// information about the lock state of the newly added rule
+		// TODO adding it here for now, to be reconsidered!
 		this._lockAddNewRule = null;
 		this._lockAddProtectedRange = null;
 
-		//добавляю константы для расчётов без зума
+		// adding constants for calculations without zoom
 		this.maxDigitWidthForPrint = null;
+		// the page order of the sheet while calcPagesPrint lays out its pages (pageOrder, ST_PageOrder)
+		this.sheetPrintPageOrder = null;
 		this.defaultColWidthPxForPrint = null;
 
 		this.pagesModeData = null;
@@ -586,10 +603,10 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype._initWorksheetDefaultWidth = function () {
-		// Теперь рассчитываем число px
+		// Now calculate the number of px
 		this.defaultColWidthChars = this.model.charCountToModelColWidth(this.model.getBaseColWidth());
 		this.defaultColWidthPx = this.model.modelColWidthToColWidth(this.defaultColWidthChars);
-		// Делаем кратным 8 (http://support.microsoft.com/kb/214123)
+		// Make it a multiple of 8 (http://support.microsoft.com/kb/214123)
 		this.defaultColWidthPx = asc_ceil(this.defaultColWidthPx / 8) * 8;
 		this.defaultColWidthChars = this.model.colWidthToCharCount(this.defaultColWidthPx);
 		AscCommonExcel.oDefaultMetrics.ColWidthChars = this.model.charCountToModelColWidth(this.defaultColWidthChars);
@@ -598,7 +615,7 @@ function isAllowPasteLink(pastedWb) {
 			this.defaultColWidthPx = this.model.modelColWidthToColWidth(defaultColWidth);
 		}
 
-		// ToDo разобраться со значениями
+		// ToDo figure out the values
 		this._setDefaultFont(undefined);
 		var tm = this._roundTextMetrics(this.stringRender.measureString("A"));
 		this.headersHeightByFont = tm.height;
@@ -625,8 +642,8 @@ function isAllowPasteLink(pastedWb) {
 		// ToDo refactoring
 		this.model.setDefaultHeight(AscCommonExcel.oDefaultMetrics.RowHeight);
 
-		// Инициализируем число колонок и строк (при открытии). Причем нужно поставить на 1 больше,
-		// чтобы могли показать последнюю строку/столбец (http://bugzilla.onlyoffice.com/show_bug.cgi?id=23513)
+		// Initialize the number of columns and rows (on open). Moreover, it must be set to 1 more,
+		// so that we can show the last row/column (http://bugzilla.onlyoffice.com/show_bug.cgi?id=23513)
 		this._initRowsCount();
 		this._initColsCount();
 
@@ -1379,7 +1396,7 @@ function isAllowPasteLink(pastedWb) {
 			tmp -= 1;
 		}*/
 		let isMobileVersion = this.workbook && this.workbook.Api && this.workbook.Api.isMobileVersion;
-		let row = Math.max(0, i); // Диапазон скрола должен быть меньше количества строк, чтобы не было прибавления строк при перетаскивании бегунка
+		let row = Math.max(0, i); // The scroll range must be smaller than the number of rows, so that rows are not added when dragging the scroll thumb
 		let defaultScrollPxStep = Asc.round(this.getVScrollStep());
 		let beforeVisibleRangeHeight = this._getRowTop(row) - this.cellsTop;
 		if (isMobileVersion || AscCommonExcel.c_oAscScrollType.ScrollInitRowsColsCount & this.scrollType) {
@@ -1429,7 +1446,7 @@ function isAllowPasteLink(pastedWb) {
 			tmp -= 1;
 		}*/
 		let isMobileVersion = this.workbook && this.workbook.Api && this.workbook.Api.isMobileVersion;
-		let col = Math.max(0, i); // Диапазон скрола должен быть меньше количества строк, чтобы не было прибавления строк при перетаскивании бегунка
+		let col = Math.max(0, i); // The scroll range must be smaller than the number of rows, so that rows are not added when dragging the scroll thumb
 		let defaultScrollPxStep = Asc.round(this.getHScrollStep());
 		let beforeVisibleRangeWidth = this._getColLeft(col) - this.cellsLeft + wOffset;
 		if (isMobileVersion || AscCommonExcel.c_oAscScrollType.ScrollInitRowsColsCount & this.scrollType) {
@@ -1462,7 +1479,7 @@ function isAllowPasteLink(pastedWb) {
 		if (gc_nMaxCol === this.nColsCount || this.model.isDefaultWidthHidden()) {
 			tmp -= 1;
 		}
-        return Math.max(0, i - tmp); // Диапазон скрола должен быть меньше количества столбцов, чтобы не было прибавления столбцов при перетаскивании бегунка
+        return Math.max(0, i - tmp); // The scroll range must be smaller than the number of columns, so that columns are not added when dragging the scroll thumb
     };
 
     WorksheetView.prototype.getVerticalScrollRange = function (bCheckEqual) {
@@ -1487,7 +1504,7 @@ function isAllowPasteLink(pastedWb) {
 		if (gc_nMaxRow === this.getCurrentRowsCount() || this.model.isDefaultHeightHidden()) {
 			tmp -= 1;
 		}
-		return Math.max(0, i - tmp); // Диапазон скрола должен быть меньше количества строк, чтобы не было прибавления строк при перетаскивании бегунка
+		return Math.max(0, i - tmp); // The scroll range must be smaller than the number of rows, so that rows are not added when dragging the scroll thumb
     };
 
 	WorksheetView.prototype.getHorizontalScrollMax = function () {
@@ -1546,7 +1563,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
 	WorksheetView.prototype._getRowHeightReal = function (i) {
-		// Реальная высота из файла (может быть не кратна 1 px, в Excel можно выставить через меню строки)
+		// Real height from the file (may not be a multiple of 1 px; in Excel it can be set via the row menu)
 		var h = -1;
 		this.model._getRowNoEmptyWithAll(i, function (row) {
 			if (row) {
@@ -1578,7 +1595,7 @@ function isAllowPasteLink(pastedWb) {
         if (col < 0 || col >= this.nColsCount) {
             return null;
         }
-        // С учетом видимой области
+        // Taking the visible area into account
         var offsetX = 0;
 		let frozenOffset = null;
         if (this.topLeftFrozenCell) {
@@ -1608,7 +1625,7 @@ function isAllowPasteLink(pastedWb) {
         if (row < 0 || row >= this.nRowsCount) {
             return null;
         }
-        // С учетом видимой области
+        // Taking the visible area into account
         var offsetY = 0;
 		let frozenOffset = null;
         if (this.topLeftFrozenCell) {
@@ -1651,7 +1668,7 @@ function isAllowPasteLink(pastedWb) {
 		return null;
 	};
 	WorksheetView.prototype._getHeightForPrint = function (i) {
-		//_heightForPrint и defaultRowHeightForPrintPt всегда в пунктах, здесь перевожу в px
+		// _heightForPrint and defaultRowHeightForPrintPt are always in points, converting to px here
 		var height;
 		if (i < this.rows.length) {
 			height = this.rows[i]._heightForPrint !== null ? this.rows[i]._heightForPrint : this.defaultRowHeightForPrintPt;
@@ -1882,7 +1899,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
 
-	// mouseX - это разница стартовых координат от мыши при нажатии и границы
+	// mouseX is the difference between the mouse start coordinates at press time and the border
 	WorksheetView.prototype.changeColumnWidth = function (col, x2, mouseX) {
 		if (this.model.isUserProtectedRangesIntersection(new Asc.Range(col, 0, col, gc_nMaxRow0))) {
 			this.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.ProtectedRangeByOtherUser, c_oAscError.Level.NoCritical);
@@ -1896,7 +1913,7 @@ function isAllowPasteLink(pastedWb) {
 		}
     	var viewMode = this.handlers.trigger('getViewMode');
 		var t = this;
-		// Учитываем координаты точки, где мы начали изменение размера
+		// Take into account the coordinates of the point where we started the resize
 		x2 += mouseX;
 
 		var offsetFrozenX = 0;
@@ -2026,7 +2043,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 	};
 
-	// mouseY - это разница стартовых координат от мыши при нажатии и границы
+	// mouseY is the difference between the mouse start coordinates at press time and the border
 	WorksheetView.prototype.changeRowHeight = function (row, y2, mouseY) {
 		if (this.model.isUserProtectedRangesIntersection(new Asc.Range(0, row, gc_nMaxCol0, row))) {
 			this.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.ProtectedRangeByOtherUser, c_oAscError.Level.NoCritical);
@@ -2037,7 +2054,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 		var viewMode = this.handlers.trigger('getViewMode');
 		var t = this;
-		// Учитываем координаты точки, где мы начали изменение размера
+		// Take into account the coordinates of the point where we started the resize
 		y2 += mouseY;
 
 		var offsetFrozenY = 0;
@@ -2472,14 +2489,14 @@ function isAllowPasteLink(pastedWb) {
 				arCopy = ar.clone(true);
 
 				if (false === hasNumberInLastColumn && false === hasNumberInLastRow) {
-					// Значений нет ни в последней строке ни в последнем столбце (значит нужно сделать формулы в каждой последней ячейке)
+					// There are no values in either the last row or the last column (so formulas need to be made in each last cell)
 					changedRange =
 					  [new asc_Range(hasNumber.arrCols[0], arCopy.r2, hasNumber.arrCols[hasNumber.arrCols.length -
 					  1], arCopy.r2),
 						  new asc_Range(arCopy.c2, hasNumber.arrRows[0], arCopy.c2, hasNumber.arrRows[hasNumber.arrRows.length -
 						  1])];
 					functionAction = function () {
-						// Пройдемся по последней строке
+						// Go through the last row
 						for (i = 0; i < hasNumber.arrCols.length; ++i) {
 							c = hasNumber.arrCols[i];
 							cell = t._getVisibleCell(c, arCopy.r2);
@@ -2488,10 +2505,10 @@ function isAllowPasteLink(pastedWb) {
 							}
 							text = (new asc_Range(c, arCopy.r1, c, arCopy.r2 - 1)).getName();
 							val = t.generateAutoCompleteFormula(functionName, text);
-							// ToDo - при вводе формулы в заголовок автофильтра надо писать "0"
+							// ToDo - when entering a formula in an autofilter header, "0" must be written
 							cell.setValue(val);
 						}
-						// Пройдемся по последнему столбцу
+						// Go through the last column
 						for (i = 0; i < hasNumber.arrRows.length; ++i) {
 							r = hasNumber.arrRows[i];
 							cell = t._getVisibleCell(arCopy.c2, r);
@@ -2502,7 +2519,7 @@ function isAllowPasteLink(pastedWb) {
 							val = t.generateAutoCompleteFormula(functionName, text);
 							cell.setValue(val);
 						}
-						// Значение в правой нижней ячейке
+						// Value in the bottom-right cell
 						cell = t._getVisibleCell(arCopy.c2, arCopy.r2);
 						if (!cell.hasMerged()) {
 							text = (new asc_Range(arCopy.c1, arCopy.r2, arCopy.c2 - 1, arCopy.r2)).getName();
@@ -2511,12 +2528,12 @@ function isAllowPasteLink(pastedWb) {
 						}
 					};
 				} else if (true === hasNumberInLastRow && false === hasNumberInLastColumn) {
-					// Есть значения только в последней строке (значит нужно заполнить только последнюю колонку)
+					// There are values only in the last row (so only the last column needs to be filled)
 					changedRange =
 					  new asc_Range(arCopy.c2, hasNumber.arrRows[0], arCopy.c2, hasNumber.arrRows[hasNumber.arrRows.length -
 					  1]);
 					functionAction = function () {
-						// Пройдемся по последнему столбцу
+						// Go through the last column
 						for (i = 0; i < hasNumber.arrRows.length; ++i) {
 							r = hasNumber.arrRows[i];
 							cell = t._getVisibleCell(arCopy.c2, r);
@@ -2529,12 +2546,12 @@ function isAllowPasteLink(pastedWb) {
 						}
 					};
 				} else if (false === hasNumberInLastRow && true === hasNumberInLastColumn) {
-					// Есть значения только в последнем столбце (значит нужно заполнить только последнюю строчку)
+					// There are values only in the last column (so only the last row needs to be filled)
 					changedRange =
 					  new asc_Range(hasNumber.arrCols[0], arCopy.r2, hasNumber.arrCols[hasNumber.arrCols.length -
 					  1], arCopy.r2);
 					functionAction = function () {
-						// Пройдемся по последней строке
+						// Go through the last row
 						for (i = 0; i < hasNumber.arrCols.length; ++i) {
 							c = hasNumber.arrCols[i];
 							cell = t._getVisibleCell(c, arCopy.r2);
@@ -2547,13 +2564,13 @@ function isAllowPasteLink(pastedWb) {
 						}
 					};
 				} else {
-					// Есть значения и в последнем столбце, и в последней строке, выделенный диапазон по столбцам больше одной ячейки и только в одной строке есть значения
+					// There are values in both the last column and the last row, the selected range spans more than one cell by columns and only one row has values
 					if (1 === hasNumber.arrRows.length && (ar.c2 - ar.c1) > 0) {
 						changedRange = new asc_Range(arCopy.c2, arCopy.r2, arCopy.c2, arCopy.r2);
 						functionAction = function () {
-							// Одна строка или только в последней строке есть значения...
+							// One row, or only the last row has values...
 							cell = t._getVisibleCell(arCopy.c2, arCopy.r2);
-							// ToDo вводить в первое свободное место, а не сразу за диапазоном
+							// ToDo enter in the first free place, not right after the range
 							text = (new asc_Range(arCopy.c1, arCopy.r2, arCopy.c2 - 1, arCopy.r2)).getName();
 							val = t.generateAutoCompleteFormula(functionName, text);
 							cell.setValue(val);
@@ -2563,11 +2580,11 @@ function isAllowPasteLink(pastedWb) {
 						  new asc_Range(hasNumber.arrCols[0], arCopy.r2, hasNumber.arrCols[hasNumber.arrCols.length -
 						  1], arCopy.r2);
 						functionAction = function () {
-							// Иначе вводим в строку вниз
+							// Otherwise enter into the row below
 							for (i = 0; i < hasNumber.arrCols.length; ++i) {
 								c = hasNumber.arrCols[i];
 								cell = t._getVisibleCell(c, arCopy.r2);
-								// ToDo вводить в первое свободное место, а не сразу за диапазоном
+								// ToDo enter in the first free place, not right after the range
 								text = (new asc_Range(c, arCopy.r1, c, arCopy.r2 - 1)).getName();
 								val = t.generateAutoCompleteFormula(functionName, text);
 								cell.setValue(val);
@@ -2576,7 +2593,7 @@ function isAllowPasteLink(pastedWb) {
 					}
 				}
 
-				// Можно ли применять автоформулу
+				// Whether autoformula can be applied
 				this._isLockedCells(changedRange, /*subType*/null, onAutoCompleteFormula);
 
 				result.notEditCell = true;
@@ -2595,21 +2612,21 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-        // Ищем первую ячейку с числом
+        // Looking for the first cell with a number
         for (; r >= vr.r1; --r) {
             cell = this._getCellTextCache(activeCell.col, r);
             if (cell) {
-                // Нашли не пустую ячейку, проверим формат
+                // Found a non-empty cell, check the format
                 cellType = cell.cellType;
                 isNumberFormat = (null === cellType || CellValueType.Number === cellType);
                 let cellRange = this.model.getCell3(r, activeCell.col);
                 let isDateFormat = cellRange.getNumFormat().isDateTimeFormat();
                 if (isNumberFormat && !isDateFormat) {
-                    // Это число, мы нашли то, что искали
+                    // It is a number, we found what we were looking for
                     topCell = {
                         c: activeCell.col, r: r, isFormula: cell.isFormula
                     };
-                    // смотрим вторую ячейку
+                    // look at the second cell
                     if (topCell.isFormula && r - 1 >= vr.r1) {
                         cell = this._getCellTextCache(activeCell.col, r - 1);
                         if (cell && cell.isFormula) {
@@ -2620,18 +2637,18 @@ function isAllowPasteLink(pastedWb) {
                 }
             }
         }
-        // Проверим, первой все равно должна быть колонка
+        // Check, the first one must still be a column
         if (null === topCell || topCell.r !== activeCell.row - 1 || topCell.isFormula && !topCell.isFormulaSeq) {
             for (; c >= vr.c1; --c) {
                 cell = this._getCellTextCache(c, activeCell.row);
                 if (cell) {
-                    // Нашли не пустую ячейку, проверим формат
+                    // Found a non-empty cell, check the format
                     cellType = cell.cellType;
                     isNumberFormat = (null === cellType || CellValueType.Number === cellType);
                     let cellRange = this.model.getCell3(activeCell.row, c);
                     let isDateFormat = cellRange.getNumFormat().isDateTimeFormat();
                     if (isNumberFormat && !isDateFormat) {
-                        // Это число, мы нашли то, что искали
+                        // It is a number, we found what we were looking for
                         leftCell = {
                             r: activeCell.row, c: c
                         };
@@ -2639,7 +2656,7 @@ function isAllowPasteLink(pastedWb) {
                     }
                 }
                 if (null !== topCell) {
-                    // Если это не первая ячейка слева от текущей и мы нашли верхнюю, то дальше не стоит искать
+                    // If this is not the first cell to the left of the current one and we found the upper one, there is no point in searching further
                     break;
                 }
             }
@@ -2804,7 +2821,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
     WorksheetView.prototype._prepareComments = function () {
-        // ToDo возможно не нужно это делать именно тут..
+        // ToDo perhaps this does not need to be done specifically here..
         if (0 < this.model.aComments.length) {
             this.model.workbook.handlers.trigger("asc_onAddComments", this.model.aComments);
         }
@@ -3049,14 +3066,14 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		var w;
-		// Получаем свойства колонки
+		// Get the column properties
 		var isDefaultWidth;
 		var column = this.model._getColNoEmptyWithAll(i);
 		if (!column) {
 			isDefaultWidth = true;
-			w = this.defaultColWidthPx; // Используем дефолтное значение
+			w = this.defaultColWidthPx; // Use the default value
 		} else if (column.getHidden()) {
-			w = 0;            // Если столбец скрытый, ширину выставляем 0
+			w = 0;            // If the column is hidden, set the width to 0
 		} else {
 			if (null === column.widthPx) {
 				isDefaultWidth = true;
@@ -3079,7 +3096,7 @@ function isAllowPasteLink(pastedWb) {
 		var w;
 		var column = this.model._getColNoEmptyWithAll(i);
 		if (!column) {
-			w = this.defaultColWidthPx; // Используем дефолтное значение
+			w = this.defaultColWidthPx; // Use the default value
 		} else {
 			w = null === column.widthPx ? this.defaultColWidthPx : column.widthPx;
 		}
@@ -3091,11 +3108,11 @@ function isAllowPasteLink(pastedWb) {
 		var r, hR, isDefaultForPrint = false, isCustomForPrint = false, hasOwnHeight = false, t = this;
 		this.model._getRowNoEmptyWithAll(i, function (row) {
 			if (!row) {
-				hR = -1; // Будет использоваться дефолтная высота строки
+				hR = -1; // The default row height will be used
 			} else if (row.getHidden()) {
-				hR = 0;  // Скрытая строка, высоту выставляем 0
+				hR = 0;  // Hidden row, set the height to 0
 			} else {
-				// Берем высоту из модели, если она custom(баг 15618), либо дефолтную
+				// Take the height from the model if it is custom (bug 15618), otherwise the default
 				if (row.h > 0 && (row.getCustomHeight() || row.getCalcHeight())) {
 					hR = row.h;
 					isCustomForPrint = !!row.getCustomHeight();
@@ -3134,35 +3151,35 @@ function isAllowPasteLink(pastedWb) {
 		r.descender = this.defaultRowDescender;
 	};
 
-    /** Вычисляет ширину колонки заголовков */
+    /** Calculates the width of the headers column */
     WorksheetView.prototype._calcHeaderColumnWidth = function () {
     	var old = this.cellsLeft;
         if (false === this.model.getSheetView().asc_getShowRowColHeaders()) {
             this.headersWidth = 0;
         } else {
-            // Ширина колонки заголовков считается  - max число знаков в строке - перевести в символы - перевести в пикселы
+            // The width of the headers column is calculated as - max number of characters in a row - convert to characters - convert to pixels
             var numDigit = Math.max(AscCommonExcel.calcDecades(this.visibleRange.r2 + 1), 3);
             var nCharCount = this.model.charCountToModelColWidth(numDigit);
             this.headersWidth = Asc.round(this.model.modelColWidthToColWidth(nCharCount) * this.getZoom() * this.getRetinaPixelRatio());
         }
-        //todo приравниваю headersLeft и groupWidth. Необходимо пересмотреть!
+        // todo setting headersLeft equal to groupWidth. Needs to be reconsidered!
         this.headersLeft = this.ignoreGroupSize ? 0 : this.groupWidth;
         this.cellsLeft = this.headersLeft + this.headersWidth;
         return old !== this.cellsLeft;
     };
 
-    /** Вычисляет высоту строки заголовков */
+    /** Calculates the height of the headers row */
     WorksheetView.prototype._calcHeaderRowHeight = function () {
 		this.headersHeight = (false === this.model.getSheetView().asc_getShowRowColHeaders()) ? 0 :
 			Asc.round(this.headersHeightByFont * this.getZoom());
 
-		//todo приравниваю headersTop и groupHeight. Необходимо пересмотреть!
+		// todo setting headersTop equal to groupHeight. Needs to be reconsidered!
 		this.headersTop = this.ignoreGroupSize ? 0 : this.groupHeight;
         this.cellsTop = this.headersTop + this.headersHeight;
     };
 
     /**
-     * Вычисляет ширину и позицию колонок
+     * Calculates the width and position of the columns
      * @param {AscCommonExcel.recalcType} type
      */
     WorksheetView.prototype._calcWidthColumns = function (type) {
@@ -3182,7 +3199,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
     /**
-     * Вычисляет высоту и позицию строк
+     * Calculates the height and position of the rows
      * @param {AscCommonExcel.recalcType} type
      */
     WorksheetView.prototype._calcHeightRows = function (type) {
@@ -3204,7 +3221,7 @@ function isAllowPasteLink(pastedWb) {
         this.nRowsCount = Math.min(Math.max(this.nRowsCount, i), gc_nMaxRow);
     };
 
-    /** Вычисляет диапазон индексов видимых колонок */
+    /** Calculates the range of indices of visible columns */
     WorksheetView.prototype._calcVisibleColumns = function () {
         var w = this.drawingCtx.getWidth();
         var sumW = this.topLeftFrozenCell ? this._getColLeft(this.topLeftFrozenCell.getCol0()) : this.cellsLeft;
@@ -3216,7 +3233,7 @@ function isAllowPasteLink(pastedWb) {
         this.visibleRange.c2 = i - (f ? 1 : 0);
     };
 
-    /** Вычисляет диапазон индексов видимых строк */
+    /** Calculates the range of indices of visible rows */
     WorksheetView.prototype._calcVisibleRows = function () {
         var h = this.drawingCtx.getHeight();
         var sumH = this.topLeftFrozenCell ? this._getRowTop(this.topLeftFrozenCell.getRow0()) : this.cellsTop;
@@ -3231,7 +3248,7 @@ function isAllowPasteLink(pastedWb) {
 		}
     };
 
-    /** Обновляет позицию колонок */
+    /** Updates the position of the columns */
     WorksheetView.prototype._updateColumnPositions = function () {
 		if (Number.MAX_VALUE === this.updateColumnsStart) {
 			return;
@@ -3250,13 +3267,13 @@ function isAllowPasteLink(pastedWb) {
 		this.updateColumnsStart = Number.MAX_VALUE;
 
 		this._updateVisibleColsCount(true); // ToDo check need calculate
-		this._updateDrawingArea(); // ToDo может отказаться от своих area в DO?
+		this._updateDrawingArea(); // ToDo maybe give up our own areas in DO?
         if (this.objectRender) {
 			this.objectRender.updateDrawingsTransform({target: c_oTargetType.ColumnResize, col: updateColumnsStart});
 		}
     };
 
-    /** Обновляет позицию строк */
+    /** Updates the position of the rows */
     WorksheetView.prototype._updateRowPositions = function () {
     	// ToDo add updateStart. See _updateColumnPositions
 
@@ -3267,7 +3284,7 @@ function isAllowPasteLink(pastedWb) {
         }
     };
 
-    /** Устанаваливает видимый диапазон ячеек максимально возможным */
+    /** Sets the visible cell range to the maximum possible */
     WorksheetView.prototype._normalizeViewRange = function () {
         var t = this;
         var vr = t.visibleRange;
@@ -3381,12 +3398,16 @@ function isAllowPasteLink(pastedWb) {
 			pageWidth: pageWidth, pageHeight: pageHeight};
 	};
 
-    WorksheetView.prototype._calcPagesPrint = function(range, pageOptions, indexWorksheet, arrPages, printScale, adjustPrint, bPrintArea, opt_prepareTextMetrics) {
+    WorksheetView.prototype._calcPagesPrint = function(range, pageOptions, indexWorksheet, arrPages, printScale, adjustPrint, bPrintArea, opt_prepareTextMetrics, skipEmptyPages, opt_fitChartSheet) {
 		this._autofitRowsForPrint = null;
         if (0 > range.r2 || 0 > range.c2) {
-			// Ничего нет
+			// Nothing there
             return;
         }
+		if (skipEmptyPages) {
+			// Text extents measured for the empty page check hold for this layout pass only
+			skipEmptyPages.textEnds = null;
+		}
 
 		if (window["NATIVE_EDITOR_ENJINE"]) {
 			if (!this.rows.length) {
@@ -3431,11 +3452,16 @@ function isAllowPasteLink(pastedWb) {
             bFitToWidth = pageSetup.asc_getFitToWidth();
             bFitToHeight = pageSetup.asc_getFitToHeight();
         }
+		// A chart sheet fitted to one page by calcPagesPrint: page breaks don't apply, like with any fit
+		if (opt_fitChartSheet) {
+			bFitToWidth = 1;
+			bFitToHeight = 1;
+		}
 
 		if(printScale) {
 			scale = printScale / 100;
 		} else {
-			//scale пока всегда берём из модели
+			// scale is always taken from the model for now
 			let pageSetupModel = this.model.PagePrintOptions ? this.model.PagePrintOptions.pageSetup : null;
 			scale = pageSetupModel ? pageSetupModel.asc_getScale() / 100 : 1;
 		}
@@ -3523,18 +3549,18 @@ function isAllowPasteLink(pastedWb) {
 
 		let _retinaPixelRatio = this.getRetinaPixelRatio();
 		if (pageHeadings) {
-			// Рисуем заголовки, нужно чуть сдвинуться
+			// Drawing the headers, need to shift a little
 			leftFieldInPx += startPrintPreview ? (this.cellsLeft * scale) / _retinaPixelRatio : this.cellsLeft / _retinaPixelRatio;
 			topFieldInPx += startPrintPreview ? (this.cellsTop * scale) / _retinaPixelRatio : this.cellsTop / _retinaPixelRatio;
 		}
 
-		//TODO при сравнении резальтатов рассчета страниц в зависимости от scale - LO выдаёт похожие результаты, MS - другие. Необходимо пересмотреть!
+		// TODO when comparing page calculation results depending on scale - LO gives similar results, MS gives different ones. Needs to be reconsidered!
 		let pageWidthWithFieldsHeadings = ((pageWidth - pageRightField) / vector_koef - leftFieldInPx);
 		let pageHeightWithFieldsHeadings = ((pageHeight - pageBottomField) / vector_koef - topFieldInPx);
 
 		//PRINT TITLES
 		let tCol1, tCol2, tRow1, tRow2;
-		//первостепенно ориентируемся что в этих настройках
+		// primarily we rely on what is in these settings
 		let printTitlesHeight = pageOptions.printTitlesHeight;
 		let printTitlesWidth = pageOptions.printTitlesWidth;
 		let _titleRange;
@@ -3637,6 +3663,11 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
+		let firstPageIndex = arrPages.length;
+		let printDownFirst = this._isPrintDownFirst(pageSetup);
+		// Only the first page (a thumbnail): with empty pages left out, the first page down is found
+		// only once every page is laid out
+		let stopAfterFirstPage = isOnlyFirstPage && !(skipEmptyPages && printDownFirst);
 		let prepareTextMetricsRowMax = 0;
 		let _range, step = 1000;
 		if (opt_prepareTextMetrics) {
@@ -3645,7 +3676,10 @@ function isAllowPasteLink(pastedWb) {
 			prepareTextMetricsRowMax = range.r1 + step;
 		}
 		while (AscCommonExcel.c_kMaxPrintPages > arrPages.length) {
-			if(isOnlyFirstPage && nCountPages > 0) {
+			if(stopAfterFirstPage && nCountPages > 0) {
+				break;
+			}
+			if (skipEmptyPages && skipEmptyPages.limitReached) {
 				break;
 			}
 
@@ -3666,12 +3700,12 @@ function isAllowPasteLink(pastedWb) {
 			newPagePrint.leftFieldInPx = leftFieldInPx;
 			newPagePrint.topFieldInPx = topFieldInPx;
 
-			//каждая новая страница должна начинаться с заголовков печати
+			// each new page must start with the print titles
 			if(range.r1 === rowIndex) {
 				curTitleHeight = 0;
 				addedTitleHeight = 0;
 			} else if(undefined !== startTitleArrRow[rowIndex - 1]) {
-				//TODO в дальнейшем для функционала печати страниц по вертикали необходимо сделать аналогично для столбцов
+				// TODO in the future, for the print-pages-vertically functionality, the same must be done for columns
 				curTitleHeight = startTitleArrRow[rowIndex - 1];
 				addedTitleHeight = startTitleArrRow[rowIndex - 1];
 			}
@@ -3697,7 +3731,7 @@ function isAllowPasteLink(pastedWb) {
 				rowBreak = !bFitToHeight && rowIndex !== currentRowIndex && t.model.rowBreaks && t.model.rowBreaks.isBreak(rowIndex, bPrintArea && range.c1, bPrintArea && range.c2);
 				if ((currentHeight + currentRowHeight + curTitleHeight > pageHeightWithFieldsHeadings
 					&& rowIndex !== currentRowIndex) || rowBreak) {
-					// Закончили рисовать страницу
+					// Finished drawing the page
 					curTitleHeight = addedTitleHeight;
 					break;
 				}
@@ -3737,7 +3771,7 @@ function isAllowPasteLink(pastedWb) {
 						}
 
 						if (currentWidth > pageWidthWithFieldsHeadings && colIndex === currentColIndex) {
-							// Смещаем в селедующий раз ячейку
+							// Shift the cell next time
 							bIsAddOffset = true;
 							++colIndex;
 							break;
@@ -3794,16 +3828,16 @@ function isAllowPasteLink(pastedWb) {
 			}
 			realPageHeight = currentHeight;
 
-			// Нужно будет пересчитывать колонки
+			// The columns will need to be recalculated
 			isCalcColumnsWidth = true;
 
-			// Рисуем сетку
+			// Drawing the grid
 			if (pageGridLines) {
 				newPagePrint.pageGridLines = true;
 			}
 
 			if (pageHeadings) {
-				// Нужно отрисовать заголовки
+				// Need to draw the headers
 				newPagePrint.pageHeadings = true;
 			}
 
@@ -3818,30 +3852,32 @@ function isAllowPasteLink(pastedWb) {
 				newPagePrint.titleColRange = new asc_Range(tCol1, pageRange.r1, Math.min(tCol2, currentColIndex - 1), rowIndex - 1);
 				//newPagePrint.titleWidth = addedTitleWidth;
 			}
-			//чтобы передать временный scale(допустим при печати выделенного) добавляем его в pagePrint
+			// to pass a temporary scale (say, when printing a selection) we add it to pagePrint
 			if(printScale) {
 				newPagePrint.scale = printScale / 100;
 			} else if(scale) {
 				newPagePrint.scale = scale;
 			}
+			newPagePrint.fitChartSheet = !!opt_fitChartSheet;
 			recalculatePageMargins(newPagePrint);
-			arrPages.push(newPagePrint);
-			nCountPages++;
+			if (this._addPrintPage(arrPages, newPagePrint, skipEmptyPages)) {
+				nCountPages++;
+			}
 
 			if (bIsAddOffset) {
-				// Мы еще не дорисовали колонку
+				// We have not finished drawing the column yet
 				colIndex -= 1;
 			} else {
 				nCountOffset = 0;
 			}
 
 			if (colIndex <= range.c2) {
-				// Мы еще не все колонки отрисовали
+				// We have not drawn all the columns yet
 				currentColIndex = colIndex;
 				currentHeight = 0;
 				currentHeightReal = 0;
 			} else {
-				// Мы дорисовали все колонки, нужна новая строка и стартовая колонка
+				// We have finished drawing all the columns, need a new row and the start column
 				currentColIndex = range.c1;
 				currentRowIndex = rowIndex;
 				currentHeight = 0;
@@ -3849,20 +3885,222 @@ function isAllowPasteLink(pastedWb) {
 			}
 
 			if (rowIndex > range.r2) {
-				// Мы вышли, т.к. дошли до конца отрисовки по строкам
+				// We exited since we reached the end of drawing by rows
 				if (colIndex <= range.c2) {
 					currentColIndex = colIndex;
 					currentHeight = 0;
 					currentHeightReal = 0;
 				} else {
-					// Мы дошли до конца отрисовки
+					// We reached the end of drawing
 					currentColIndex = colIndex;
 					currentRowIndex = rowIndex;
 					break;
 				}
 			}
 		}
+
+		if (printDownFirst) {
+			this._orderPrintPages(arrPages, firstPageIndex);
+		}
+		if (isOnlyFirstPage && arrPages.length > firstPageIndex + 1) {
+			arrPages.length = firstPageIndex + 1;
+		}
     };
+
+	// Whether the pages print down, then across like in Excel and LibreOffice Calc (all pages of the first
+	// columns first): unless the sheet asks for across, then down (pageOrder overThenDown). ODF's default
+	// style:print-page-order "ttb" is the same order. calcPagesPrint keeps the sheet's own order, the page
+	// options it gets can be new ones with the default.
+	WorksheetView.prototype._isPrintDownFirst = function (pageSetup) {
+		let pageOrder = null != this.sheetPrintPageOrder ? this.sheetPrintPageOrder : (pageSetup ? pageSetup.pageOrder : null);
+		return AscCommonExcel.ST_PageOrder.overThenDown !== pageOrder;
+	};
+
+	// The pages are laid out across, then down: order the pages added since firstPageIndex down, then across.
+	WorksheetView.prototype._orderPrintPages = function (arrPages, firstPageIndex) {
+		if (arrPages.length - firstPageIndex < 2) {
+			return;
+		}
+		let pages = arrPages.slice(firstPageIndex).map(function (page, index) {
+			return {page: page, index: index};
+		});
+		pages.sort(function (a, b) {
+			let rangeA = a.page.pageRange, rangeB = b.page.pageRange;
+			return (rangeA.c1 - rangeB.c1) || ((a.page.startOffset || 0) - (b.page.startOffset || 0)) ||
+				(rangeA.r1 - rangeB.r1) || (a.index - b.index);
+		});
+		for (let i = 0; i < pages.length; ++i) {
+			arrPages[firstPageIndex + i] = pages[i].page;
+		}
+	};
+
+	// Spreadsheets from OpenDocument files are printed the way LibreOffice Calc prints them: a page
+	// without content is left out (ScDocument::IsPrintEmpty). Excel prints such pages, so the print path
+	// passes skipEmptyPages (see WorkbookView.getSkipEmptyPrintPages) only for workbooks converted from
+	// ODS; page break preview and the page lines always get every page, as in LibreOffice.
+	// Left out pages do not count toward c_kMaxPrintPages; at most c_kMaxPrintPages of them are checked.
+	// Returns true when the page was added.
+	WorksheetView.prototype._addPrintPage = function (arrPages, page, skipEmptyPages) {
+		if (skipEmptyPages && this._isPrintPageEmpty(page.pageRange, skipEmptyPages)) {
+			if (!skipEmptyPages.firstEmptyPage) {
+				skipEmptyPages.firstEmptyPage = page;
+			}
+			if (++skipEmptyPages.skippedCount >= AscCommonExcel.c_kMaxPrintPages) {
+				skipEmptyPages.limitReached = true;
+			}
+			return false;
+		}
+		arrPages.push(page);
+		return true;
+	};
+
+	// A page is empty when its range has no cell with a value or formula (also one with an empty
+	// result), no comment, no sparkline, no border, no drawing object and no text running in from a cell
+	// on its left.
+	// A fill alone does not count, as in LibreOffice.
+	// opt_skipEmptyPages keeps the measured text extents, so that a cell is measured once per layout pass and
+	// not again for every page to its right.
+	WorksheetView.prototype._isPrintPageEmpty = function (range, opt_skipEmptyPages) {
+		let t = this;
+		let ws = this.model;
+		// Only left, right, top and bottom lines count (LibreOffice HasAttrFlags::Lines), no diagonals
+		let hasBorder = function (style) {
+			let border = style && style.border;
+			return !!(border && ((border.l && !border.l.isEmpty()) || (border.r && !border.r.isEmpty()) ||
+				(border.t && !border.t.isEmpty()) || (border.b && !border.b.isEmpty())));
+		};
+
+		let hasContent = ws.getRange3(range.r1, range.c1, range.r2, range.c2)._foreachNoEmpty(function (cell) {
+			if (!cell.isNullText() || hasBorder(cell.getStyle())) {
+				return true;
+			}
+		});
+		if (hasContent) {
+			return false;
+		}
+
+		let c, r, rowHasBorder = false;
+		for (c = range.c1; c <= range.c2; ++c) {
+			let col = ws._getColNoEmpty(c);
+			if (col && hasBorder(col.getStyle())) {
+				return false;
+			}
+		}
+		for (r = range.r1; r <= range.r2 && !rowHasBorder; ++r) {
+			ws._getRowNoEmpty(r, function (row) {
+				rowHasBorder = !!(row && hasBorder(row.getStyle()));
+			});
+		}
+		if (rowHasBorder) {
+			return false;
+		}
+
+		// A merged cell whose value sits outside the page (LibreOffice only looks at merges that start left
+		// of the page and counts them even without a value)
+		let merged = ws.getMergedByRange(range);
+		if (merged && merged.all) {
+			let mergedValue = false;
+			for (let i = 0; i < merged.all.length && !mergedValue; ++i) {
+				let bbox = merged.all[i].bbox;
+				if (bbox) {
+					ws._getCellNoEmpty(bbox.r1, bbox.c1, function (cell) {
+						mergedValue = !!(cell && !cell.isNullText());
+					});
+				}
+			}
+			if (mergedValue) {
+				return false;
+			}
+		}
+
+		let comments = ws.aComments;
+		if (comments) {
+			for (let i = 0; i < comments.length; ++i) {
+				if (null != comments[i].nRow && range.contains(comments[i].nCol, comments[i].nRow)) {
+					return false;
+				}
+			}
+		}
+
+		let sparklineGroups = ws.aSparklineGroups;
+		if (sparklineGroups) {
+			for (let i = 0; i < sparklineGroups.length; ++i) {
+				let sparklines = sparklineGroups[i].arrSparklines;
+				for (let j = 0; sparklines && j < sparklines.length; ++j) {
+					if (sparklines[j].sqRef && range.isIntersect(sparklines[j].sqRef)) {
+						return false;
+					}
+				}
+			}
+		}
+
+		let drawings = ws.Drawings;
+		if (drawings) {
+			for (let i = 0; i < drawings.length; ++i) {
+				let drawing = drawings[i];
+				let from = drawing.from, to = drawing.to;
+				if (drawing.Type !== AscCommon.c_oAscCellAnchorType.cellanchorTwoCell && drawing.boundsFromTo) {
+					from = drawing.boundsFromTo.from;
+					to = drawing.boundsFromTo.to;
+				}
+				if (!from || !to || to.col < from.col || to.row < from.row) {
+					// Unknown extent: keep the page
+					return false;
+				}
+				if (from.col <= range.c2 && to.col >= range.c1 && from.row <= range.r2 && to.row >= range.r1) {
+					return false;
+				}
+			}
+		}
+
+		// Unwrapped text of the last filled cell left of the page may run into it
+		if (range.c1 > 0) {
+			let lastCol = -1, curRow = -1, textFromLeft = false;
+			let textEnds = null;
+			if (opt_skipEmptyPages) {
+				textEnds = opt_skipEmptyPages.textEnds || (opt_skipEmptyPages.textEnds = new Map());
+			}
+			// The last column the unwrapped text of the cell runs into, -1 for none
+			let textEnd = function (col, row) {
+				let key = row * AscCommon.gc_nMaxCol + col;
+				let end = textEnds ? textEnds.get(key) : undefined;
+				if (undefined === end) {
+					let ct = t._addCellTextToCache(col, row, true);
+					end = ct && ct.flags && !ct.flags.isMerged() && !ct.flags.wrapText ? col + ct.sideR : -1;
+					if (textEnds) {
+						textEnds.set(key, end);
+					}
+				}
+				return end;
+			};
+			let checkRow = function () {
+				if (-1 !== lastCol && 0 !== t._getRowHeight(curRow) && textEnd(lastCol, curRow) >= range.c1) {
+					textFromLeft = true;
+				}
+			};
+			ws.getRange3(range.r1, 0, range.r2, range.c1 - 1)._foreachNoEmpty(function (cell) {
+				if (cell.nRow !== curRow) {
+					checkRow();
+					if (textFromLeft) {
+						return true;
+					}
+					curRow = cell.nRow;
+					lastCol = -1;
+				}
+				if (!cell.isEmptyTextString()) {
+					lastCol = cell.nCol;
+				}
+			});
+			if (!textFromLeft) {
+				checkRow();
+			}
+			if (textFromLeft) {
+				return false;
+			}
+		}
+
+		return true;
+	};
 
 	WorksheetView.prototype._checkPrintRange = function (range, doNotRecalc/*, _checkLargeRange*/) {
 		let t = this;
@@ -4041,9 +4279,9 @@ function isAllowPasteLink(pastedWb) {
 		return new AscCommon.CellBase(maxRow, maxCol);
 	};
 
-    WorksheetView.prototype.calcPagesPrint = function (pageOptions, printOnlySelection, indexWorksheet, arrPages, arrRanges, adjustPrint, doNotRecalc) {
+    WorksheetView.prototype.calcPagesPrint = function (pageOptions, printOnlySelection, indexWorksheet, arrPages, arrRanges, adjustPrint, doNotRecalc, skipEmptyPages) {
 		var range, maxCell, t = this;
-		//в опциях может прийти другая область печати. сделано на случай, когда при совместке меняется область в модели
+		// a different print area may arrive in the options. done for the case when the area in the model changes during co-editing
 		var _printArea;
 		if (pageOptions && pageOptions.pageSetup && (pageOptions.pageSetup.printArea || pageOptions.pageSetup.printArea === false) ) {
 			_printArea = pageOptions.pageSetup.printArea;
@@ -4061,6 +4299,9 @@ function isAllowPasteLink(pastedWb) {
 			oldPagePrintOptions = this.model.PagePrintOptions;
 			this.model.PagePrintOptions = pageOptions;
 		}
+		// The page options passed in can be new ones with the default page order: keep the sheet's own
+		this.sheetPrintPageOrder = oldPagePrintOptions && oldPagePrintOptions.pageSetup ?
+			oldPagePrintOptions.pageSetup.pageOrder : null;
 
 		//this.model.PagePrintOptions.pageSetup.scale  = 145;
 
@@ -4072,7 +4313,7 @@ function isAllowPasteLink(pastedWb) {
 			return res && res.length ? res : null;
 		};
 
-		//TODO для печати не нужно учитывать размер группы
+		// TODO for printing, the group size should not be taken into account
 		if(this.groupWidth || this.groupHeight) {
 			this.ignoreGroupSize = true;
 			this._calcHeaderColumnWidth();
@@ -4084,8 +4325,15 @@ function isAllowPasteLink(pastedWb) {
 		var fitToWidth = pageSetup.asc_getFitToWidth();
 		var fitToHeight = pageSetup.asc_getFitToHeight();
 		var _scale = pageSetup.asc_getScale();
+		// Excel prints a chart sheet on one page: its page setup in the file has no fit or scale. A fit or a
+		// scale set in the editor or in the print options wins.
+		var fitChartSheet = !fitToWidth && !fitToHeight && (!_scale || 100 === _scale) && this.model.isChartSheet();
+		if (fitChartSheet) {
+			fitToWidth = 1;
+			fitToHeight = 1;
+		}
 
-		//проверяем, не пришли ли настройки масштабирование, отличные от тех, которые лежат в модели
+		// check whether scaling settings different from those stored in the model have arrived
 		var checkCustomScaleProps = function() {
 			var _res;
 
@@ -4115,7 +4363,7 @@ function isAllowPasteLink(pastedWb) {
 				selection = _arrRanges;
 			}
 			var tempPrintScale;
-			//подменяем scale на временный для печати выделенной области
+			// replace scale with a temporary one for printing the selected area
 			if(fitToWidth || fitToHeight) {
 				tempPrintScale = this.calcPrintScale(fitToWidth, fitToHeight, selection ? selection : true);
 			}
@@ -4134,13 +4382,14 @@ function isAllowPasteLink(pastedWb) {
 					range = new asc_Range(range.c1, range.r1, maxCell.col, maxCell.row);
 				}
 
-				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint);
+				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint, null, null, skipEmptyPages,
+					fitChartSheet);
 			}
 		} else if(printArea && printAreaRanges) {
 
-			//когда printArea мультиселект - при отрисовке областей печати в специальном режиме
-			// необходимо возвращать массив из фрагментов
-			//для этого добавил arrRanges
+			// when printArea is a multi-selection - when drawing print areas in special mode
+			// an array of fragments must be returned
+			// arrRanges was added for this
 			tempPrintScale = checkCustomScaleProps();
 			for(var j = 0; j < printAreaRanges.length; j++) {
 				range = printAreaRanges[j];
@@ -4160,7 +4409,8 @@ function isAllowPasteLink(pastedWb) {
 				}
 
 				let _startPages = arrPages.length;
-				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint, true);
+				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint, true, null, skipEmptyPages,
+					fitChartSheet);
 
 				if(arrRanges) {
 					arrRanges.push({range: range, start: _startPages, end: arrPages.length});
@@ -4171,31 +4421,36 @@ function isAllowPasteLink(pastedWb) {
 			if (!_maxRowCol) {
 				range = new asc_Range(0, 0, this.model.getColsCount() - 1, this.model.getRowsCount() - 1);
 
-				//подменяем scale на временный для печати выделенной области
+				// replace scale with a temporary one for printing the selected area
 				if(_printArea && ignorePrintArea && (fitToWidth || fitToHeight)) {
 					tempPrintScale = this.calcPrintScale(fitToWidth, fitToHeight, null, ignorePrintArea);
 				} else {
 					tempPrintScale = checkCustomScaleProps();
 				}
 
-				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint, null, true);
+				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint, null, true, skipEmptyPages,
+					fitChartSheet);
 			} else {
 				range = new asc_Range(0, 0, _maxRowCol.col, _maxRowCol.row);
 
-				//подменяем scale на временный для печати выделенной области
+				// replace scale with a temporary one for printing the selected area
 				if(_printArea && ignorePrintArea && (fitToWidth || fitToHeight)) {
 					tempPrintScale = this.calcPrintScale(fitToWidth, fitToHeight, null, ignorePrintArea);
 				} else {
 					tempPrintScale = checkCustomScaleProps();
 				}
 
-				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint);
+				// Measure the rows while laying out the pages: a row with an automatic height (wrapped text) gets its
+				// height only when its text is measured, and the data range above is found without measuring.
+				this._calcPagesPrint(range, pageOptions, indexWorksheet, arrPages, tempPrintScale, adjustPrint, null,
+					!doNotRecalc, skipEmptyPages, fitChartSheet);
 			}
 		}
 
 		if(oldPagePrintOptions) {
 			this.model.PagePrintOptions = oldPagePrintOptions;
 		}
+		this.sheetPrintPageOrder = null;
 
 		if(this.groupWidth || this.groupHeight) {
 			this.ignoreGroupSize = false;
@@ -4306,7 +4561,7 @@ function isAllowPasteLink(pastedWb) {
 
 		this.stringRender.fontNeedUpdate = true;
 		if (null === printPagesData) {
-			// Напечатаем пустую страницу
+			// Print an empty page
 			drawingCtx.BeginPage && drawingCtx.BeginPage(c_oAscPrintDefaultSettings.PageWidth, c_oAscPrintDefaultSettings.PageHeight);
 
 			//draw header/footer
@@ -4356,7 +4611,7 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 
-			//TODO для печати не нужно учитывать размер группы
+			// TODO for printing, the group size should not be taken into account
 			if(this.groupWidth || this.groupHeight) {
 				this.ignoreGroupSize = true;
 				this._calcHeaderColumnWidth();
@@ -4371,9 +4626,9 @@ function isAllowPasteLink(pastedWb) {
 			//draw header/footer
 			this.drawHeaderFooter(drawingCtx, printPagesData, indexPrintPage, countPrintPages);
 
-			//отступы с учётом заголовков
+			// margins taking the headers into account
 			let clipLeft, clipTop, clipWidth, clipHeight;
-			//отступы без учёта загаловков
+			// margins without taking the headers into account
 			let clipLeftShape, clipTopShape, clipWidthShape, clipHeightShape;
 
 			let doDraw = function(range, titleWidth, titleHeight) {
@@ -4419,12 +4674,12 @@ function isAllowPasteLink(pastedWb) {
 				let offsetX = t._getColLeft(range.c1) - printPagesData.leftFieldInPx + offsetCols - titleWidth;
 				let offsetY = t._getRowTop(range.r1) - printPagesData.topFieldInPx - titleHeight;
 
-				//TODO необходимо ли подменять visibleRange - в методе _prepareCellTextMetricsCache он может измениться
+				// TODO is it necessary to replace visibleRange - it may change in the _prepareCellTextMetricsCache method
 				let tmpVisibleRange = t.visibleRange;
-				// Сменим visibleRange для прохождения проверок отрисовки
+				// Change visibleRange to pass the drawing checks
 				t.visibleRange = range.clone();
 
-				// Нужно отрисовать заголовки
+				// Need to draw the headers
 				if (printPagesData.pageHeadings) {
 					t._drawColumnHeaders(drawingCtx, range.c1, range.c2, /*style*/ undefined, offsetX,
 						printPagesData.topFieldInPx - t.cellsTop);
@@ -4432,7 +4687,7 @@ function isAllowPasteLink(pastedWb) {
 						printPagesData.leftFieldInPx - t.cellsLeft, offsetY);
 				}
 
-				// Рисуем сетку
+				// Drawing the grid
 				if (printPagesData.pageGridLines) {
 					let vector_koef = AscCommonExcel.vector_koef / t.getZoom();
 					if (AscCommon.AscBrowser.isCustomScaling()) {
@@ -4442,7 +4697,7 @@ function isAllowPasteLink(pastedWb) {
 					printPagesData.pageHeight / vector_koef, printPagesData.scale, !titleHeight, !titleWidth);
 				}
 
-				//TODO временно подменяю scale. пересмотреть! подменять либо всегда, либо флаг добавить.
+				// TODO temporarily replacing scale. Reconsider! Either replace always, or add a flag.
 				let _modelScale, _modelPagesOptions;
 				if(t.model.PagePrintOptions && t.model.PagePrintOptions.pageSetup) {
 					_modelScale = t.model.PagePrintOptions.pageSetup.scale;
@@ -4452,7 +4707,7 @@ function isAllowPasteLink(pastedWb) {
 					t.model.PagePrintOptions = new Asc.asc_CPageOptions(t.model);
 					t.model.PagePrintOptions.pageSetup.scale = printPagesData.scale;
 				}
-				// Отрисовываем ячейки и бордеры
+				// Drawing the cells and borders
 				t._drawCellsAndBorders(drawingCtx, range, offsetX, offsetY);
 				if (_modelPagesOptions) {
 					t.model.PagePrintOptions = _modelPagesOptions;
@@ -4467,7 +4722,7 @@ function isAllowPasteLink(pastedWb) {
 						transformMatrix.sy, transformMatrix.tx, transformMatrix.ty);
 				}
 
-				//Отрисовываем панель группировки по строкам
+				// Drawing the row grouping panel
 				//t._drawGroupData(drawingCtx, null, offsetX, offsetY);
 
 				let drawingPrintOptions = {
@@ -4577,7 +4832,7 @@ function isAllowPasteLink(pastedWb) {
 			let changedCellLeft = cellsLeft - cellsLeft*printScale;
 			let changedCellTop = cellsTop - cellsTop*printScale;
 			let pageWidth, pageHeight;
-			//увеличиваем область клипирования на половину максимального размера бордера - максимально выступающую часть за пределы листа
+			// expand the clipping area by half of the maximum border size - the maximum part protruding beyond the sheet
 			let borderDiff = 2;//Math.ceil(1.5)
 			if(printPagesData.titleRowRange || printPagesData.titleColRange) {
 				if(printPagesData.titleRowRange && printPagesData.titleColRange){
@@ -4639,9 +4894,9 @@ function isAllowPasteLink(pastedWb) {
 
 				doDraw(printPagesData.pageRange, printPagesData.titleWidth/printScale, printPagesData.titleHeight/printScale);
 			} else {
-				//pageClipRectWidth - ширина страницы без учёта измененного(*scale) хеадера - как при 100%
-				//поэтому при расчтетах из него вычетаем размер заголовка как при 100%
-				//смещение слева/сверху рассчитывается с учётом измененной ширины заголовков - поэтому домножаем её на printScale
+				// pageClipRectWidth - page width without the changed (*scale) header - as at 100%
+				// therefore in calculations we subtract the header size as at 100% from it
+				// the left/top offset is calculated taking the changed header width into account - therefore we multiply it by printScale
 
 				clipLeft = printPagesData.pageClipRectLeft - borderDiff;
 				clipTop =  printPagesData.pageClipRectTop - borderDiff;
@@ -4720,7 +4975,7 @@ function isAllowPasteLink(pastedWb) {
 		});
 	};
 
-	//пересчитывать необходимо когда после открытия зашли в настройки печати
+	// recalculation is needed when the print settings were opened after the document was opened
 	WorksheetView.prototype.recalcPrintScale = function () {
 		var pageOptions = this.model.PagePrintOptions;
 		var pageSetup = pageOptions.asc_getPageSetup();
@@ -4741,7 +4996,7 @@ function isAllowPasteLink(pastedWb) {
 			this.lockDraw = realLockDraw;
 		}
 
-		//TODO нужно ли в данном случае лочить?
+		// TODO is locking needed in this case?
 		//this._isLockedLayoutOptions(callback);
 	};
 
@@ -4751,11 +5006,11 @@ function isAllowPasteLink(pastedWb) {
 		//define print scale
 		this._setPrintScale(this.calcPrintScale(width, height));
 
-		//TODO нужно ли в данном случае лочить?
+		// TODO is locking needed in this case?
 		//this._isLockedLayoutOptions(callback);
 	};
 
-	//вызывается из меню при изменении только scale to fit -> width
+	// called from the menu when only scale to fit -> width changes
 	WorksheetView.prototype.fitToWidth = function (val) {
 		//width/height - count of pages
 		//automatic -> width/height = undefined
@@ -4774,11 +5029,11 @@ function isAllowPasteLink(pastedWb) {
 			History.EndTransaction();
 		}
 
-		//TODO нужно ли в данном случае лочить?
+		// TODO is locking needed in this case?
 		//this._isLockedLayoutOptions(callback);
 	};
 
-	//вызывается из меню при изменении только scale to fit -> height
+	// called from the menu when only scale to fit -> height changes
 	WorksheetView.prototype.fitToHeight = function (val) {
 		//width/height - count of pages
 		//automatic -> width/height = undefined
@@ -4797,7 +5052,7 @@ function isAllowPasteLink(pastedWb) {
 			History.EndTransaction();
 		}
 
-		//TODO нужно ли в данном случае лочить?
+		// TODO is locking needed in this case?
 		//this._isLockedLayoutOptions(callback);
 	};
 
@@ -4872,7 +5127,7 @@ function isAllowPasteLink(pastedWb) {
 			History.EndTransaction();
 		}
 
-		//TODO нужно ли в данном случае лочить?
+		// TODO is locking needed in this case?
 		//this._isLockedLayoutOptions(callback);
 	};
 
@@ -4982,7 +5237,7 @@ function isAllowPasteLink(pastedWb) {
 			topFieldInPx += _cellsTop;
 		}
 
-		//TODO при сравнении резальтатов рассчета страниц в зависимости от scale - LO выдаёт похожие результаты, MS - другие. Необходимо пересмотреть!
+		// TODO when comparing page calculation results depending on scale - LO gives similar results, MS gives different ones. Needs to be reconsidered!
 		var pageWidthWithFieldsHeadings = ((pageWidth - pageRightField) / vector_koef - leftFieldInPx) /*/ scale*/;
 		var pageHeightWithFieldsHeadings = ((pageHeight - pageBottomField) / vector_koef - topFieldInPx) /*/ scale*/;
 
@@ -5032,7 +5287,7 @@ function isAllowPasteLink(pastedWb) {
 		if(_selection) {
 			calcScaleByRanges(asc_typeof(_selection) === "object" ? _selection : this._getSelection().ranges);
 		} else {
-			//TODO ignorePrintArea - необходимо протащить флаг!
+			// TODO ignorePrintArea - the flag needs to be passed through!
 			var printArea = !ignorePrintArea && this.model.workbook.getDefinesNames("Print_Area", this.model.getId());
 			var getPrintAreaRanges = function() {
 				var res = false;
@@ -5132,9 +5387,9 @@ function isAllowPasteLink(pastedWb) {
 			return this;
 		}
 		if (this.workbook.printPreviewState && this.workbook.printPreviewState.isStart()) {
-			//только перерисовываю, каждый раз пересчёт - может потребовать много ресурсов
-			//если изменилось количество строк/столбцов со значениями - пересчитываю
-			//пересчёт выполянется когда пришли данные от других пользователей
+			// only redrawing, recalculating every time may require a lot of resources
+			// if the number of rows/columns with values has changed - recalculating
+			// recalculation is performed when data from other users arrives
 			return;
 		}
 		if (this.workbook.Api.isEyedropperStarted()) {
@@ -5298,7 +5553,7 @@ function isAllowPasteLink(pastedWb) {
           .fill();
     };
 
-    /** Рисует заголовки видимых колонок */
+    /** Draws the headers of the visible columns */
     WorksheetView.prototype._drawColumnHeaders = function (drawingCtx, start, end, style, offsetXForDraw, offsetYForDraw) {
           if (!drawingCtx && false === this.model.getSheetView().asc_getShowRowColHeaders()) {
               return;
@@ -5356,7 +5611,7 @@ function isAllowPasteLink(pastedWb) {
             this._RemoveClipRect(ctx);
       };
 
-    /** Рисует заголовки видимых строк */
+    /** Draws the headers of the visible rows */
     WorksheetView.prototype._drawRowHeaders = function (drawingCtx, start, end, style, offsetXForDraw, offsetYForDraw) {
         if (!drawingCtx && false === this.model.getSheetView().asc_getShowRowColHeaders()) {
             return;
@@ -5407,18 +5662,18 @@ function isAllowPasteLink(pastedWb) {
     };
 
     /**
-     * Рисует заголовок, принимает координаты и размеры в px
+     * Draws a header, takes coordinates and sizes in px
      * @param {DrawingContext} drawingCtx
-     * @param {Number} x  Координата левого угла в px
-     * @param {Number} y  Координата левого угла в px
-     * @param {Number} w  Ширина в px
-     * @param {Number} h  Высота в px
-     * @param {Number} style  Стиль заголовка (kHeaderDefault, kHeaderActive, kHeaderHighlighted)
-     * @param {Boolean} isColHeader  Тип заголовка: true - колонка, false - строка
-     * @param {Number} index  Индекс столбца/строки или -1
+     * @param {Number} x  X coordinate of the left corner in px
+     * @param {Number} y  Y coordinate of the left corner in px
+     * @param {Number} w  Width in px
+     * @param {Number} h  Height in px
+     * @param {Number} style  Header style (kHeaderDefault, kHeaderActive, kHeaderHighlighted)
+     * @param {Boolean} isColHeader  Header type: true - column, false - row
+     * @param {Number} index  Column/row index or -1
      */
     WorksheetView.prototype._drawHeader = function (drawingCtx, x, y, w, h, style, isColHeader, index) {
-        // Для отрисовки невидимого столбца/строки
+        // For drawing an invisible column/row
         var isZeroHeader = false;
         if (-1 !== index) {
             if (isColHeader) {
@@ -5426,17 +5681,17 @@ function isAllowPasteLink(pastedWb) {
                     if (style !== kHeaderDefault) {
                         return;
                     }
-                    // Это невидимый столбец
+                    // This is an invisible column
                     isZeroHeader = true;
-                    // Отрисуем только границу
+                    // Draw only the border
                     w = 1;
-                    // Возможно мы уже рисовали границу невидимого столбца (для последовательности невидимых)
+                    // Perhaps we have already drawn the border of the invisible column (for a sequence of invisible ones)
                     if (0 < index && 0 === this._getColumnWidth(index - 1)) {
-                        // Мы уже нарисовали border для невидимой границы
+                        // We have already drawn the border for the invisible border
                         return;
                     }
                 } else if (0 < index && 0 === this._getColumnWidth(index - 1)) {
-                    // Мы уже нарисовали border для невидимой границы (поэтому нужно чуть меньше рисовать для соседнего столбца)
+                    // We have already drawn the border for the invisible border (so we need to draw a bit less for the neighboring column)
                     w -= 1;
                     x += 1;
                 }
@@ -5445,25 +5700,25 @@ function isAllowPasteLink(pastedWb) {
                     if (style !== kHeaderDefault) {
                         return;
                     }
-                    // Это невидимая строка
+                    // This is an invisible row
                     isZeroHeader = true;
-                    // Отрисуем только границу
+                    // Draw only the border
                     h = 1;
-                    // Возможно мы уже рисовали границу невидимой строки (для последовательности невидимых)
+                    // Perhaps we have already drawn the border of the invisible row (for a sequence of invisible ones)
                     if (0 < index && 0 === this._getRowHeight(index - 1)) {
-                        // Мы уже нарисовали border для невидимой границы
+                        // We have already drawn the border for the invisible border
                         return;
                     }
                 } else if (0 < index && 0 === this._getRowHeight(index - 1)) {
-                    // Мы уже нарисовали border для невидимой границы (поэтому нужно чуть меньше рисовать для соседней строки)
+                    // We have already drawn the border for the invisible border (so we need to draw a bit less for the neighboring row)
                     h -= 1;
                     y += 1;
                 }
             }
         }
 	
-		//TODO во время печати едиственный флаг usePrintScale выставляется в true, использую здесь именно его
-		//в дальнейшем необходимо его изменить/переименовать
+		// TODO during printing, the only flag usePrintScale is set to true, using exactly it here
+		// it needs to be changed/renamed in the future
 		var isPrint = this.usePrintScale;
 		var isFiltering = false;
 		if (!isPrint && !isColHeader) {
@@ -5480,7 +5735,7 @@ function isAllowPasteLink(pastedWb) {
         var y2 = y + h;
         var x2WithoutBorder = x2 - gridlineSize;
 
-        // background только для видимых
+        // background only for the visible ones
         if (!isZeroHeader) {
             // draw background
             ctx.setFillStyle(backgroundColor);
@@ -5584,7 +5839,7 @@ function isAllowPasteLink(pastedWb) {
 		ctx.stroke();
 
 
-        // Для невидимых кроме border-а ничего не рисуем
+        // For invisible ones we draw nothing except the border
         if (isZeroHeader || -1 === index) {
             return;
         }
@@ -5614,7 +5869,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
 	WorksheetView.prototype.drawHeaderFooter = function (drawingCtx, printPagesData, indexPrintPage, countPrintPages) {
-		//odd - нечетные страницы, even - четные. в случае если флаг differentOddEven не выставлен, используем odd
+		// odd - odd pages, even - even pages. if the differentOddEven flag is not set, we use odd
 
 		if(!printPagesData) {
 			return;
@@ -5626,7 +5881,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		//new CHeaderFooter();
-		//при печати берём колонтитул либо из настроек печати(если есть), либо из модели 
+		// when printing we take the header/footer either from the print settings (if present), or from the model 
 		var printPreview = this.workbook.printPreviewState;
 		var pageOptionsMap = printPreview && printPreview.advancedOptions && printPreview.advancedOptions.pageOptionsMap;
 		var opt_headerFooter = pageOptionsMap && pageOptionsMap[this.model.index] && pageOptionsMap[this.model.index].pageSetup && pageOptionsMap[this.model.index].pageSetup.getPreviewHeaderFooter();
@@ -5682,14 +5937,21 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 
-	/** Рисует текст ячейки */
+	WorksheetView.prototype._getHeaderFooterPrintScale = function (printPagesData, headerFooter) {
+		let scaleWithDoc = headerFooter.getScaleWithDoc();
+		scaleWithDoc = scaleWithDoc === null || scaleWithDoc === true;
+		// Excel sizes a chart sheet's chart to the page, its header and footer keep their size
+		if (!scaleWithDoc || (printPagesData && printPagesData.fitChartSheet)) {
+			return 1;
+		}
+		return printPagesData ? printPagesData.scale : this.getPrintScale();
+	};
+
+	/** Draws the cell text */
 	WorksheetView.prototype._drawHeaderFooter = function (drawingCtx, printPagesData, headerFooterData, indexPrintPage, countPrintPages, bFooter, opt_headerFooter) {
 		const t = this;
-		const _printScale = printPagesData ? printPagesData.scale : this.getPrintScale();
 		const hF = opt_headerFooter ? opt_headerFooter : this.model.headerFooter;
-		let scaleWithDoc = hF.getScaleWithDoc();
-		scaleWithDoc =  scaleWithDoc === null || scaleWithDoc === true;
-		let printScale = scaleWithDoc ? _printScale : 1;
+		let printScale = this._getHeaderFooterPrintScale(printPagesData, hF);
 
 		const headerFooterParser = headerFooterData && headerFooterData.parser;
 
@@ -5697,8 +5959,8 @@ function isAllowPasteLink(pastedWb) {
 		const width = printPagesData.pageWidth;
 		const height = printPagesData.pageHeight;
 
-		//это стандартный маргин для случая, если alignWithMargins = true
-		//TODO необходимо перепроверить размер маргина
+		// this is the standard margin for the case when alignWithMargins = true
+		// TODO the margin size needs to be double-checked
 		const defaultMargin = 17.8;
 		const alignWithMargins = hF.getAlignWithMargins();
 		const left =  alignWithMargins ? margins.left : defaultMargin;
@@ -5908,7 +6170,7 @@ function isAllowPasteLink(pastedWb) {
         }
         if (0 !== cFrozen) {
             offsetX = this._getOffsetX(0, true);
-            // Почистим для pane
+            // Clear for the pane
             colStart = Math.max(0, colStart);
             colEnd = Math.min(cFrozen, colEnd);
 			l = this._getColLeft(colStart) - offsetX;
@@ -5956,7 +6218,7 @@ function isAllowPasteLink(pastedWb) {
         }
         if (0 !== rFrozen) {
             offsetY = this._getOffsetY(0, true);
-            // Почистим для pane
+            // Clear for the pane
             rowStart = Math.max(0, rowStart);
             rowEnd = Math.min(rFrozen, rowEnd);
 			t = this._getRowTop(rowStart) - offsetY;
@@ -5975,22 +6237,22 @@ function isAllowPasteLink(pastedWb) {
           this.headersHeight);
     };
 
-	/** Рисует сетку таблицы */
+	/** Draws the table grid */
 	WorksheetView.prototype._drawGrid = function (drawingCtx, range, leftFieldInPx, topFieldInPx, width, height, printScale, needDrawFirstHLine, needDrawFirstVLine) {
-		//отрисовку для режима предварительного просмотра страниц
-		//добавлено сюда потому что отрисовка проиходит одновеременно с отрисовкой сетки
-		//и отрисовка происходит в два этапа - сначала текст - до линий сетки, потом линии печати - после линий сетки
-		//поэтому рассчет делаю 1 раз
+		// drawing for the page preview mode
+		// added here because the drawing happens simultaneously with the grid drawing
+		// and the drawing happens in two stages - first the text, before the grid lines, then the print lines, after the grid lines
+		// therefore the calculation is done once
 		if (this.isPageBreakPreview() && !this.pagesModeData) {
 			this.pagesModeData = this._getPagesModeData(range);
 		}
 
-		// Возможно сетку не нужно рисовать (при печати свои проверки)
+		// Perhaps the grid does not need to be drawn (printing has its own checks)
 		if (!drawingCtx && false === this.model.getSheetView().asc_getShowGridLines()) {
 			return;
 		}
 
-		//needDrawFirstVLine, needDrawFirstHLine - добавляю два аргумета, в дальнейшем их убрать и при отрисовке на печать всегда рисовать первый бордер(за исключением когда заголовки применены)
+		// needDrawFirstVLine, needDrawFirstHLine - adding two arguments, to be removed later and the first border always drawn when printing (except when headers are applied)
 
 		if (range === undefined) {
 			range = this.visibleRange;
@@ -6031,7 +6293,7 @@ function isAllowPasteLink(pastedWb) {
 			this._fillRect(ctx, x1, y1, x2 - x1, y2 - y1);
 		}
 
-		//рисуем текст для преварительного просмотра
+		// drawing the text for the preview
 		//this._drawPageBreakPreviewText(drawingCtx, range, leftFieldInPx, topFieldInPx, width, height);
 
 		ctx.setStrokeStyle(this.settings.cells.defaultState.border)
@@ -6432,13 +6694,13 @@ function isAllowPasteLink(pastedWb) {
 		}
 	};
 
-    /** Рисует спарклайны */
+    /** Draws sparklines */
     WorksheetView.prototype._drawSparklines = function(drawingCtx, range, offsetX, offsetY) {
 		this.objectRender.drawSparkLineGroups(drawingCtx || this.drawingCtx, this.model.aSparklineGroups, range,
 			offsetX * asc_getcvt(0, 3, this._getPPIX()), offsetY * asc_getcvt(0, 3, this._getPPIX()));
     };
 
-    /** Рисует фон ячеек в строке */
+    /** Draws the background of the cells in a row */
     WorksheetView.prototype._drawRowBG = function (drawingCtx, row, colStart, colEnd, offsetX, offsetY, mergedCells, mc, cfIterator) {
 		var height = this._getRowHeight(row);
 		if (0 === height && mergedCells) {
@@ -6456,7 +6718,7 @@ function isAllowPasteLink(pastedWb) {
 				continue;
 			}
 
-			// ToDo подумать, может стоит не брать ячейку из модели (а брать из кеш-а)
+			// ToDo think about it, maybe we should not take the cell from the model (but take it from the cache)
 			var c = this._getVisibleCell(col, row);
 			//***searchEngine
 			var findFillColor = this.handlers.trigger('selectSearchingResults') && undefined !== this.workbook.inFindResults(this, row, col)/*this.model.inFindResults(row, col)*/ ? this.settings.findFillColor : null;
@@ -6489,8 +6751,8 @@ function isAllowPasteLink(pastedWb) {
 			}
 
 			if (findFillColor || hasFill || mc) {
-				// ToDo не отрисовываем заливку границ от ячеек c заливкой, которые находятся правее и ниже
-				//  отрисовываемого диапазона. Но по факту проблем быть не должно.
+				// ToDo we do not draw the border fill from cells with a fill that are located to the right and below
+				//  the range being drawn. But in fact there should be no problems.
 				var fillGrid = findFillColor || hasFill;
 				findFillColor = findFillColor || (!hasFill && mc && this.settings.cells.defaultState.background);
 
@@ -6795,7 +7057,7 @@ function isAllowPasteLink(pastedWb) {
 		return oRuleElement.ShowValue;
 	};
 
-	/** Рисует текст ячейки */
+	/** Draws the cell text */
 	WorksheetView.prototype._drawCellText = function (drawingCtx, cfIterator, col, row, colStart, colEnd, offsetX, offsetY) {
 		var ct = this._getCellTextCache(col, row);
 		if (!ct) {
@@ -6892,13 +7154,13 @@ function isAllowPasteLink(pastedWb) {
 			this.stringRender.fontNeedUpdate = true;
 
 			if (90 === ct.angle || -90 === ct.angle) {
-				// клип по ячейке
+				// clip by cell
 				if (!isMerged) {
 					this._AddClipRect(ctx, xb1, yb1, wb, hb, true);
 					clipUse = true;
 				}
 			} else {
-				// клип по строке
+				// clip by row
 				if (!isMerged) {
 					this._AddClipRect(ctx, 0, y1, this.drawingCtx.getWidth(), h);
 					clipUse = true;
@@ -6941,8 +7203,8 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 
-			//если ранее выставлена матрица трансформации, например, в случае когда задан масштаб печати
-			//необходимо перемножить на новую матрицу, а в конце вернуть начальную
+			// if a transformation matrix was set earlier, for example when the print scale is set
+			// it must be multiplied by the new matrix, and at the end the original one returned
 			var transformMatrix;
 			if (_printScale !== 1 && drawingCtx && drawingCtx.Transform) {
 				transformMatrix = drawingCtx.Transform.CreateDublicate();
@@ -7002,11 +7264,15 @@ function isAllowPasteLink(pastedWb) {
 			if (clipUse) {
 				this._RemoveClipRect(ctx);
 			}
+		} else if (this._isCheckboxCell(c)) {
+			this._AddClipRect(ctx, x1, y1, w, h);
+			this._drawCellCheckbox(ctx, c, col, row, offsetX, offsetY);
+			this._RemoveClipRect(ctx);
 		} else {
 			this._AddClipRect(ctx, x1, y1, w, h);
 			if (this._getCellCF(cfIterator, c, row, col, Asc.ECfType.iconSet) /*&& AscCommon.align_Left === ct.cellHA*/) {
 				var iconSize = AscCommon.AscBrowser.convertToRetinaValue(getCFIconSize(font.getSize()) * this.getZoom(), true);
-				//TODO оставляю отступ 0, пересмотреть!
+				// TODO leaving the indent at 0, reconsider!
 				var indentIcon = 0;
 				if (AscCommon.align_Left === ct.cellHA) {
 					textX += iconSize;
@@ -7046,7 +7312,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 
-		//внутреннии ссылки не добавляю, мс аналогично работает
+		// internal links are not added, ms works the same way
 		if (drawingCtx && drawingCtx.DocumentRenderer && drawingCtx.DocumentRenderer.AddHyperlink /*&& drawingCtx.DocumentRenderer.AddLink*/) {
 			var oHyperlink = this.model.getHyperlinkByCell(row, col);
 			if (oHyperlink && oHyperlink.Hyperlink) {
@@ -7058,6 +7324,162 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		return null;
+	};
+
+	WorksheetView.prototype._isCheckboxCell = function (c) {
+		// c comes from _getVisibleCell (getCell3 -> getRange3), i.e. a Range, not a Cell:
+		// use the Range compiled-style accessor (getXfs(true)), not Cell.getCompiledStyle.
+		if (!c || CellValueType.Bool !== c.getType()) {
+			return false;
+		}
+		var xfs = c.getXfs(true);
+		return !!(xfs && xfs.checkbox);
+	};
+
+	WorksheetView.prototype._getCheckboxRect = function (col, row, offsetX, offsetY) {
+		var ct = this._getCellTextCache(col, row);
+		if (!ct || ct.angle) {
+			return null;
+		}
+
+		var isMerged = ct.flags.isMerged(), range;
+		var rowB = row, colR = col;
+		if (isMerged) {
+			range = ct.flags.merged;
+			if (col !== range.c1 || row !== range.r1) {
+				return null;
+			}
+			colR = Math.min(range.c2, this.nColsCount - 1);
+			rowB = Math.min(range.r2, this.nRowsCount - 1);
+		}
+
+		var y1 = this._getRowTop(row) - offsetY;
+		var h = this._getRowTop(rowB + 1) - offsetY - y1;
+		var bl = y1 + h - Asc.round(
+			(isMerged ? (ct.metrics.height - ct.metrics.baseline) : this._getRowDescender(rowB)) * this.getZoom());
+		var x1ct = this._getColLeft(col) - offsetX;
+		var x2ct = isMerged ? (this._getColLeft(colR + 1) - offsetX - gridlineSize) :
+			(x1ct + this._getColumnWidth(col) - gridlineSize);
+
+		var textH = ct.metrics.height * this.getZoom();
+		var side = Math.max(5, Math.min(Asc.round(textH * 0.7), h - 2));
+		var bx;
+		if (AscCommon.align_Center === ct.cellHA || AscCommon.align_Distributed === ct.cellHA) {
+			// x2ct is the right gridline, so the cell interior is x1ct..x2ct-1;
+			// _calcTextHorizPos counts the gridline and ends up 1px to the right.
+			bx = x1ct + Math.floor((x2ct - x1ct - side) / 2);
+		} else {
+			bx = this._calcTextHorizPos(x1ct, x2ct, {width: side}, ct.cellHA, true);
+		}
+		var by;
+		if (Asc.c_oAscVAlign.Top === ct.cellVA) {
+			by = this._calcTextVertPos(y1, h, bl, ct.metrics, ct.cellVA) + Asc.round((textH - side) / 2);
+		} else {
+			// Bottom is the default vertical alignment, so a checkbox would sit on the
+			// bottom edge of any taller row; center it in the cell instead.
+			by = y1 + Asc.round((h - gridlineSize - side) / 2);
+		}
+
+		return {x: bx, y: by, side: side};
+	};
+
+	var kCheckboxCheckedFill = new CColor(33, 115, 70);
+	var kCheckboxCheckMark = new CColor(255, 255, 255);
+
+	WorksheetView.prototype._drawCellCheckbox = function (ctx, c, col, row, offsetX, offsetY) {
+		var rect = this._getCheckboxRect(col, row, offsetX, offsetY);
+		if (!rect) {
+			return;
+		}
+
+		var checked = 1 === c.getNumberValue();
+		var lineW = Math.max(1, Asc.round(rect.side / 9));
+
+		if (checked) {
+			ctx.setFillStyle(kCheckboxCheckedFill);
+			this._fillRect(ctx, rect.x, rect.y, rect.side, rect.side);
+
+			ctx.beginPath();
+			ctx.setLineWidth(lineW);
+			ctx.setStrokeStyle(kCheckboxCheckMark);
+			this._moveTo(ctx, rect.x + 0.22 * rect.side, rect.y + 0.55 * rect.side);
+			this._lineTo(ctx, rect.x + 0.42 * rect.side, rect.y + 0.74 * rect.side);
+			this._lineTo(ctx, rect.x + 0.78 * rect.side, rect.y + 0.3 * rect.side);
+			ctx.stroke();
+		} else {
+			// Draw the border as four filled bars inside the box so it covers exactly
+			// the same pixels as the checked state; a stroked rect is shifted by the
+			// half-pixel alignment in DrawingContext.strokeRect.
+			ctx.setFillStyle(this.settings.cells.defaultState.border);
+			this._fillRect(ctx, rect.x, rect.y, rect.side, lineW);
+			this._fillRect(ctx, rect.x, rect.y + rect.side - lineW, rect.side, lineW);
+			this._fillRect(ctx, rect.x, rect.y, lineW, rect.side);
+			this._fillRect(ctx, rect.x + rect.side - lineW, rect.y, lineW, rect.side);
+		}
+	};
+
+	WorksheetView.prototype._hitCheckboxCell = function (x, y, col, row) {
+		var merged = this.model.getMergedByCell(row, col);
+		if (merged) {
+			col = merged.c1;
+			row = merged.r1;
+		}
+		var c = this._getVisibleCell(col, row);
+		if (!this._isCheckboxCell(c) || c.isFormula()) {
+			return false;
+		}
+		var rect = this._getCheckboxRect(col, row, 0, 0);
+		return !!rect && x >= rect.x && x <= rect.x + rect.side && y >= rect.y && y <= rect.y + rect.side;
+	};
+
+	WorksheetView.prototype.toggleCheckbox = function (col, row) {
+		var t = this;
+		if (!this.workbook.canEdit()) {
+			return false;
+		}
+		var merged = this.model.getMergedByCell(row, col);
+		if (merged) {
+			col = merged.c1;
+			row = merged.r1;
+		}
+		var c = this._getVisibleCell(col, row);
+		if (!this._isCheckboxCell(c) || c.isFormula()) {
+			return false;
+		}
+		var checked = 1 === c.getNumberValue();
+		var range = merged || new asc_Range(col, row, col, row);
+		if (this.model.isIntersectionOtherUserProtectedRanges(range)) {
+			this.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.ProtectedRangeByOtherUser, c_oAscError.Level.NoCritical);
+			return true;
+		}
+		this.checkProtectRangeOnEdit([range], function (isSuccess) {
+			if (isSuccess) {
+				t._isLockedCells(range, null, doToggle);
+			}
+		});
+		return true;
+
+		function doToggle(success) {
+			if (!success) {
+				return;
+			}
+			var oCellValue = new AscCommonExcel.CCellValue();
+			oCellValue.type = CellValueType.Bool;
+			oCellValue.number = checked ? 0 : 1;
+			t.model.getRange3(row, col, row, col).setValueData(
+				new AscCommonExcel.UndoRedoData_CellValueData(null, oCellValue));
+			t._updateRange(range);
+			t.draw();
+		}
+	};
+
+	WorksheetView.prototype.toggleActiveCellCheckbox = function () {
+		var activeCell = this.model.getSelection().activeCell;
+		var c = this._getVisibleCell(activeCell.col, activeCell.row);
+		if (!this._isCheckboxCell(c) || c.isFormula()) {
+			return false;
+		}
+		return this.toggleCheckbox(activeCell.col, activeCell.row);
 	};
 
 	WorksheetView.prototype._drawPageBreakPreviewLines = function () {
@@ -7077,7 +7499,7 @@ function isAllowPasteLink(pastedWb) {
 		const widthLine = 3;
 
 		let allPagesRange;
-		//рисуем страницы
+		// drawing the pages
 		if(printPages && printPages.length) {
 			for (let i = 0; i < printRanges.length; i++) {
 				let oPrintRange = printRanges[i];
@@ -7602,7 +8024,7 @@ function isAllowPasteLink(pastedWb) {
 			var needWidth = width / kf;
 			var needHeight = height / kf;
 
-			//TODO максмальный размер выбрал произвольно. изменить! + оптимизировать алгоритм по равенству
+			// TODO the maximum size was chosen arbitrarily. Change! + optimize the equality algorithm
 			var font = new AscCommonExcel.Font();
 			font.fn = "Arial";
 			var str;
@@ -7663,7 +8085,7 @@ function isAllowPasteLink(pastedWb) {
 				var centerX = this._getColLeft(pageRange.c1) + (widthPage) / 2 - offsetX;
 				var centerY = this._getRowTop(pageRange.r1) + (heightPage) / 2 - offsetY;
 
-				//TODO подобрать такой размер шрифта, чтобы у текста была нужная нам ширина(1/3 от ширины страницы)
+				// TODO pick a font size such that the text has the width we need (1/3 of the page width)
 				var font = new AscCommonExcel.Font();
 				font.fn = "Arial";
 				font.fs = getOptimalFontSize(widthPage, heightPage);
@@ -7724,7 +8146,7 @@ function isAllowPasteLink(pastedWb) {
 		return {printPages: res, printRanges: printRanges && printRanges.length ? printRanges : null};
 	};
 
-    /** Удаляет вертикальные границы ячейки, если текст выходит за границы и соседние ячейки пусты */
+    /** Removes the vertical borders of the cell if the text goes beyond the boundaries and the neighboring cells are empty */
     WorksheetView.prototype._eraseCellRightBorder = function ( drawingCtx, colBeg, colEnd, row, offsetX, offsetY ) {
         if ( colBeg >= colEnd ) {
             return;
@@ -7750,13 +8172,13 @@ function isAllowPasteLink(pastedWb) {
         }
     };
 
-	/** Рисует рамки для ячеек */
+	/** Draws borders for cells */
 	WorksheetView.prototype._drawCellsBorders = function (drawingCtx, range, offsetX, offsetY, mergedCells) {
-		//TODO: использовать стили линий при рисовании границ
+		// TODO: use line styles when drawing borders
 		var t = this;
 		var ctx = drawingCtx || this.drawingCtx;
 
-		var objectMergedCells = {}; // Двумерный map вида строка-колонка {1: {1: range, 4: range}}
+		var objectMergedCells = {}; // Two-dimensional map of the form row-column {1: {1: range, 4: range}}
 		var h, w, i, mergeCellInfo, startCol, endRow, endCol, col, row;
 		for (i in mergedCells) {
 			mergeCellInfo = mergedCells[i];
@@ -7778,7 +8200,7 @@ function isAllowPasteLink(pastedWb) {
 			if (val < 1) {
 				return val;
 			}
-			//учитываю здесь только зум масштабирования
+			// here only the zoom scale is taken into account
 			return t.workbook.printPreviewState && t.workbook.printPreviewState.isStart() ? Math.max(Asc.round(val * zoom), 1) : val;
 		};
 
@@ -7831,7 +8253,7 @@ function isAllowPasteLink(pastedWb) {
 
 			var bw = zoomPrintPreviewCorrect(border.w);
 
-			// ToDo переделать рассчет
+			// ToDo redo the calculation
 			var tbw = zoomPrintPreviewCorrect(t._calcMaxBorderWidth(borderLeftObject && borderLeftObject.getTopBorder(),
 				borderRightObject && borderRightObject.getTopBorder())); // top border width
 			var bbw = zoomPrintPreviewCorrect(t._calcMaxBorderWidth(borderLeftObject && borderLeftObject.getBottomBorder(),
@@ -7852,7 +8274,7 @@ function isAllowPasteLink(pastedWb) {
 			if (border && border.w > 0) {
 				var bw = zoomPrintPreviewCorrect(border.w);
 
-				// ToDo переделать рассчет
+				// ToDo redo the calculation
 				var lbw = zoomPrintPreviewCorrect(t._calcMaxBorderWidth(borderTopObject && borderTopObject.getLeftBorder(),
 					borderBottomObject && borderBottomObject.getLeftBorder()));
 				var rbw = zoomPrintPreviewCorrect(t._calcMaxBorderWidth(borderTopObject && borderTopObject.getRightBorder(),
@@ -7886,11 +8308,11 @@ function isAllowPasteLink(pastedWb) {
 		bCur = bPrev = bNext = bTopCur = bTopNext = bBotCur = bBotNext = null;
 		row = range.r1 - 1;
 		var prevCol = range.c1 - 1;
-		// Определим первую колонку (т.к. могут быть скрытые колонки)
+		// Determine the first column (since there may be hidden columns)
 		while (0 <= prevCol && 0 === this._getColumnWidth(prevCol))
 			--prevCol;
 
-		// Сначала пройдемся по верхней строке (над отрисовываемым диапазоном)
+		// First go through the top row (above the range being drawn)
 		while (0 <= row) {
 			if (this._getRowHeight(row) > 0) {
 				objMCPrevRow = objectMergedCells[row];
@@ -7915,7 +8337,7 @@ function isAllowPasteLink(pastedWb) {
 			if (0 === h) {
 				continue;
 			}
-			// Нужно отсеять пустые снизу
+			// Need to filter out those empty at the bottom
 			for (; nextRow <= range.r2 && nextRow < t.nRowsCount; ++nextRow) {
 				if (0 < this._getRowHeight(nextRow)) {
 					break;
@@ -7923,7 +8345,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 
 			var isFirstRowTmp = isFirstRow, isLastRow = nextRow > range.r2 || nextRow >= t.nRowsCount;
-			isFirstRow = false; // Это уже не первая строка (определяем не по совпадению с range.r1, а по видимости)
+			isFirstRow = false; // This is no longer the first row (determined not by matching range.r1, but by visibility)
 
 			objMCRow = isFirstRowTmp ? objectMergedCells[row] : objMCNextRow;
 			objMCNextRow = objectMergedCells[nextRow];
@@ -7939,7 +8361,7 @@ function isAllowPasteLink(pastedWb) {
 				if (0 === w) {
 					continue;
 				}
-				// Нужно отсеять пустые справа
+				// Need to filter out those empty on the right
 				for (; nextCol <= range.c2 && nextCol < t.nColsCount; ++nextCol) {
 					if (0 < this._getColumnWidth(nextCol)) {
 						break;
@@ -7947,7 +8369,7 @@ function isAllowPasteLink(pastedWb) {
 				}
 
 				var isFirstColTmp = isFirstCol, isLastCol = nextCol > range.c2 || nextCol >= t.nColsCount;
-				isFirstCol = false; // Это уже не первая колонка (определяем не по совпадению с range.c1, а по видимости)
+				isFirstCol = false; // This is no longer the first column (determined not by matching range.c1, but by visibility)
 
 				mc = objMCRow ? objMCRow[col] : null;
 
@@ -8022,24 +8444,24 @@ function isAllowPasteLink(pastedWb) {
 				// draw left border
 				if (isFirstColTmp && !t._isLeftBorderErased(col, rowCache)) {
 					drawVerticalBorder(bPrev, bCur, x1 - gridlineSize, y1, y2);
-					// Если мы в печати и печатаем первый столбец, то нужно напечатать бордеры
+					// If we are printing and printing the first column, we need to print the borders
 //						if (lb.w >= 1 && drawingCtx && 0 === col) {
-					// Иначе они будут не такой ширины
-					// ToDo посмотреть что с этим ? в печати будет обрезка
+					// Otherwise they will not be of the same width
+					// ToDo look at what is going on with this ? there will be clipping when printing
 //							drawVerticalBorder(lb, tb, tbPrev, bb, bbPrev, x1, y1, y2);
 //						}
 				}
 				// draw right border
-				//если пустая является частью мерженной ячейки, то её бордер может потеряться,  nextCol === mc.c2 + 1 - условие для этого
+				// if an empty cell is part of a merged cell, its border may be lost, nextCol === mc.c2 + 1 - the condition for this
 				if ((!mc || col === mc.c2 || nextCol === mc.c2 + 1) && !t._isRightBorderErased(col, rowCache)) {
 					drawVerticalBorder(bCur, bNext, x2, y1, y2);
 				}
 				// draw top border
 				if (isFirstRowTmp) {
 					drawHorizontalBorder(bTopCur, bCur, x1, y1 - gridlineSize, x2);
-					// Если мы в печати и печатаем первую строку, то нужно напечатать бордеры
+					// If we are printing and printing the first row, we need to print the borders
 //						if (tb.w > 0 && drawingCtx && 0 === row) {
-					// ToDo посмотреть что с этим ? в печати будет обрезка
+					// ToDo look at what is going on with this ? there will be clipping when printing
 //							drawHorizontalBorder.call(this, tb, lb, lbPrev, rb, rbPrev, x1, y1, x2);
 //						}
 				}
@@ -8051,7 +8473,7 @@ function isAllowPasteLink(pastedWb) {
 				if (0 === w) {
 					continue;
 				}
-				// Нужно отсеять пустые справа
+				// Need to filter out those empty on the right
 				for (; nextCol <= range.c2 && nextCol < t.nColsCount; ++nextCol) {
 					if (0 < this._getColumnWidth(nextCol)) {
 						break;
@@ -8059,7 +8481,7 @@ function isAllowPasteLink(pastedWb) {
 				}
 
 				var isFirstColTmp = isFirstCol, isLastCol = nextCol > range.c2 || nextCol >= t.nColsCount;
-				isFirstCol = false; // Это уже не первая колонка (определяем не по совпадению с range.c1, а по видимости)
+				isFirstCol = false; // This is no longer the first column (determined not by matching range.c1, but by visibility)
 
 				mc = objMCRow ? objMCRow[col] : null;
 
@@ -8117,7 +8539,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 	};
 
-    /** Рисует закрепленные области областей */
+    /** Draws the frozen areas */
     WorksheetView.prototype._drawFrozenPane = function ( noCells ) {
         if ( this.topLeftFrozenCell ) {
             var row = this.topLeftFrozenCell.getRow0();
@@ -8189,9 +8611,9 @@ function isAllowPasteLink(pastedWb) {
 		return this._getColLeft(nCol != null ? nCol : this.visibleRange.c1) - this.cellsLeft + scrollCorrect;
 	};
 
-	/** Рисует закрепление областей */
+	/** Draws the pane freezing */
 	WorksheetView.prototype._drawFrozenPaneLines = function (drawingCtx) {
-		// Возможно стоит отрисовывать на overlay, а не на основной канве
+		// Perhaps we should draw on the overlay rather than on the main canvas
 		var ctx = drawingCtx || this.drawingCtx;
 		var lockInfo = this.collaborativeEditing.getLockInfo(c_oAscLockTypeElem.Object, null, this.model.getId(),
 			AscCommonExcel.c_oAscLockNameFrozenPane);
@@ -8358,7 +8780,7 @@ function isAllowPasteLink(pastedWb) {
         this._isLockedFrozenPane( onChangeFrozenCallback );
     };
 
-	/** Для api закрепленных областей */
+	/** For the frozen panes api */
 	WorksheetView.prototype.freezePane = function (type, c, r) {
 		var t = this;
 		var activeCell = this.model.selectionRange.activeCell.clone();
@@ -8429,12 +8851,12 @@ function isAllowPasteLink(pastedWb) {
           this.model.getId(), null, oData);
 
         var isUpdate = false;
-        if (0 === col && 0 === row) { // Очистка
+        if (0 === col && 0 === row) { // Clearing
             if (null !== this.topLeftFrozenCell) {
                 isUpdate = true;
             }
             this.topLeftFrozenCell = this.model.getSheetView().pane = null;
-        } else { // Создание
+        } else { // Creation
             if (null === this.topLeftFrozenCell) {
                 isUpdate = true;
             }
@@ -8454,7 +8876,7 @@ function isAllowPasteLink(pastedWb) {
             this.draw();
         }
 
-        // Эвент на обновление
+        // Update event
         if (isUpdate && !this.model.workbook.bUndoChanges && !this.model.workbook.bRedoChanges) {
             this.handlers.trigger("updateSheetViewSettings");
         }
@@ -8591,7 +9013,7 @@ function isAllowPasteLink(pastedWb) {
 
 
         let isPagePreview = AscCommonExcel.selectionLineType.ResizeRange & selectionLineType;
-		//меняю толщину линии для селекта(только в случае сплошной линии) и масштаба 200%
+		// changing the line thickness for the selection (only in the case of a solid line) and 200% scale
 		let isRetina = (!isDashLine || isAllowRetina) && this.getRetinaPixelRatio() >= 2;
 		let widthLine = (isDashLine || isThinSolid) ? 1 : 2;
 
@@ -8605,7 +9027,7 @@ function isAllowPasteLink(pastedWb) {
 			thinLineDiff = isDashLine ? 0 : 1;
 		}
 
-        //TODO проверить на следующих версиях. сдвиг, который получился опытным путём. проблема только в safari.
+        // TODO check on the following versions. the shift was obtained empirically. the problem is only in safari.
         let notStroke = AscCommonExcel.selectionLineType.NotStroke & selectionLineType;
         if (!notStroke) {
             let _diff = 0;
@@ -8650,7 +9072,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-        if (canFill && !notStroke) {/*Отрисовка светлой полосы при выборе ячеек для формулы*/
+        if (canFill && !notStroke) {/*Drawing a light strip when selecting cells for a formula*/
             ctx.setLineWidth(1);
             ctx.setStrokeStyle(colorN);
             ctx.beginPath();
@@ -8671,11 +9093,11 @@ function isAllowPasteLink(pastedWb) {
 
 
 
-        // Отрисовка квадратов для move/resize
+        // Drawing squares for move/resize
         let isResize = AscCommonExcel.selectionLineType.Resize & selectionLineType;
         let isPromote = AscCommonExcel.selectionLineType.Promote & selectionLineType;
         if (isResize || isPromote) {
-            //isResize - пока не увеличиваю квадрат при выборе диапазона в формуле, поскольку нужно менять логику очистки селекта в режиме формул
+            // isResize - not enlarging the square for now when selecting a range in a formula, since the selection clearing logic needs to be changed in formula mode
 			let retinaKf = isRetina && (!isResize || isAllowRetinaResize) ? 2 : 1;
 			let size = 5 * retinaKf;
 			let sizeBorder = size + 2 * retinaKf;
@@ -8716,7 +9138,7 @@ function isAllowPasteLink(pastedWb) {
         }
         return true;
     };
-    /**Отрисовывает диапазон с заданными параметрами*/
+    /**Draws a range with the given parameters*/
     WorksheetView.prototype._drawElements = function (drawFunction) {
         var cFrozen = 0, rFrozen = 0, args = Array.prototype.slice.call(arguments, 1),
 			offsetX = this._getOffsetX(),
@@ -8773,7 +9195,7 @@ function isAllowPasteLink(pastedWb) {
             }
         }
 
-        // Можно вместо call попользовать apply, но тогда нужно каждый раз соединять массив аргументов и 3 объекта
+        // Could use apply instead of call, but then each time we would need to join the arguments array and 3 objects
         let clipX = this._getColLeft(this.visibleRange.c1) - offsetX + this.getHorizontalScrollCorrect();
         let clipY = this._getRowTop(this.visibleRange.r1) - offsetY + this.getScrollCorrect();
         let clipW = this._getColLeft(this.visibleRange.c2 + 1) - this._getColLeft(this.visibleRange.c1);
@@ -8787,7 +9209,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
     /**
-     * Рисует выделение вокруг ячеек
+     * Draws the selection around cells
      */
     WorksheetView.prototype._drawSelection = function () {
 		var api = window["Asc"]["editor"];
@@ -9221,10 +9643,10 @@ function isAllowPasteLink(pastedWb) {
             if (arnIntersection) {
                 _x1 = t._getColLeft(arnIntersection.c1) - offsetX - 3 - isMacLinuxMozilla * 1;
                 _x2 = t._getColLeft(arnIntersection.c2 + 1) - offsetX +
-                  1 + /* Это ширина "квадрата" для автофильтра от границы ячейки */2;
+                  1 + /* This is the width of the "square" for the autofilter from the cell border */2;
                 _y1 = t._getRowTop(arnIntersection.r1) - offsetY - 2 - isRetinaWidth * 1 - isMacLinuxMozilla * 1;
                 _y2 = t._getRowTop(arnIntersection.r2 + 1) - offsetY +
-                  1 + /* Это высота "квадрата" для автофильтра от границы ячейки */2;
+                  1 + /* This is the height of the "square" for the autofilter from the cell border */2;
 
                 x1 = Math.min(x1, _x1);
                 x2 = Math.max(x2, _x2);
@@ -9245,17 +9667,17 @@ function isAllowPasteLink(pastedWb) {
         });
         this._deactivateOverlayCtx();
 
-        // Если есть активное автозаполнения, то нужно его тоже очистить
+        // If there is an active autofill, it also needs to be cleared
         if (this.activeFillHandle !== null) {
             var activeFillClone = this.activeFillHandle.clone(true);
 
-            // Координаты для автозаполнения
+            // Coordinates for autofill
             _x1 = this._getColLeft(activeFillClone.c1) - offsetX - 2 - 1;
             _x2 = this._getColLeft(activeFillClone.c2 + 1) - offsetX + 1 + 2;
             _y1 = this._getRowTop(activeFillClone.r1) - offsetY - 2 - 1;
             _y2 = this._getRowTop(activeFillClone.r2 + 1) - offsetY + 1 + 2;
 
-            // Выбираем наибольший range для очистки
+            // Choose the largest range for clearing
             x1 = Math.min(x1, _x1);
             x2 = Math.max(x2, _x2);
             y1 = Math.min(y1, _y1);
@@ -9282,13 +9704,13 @@ function isAllowPasteLink(pastedWb) {
 
                     var aFormulaIntersection = arFormulaTmp.intersection(range);
                     if (aFormulaIntersection) {
-                        // Координаты для автозаполнения
+                        // Coordinates for autofill
                         _x1 = this._getColLeft(aFormulaIntersection.c1) - offsetX - 2;
                         _x2 = this._getColLeft(aFormulaIntersection.c2 + 1) - offsetX + 1 + 2;
                         _y1 = this._getRowTop(aFormulaIntersection.r1) - offsetY - 2;
                         _y2 = this._getRowTop(aFormulaIntersection.r2 + 1) - offsetY + 1 + 2;
 
-                        // Выбираем наибольший range для очистки
+                        // Choose the largest range for clearing
                         x1 = Math.min(x1, _x1);
                         x2 = Math.max(x2, _x2);
                         y1 = Math.min(y1, _y1);
@@ -9298,7 +9720,7 @@ function isAllowPasteLink(pastedWb) {
             }
         }
 
-		//TODO пересмотреть! возможно стоит очищать частями в зависимости от print_area
+		// TODO reconsider! perhaps it should be cleared in parts depending on print_area
 		//print lines view
 		let isTraceDependents = this.traceDependentsManager.isHaveData();
 		let searchSpecificRange = this.handlers.trigger('selectSearchingResults') && this.workbook.SearchEngine && this.workbook.SearchEngine.isSpecificRange();
@@ -9331,14 +9753,14 @@ function isAllowPasteLink(pastedWb) {
 
 			var oleRange = this.getOleSize().getLast();
 			arnIntersection = oleRange.intersectionSimple(range);
-			// Координаты для видимой области оле-объекта
+			// Coordinates for the visible area of the ole object
 			if (arnIntersection) {
 				_x1 = t._getColLeft(oleRange.c1) - offsetX - 3;
 				_x2 = oleRange.c2 > t.nColsCount ? width : t._getColLeft(oleRange.c2 + 1) - offsetX + 1 + 2;
 				_y1 = t._getRowTop(oleRange.r1) - offsetY - 3;
 				_y2 = oleRange.r2 > t.nRowsCount ? height : t._getRowTop(oleRange.r2 + 1) - offsetY + 1 + 2;
 
-				// Выбираем наибольший range для очистки
+				// Choose the largest range for clearing
 				x1 = Math.min(x1, _x1);
 				x2 = Math.max(x2, _x2);
 				y1 = Math.min(y1, _y1);
@@ -9360,13 +9782,13 @@ function isAllowPasteLink(pastedWb) {
 
 			arnIntersection = activeMoveRange.intersectionSimple(range);
 			if (arnIntersection) {
-				// Координаты для перемещения диапазона
+				// Coordinates for moving the range
 				_x1 = this._getColLeft(arnIntersection.c1) - offsetX - 2 - 1*isRetinaWidth;
 				_x2 = this._getColLeft(arnIntersection.c2 + 1) - offsetX + 1 + 2;
 				_y1 = this._getRowTop(arnIntersection.r1) - offsetY - 2 - 1*isRetinaWidth;
 				_y2 = this._getRowTop(arnIntersection.r2 + 1) - offsetY + 1 + 2;
 
-				// Выбираем наибольший range для очистки
+				// Choose the largest range for clearing
 				x1 = Math.min(x1, _x1);
 				x2 = Math.max(x2, _x2);
 				y1 = Math.min(y1, _y1);
@@ -9390,9 +9812,9 @@ function isAllowPasteLink(pastedWb) {
                 var arnIntersection = item.intersectionSimple(range);
                 if (arnIntersection) {
                     _x1 = t._getColLeft(arnIntersection.c1) - offsetX - 2;
-                    _x2 = t._getColLeft(arnIntersection.c2 + 1) - offsetX + 1 + /* Это ширина "квадрата" для автофильтра от границы ячейки */2;
+                    _x2 = t._getColLeft(arnIntersection.c2 + 1) - offsetX + 1 + /* This is the width of the "square" for the autofilter from the cell border */2;
                     _y1 = t._getRowTop(arnIntersection.r1) - offsetY - 2;
-                    _y2 = t._getRowTop(arnIntersection.r2 + 1) - offsetY + 1 + /* Это высота "квадрата" для автофильтра от границы ячейки */2;
+                    _y2 = t._getRowTop(arnIntersection.r2 + 1) - offsetY + 1 + /* This is the height of the "square" for the autofilter from the cell border */2;
 
                     x1 = Math.min(x1, _x1);
                     x2 = Math.max(x2, _x2);
@@ -9408,9 +9830,9 @@ function isAllowPasteLink(pastedWb) {
 				var arnIntersection = item && item.range.intersectionSimple(range);
 				if (arnIntersection) {
 					_x1 = t._getColLeft(arnIntersection.c1) - offsetX - 2;
-					_x2 = t._getColLeft(arnIntersection.c2 + 1) - offsetX + 1 + /* Это ширина "квадрата" для автофильтра от границы ячейки */2;
+					_x2 = t._getColLeft(arnIntersection.c2 + 1) - offsetX + 1 + /* This is the width of the "square" for the autofilter from the cell border */2;
 					_y1 = t._getRowTop(arnIntersection.r1) - offsetY - 2;
-					_y2 = t._getRowTop(arnIntersection.r2 + 1) - offsetY + 1 + /* Это высота "квадрата" для автофильтра от границы ячейки */2;
+					_y2 = t._getRowTop(arnIntersection.r2 + 1) - offsetY + 1 + /* This is the height of the "square" for the autofilter from the cell border */2;
 
 					x1 = Math.min(x1, _x1);
 					x2 = Math.max(x2, _x2);
@@ -9420,7 +9842,7 @@ function isAllowPasteLink(pastedWb) {
 			});
 		}
 		
-        //todo для ретины все сдвиги необходимо сделать общими
+        // todo for retina all the shifts need to be made common
 		//clean foreign cursors
 		if ((this.collaborativeEditing.getCollaborativeEditing() || api.isLiveViewer()) && this.collaborativeEditing.getFast()) {
 			var foreignCursors = this.collaborativeEditing.m_aForeignCursorsData;
@@ -9431,9 +9853,9 @@ function isAllowPasteLink(pastedWb) {
 						arnIntersection = _range.intersectionSimple(range);
 						if (arnIntersection) {
 							_x1 = t._getColLeft(arnIntersection.c1) - offsetX - 3;
-							_x2 = t._getColLeft(arnIntersection.c2 + 1) - offsetX + 1 + /* Это ширина "квадрата" для автофильтра от границы ячейки */2;
+							_x2 = t._getColLeft(arnIntersection.c2 + 1) - offsetX + 1 + /* This is the width of the "square" for the autofilter from the cell border */2;
 							_y1 = t._getRowTop(arnIntersection.r1) - offsetY - 2 - isRetinaWidth * 1;
-							_y2 = t._getRowTop(arnIntersection.r2 + 1) - offsetY + 1 + /* Это высота "квадрата" для автофильтра от границы ячейки */2;
+							_y2 = t._getRowTop(arnIntersection.r2 + 1) - offsetY + 1 + /* This is the height of the "square" for the autofilter from the cell border */2;
 
 							x1 = Math.min(x1, _x1);
 							x2 = Math.max(x2, _x2);
@@ -9486,7 +9908,7 @@ function isAllowPasteLink(pastedWb) {
 
 		var locationRange;
 
-		//временный код. locationRange - должен быть привязан только к текущему листу
+		// temporary code. locationRange - must be bound only to the current sheet
 		var dataRange = AscCommonExcel.g_oRangeCache.getRange3D(sDataRange);
 		if (!dataRange) {
 			dataRange = AscCommonExcel.g_oRangeCache.getAscRange(sDataRange);
@@ -9523,10 +9945,10 @@ function isAllowPasteLink(pastedWb) {
 			}
 		};
 
-		//здесь добавляю проверку данных - поскольку требуется проверка одновременно двух значений
+		// a data check is added here - since a simultaneous check of two values is required
 		var error = AscCommonExcel.sparklineGroup.prototype.isValidDataRef(dataRange, locationRange);
 		if (!error) {
-			//чтобы добавить все данные в историю создаём ещё один sparklineGroup и заполняем его всеми необходимыми опциями
+			// to add all the data to the history we create another sparklineGroup and fill it with all the necessary options
 			var ws = this.model;
 			var newSparkLine = new AscCommonExcel.sparklineGroup();
 			newSparkLine.default();
@@ -9540,9 +9962,9 @@ function isAllowPasteLink(pastedWb) {
 		}
 	};
 
-	// mouseX - это разница стартовых координат от мыши при нажатии и границы
+	// mouseX is the difference between the mouse start coordinates at press time and the border
     WorksheetView.prototype.drawColumnGuides = function ( col, x, y, mouseX ) {
-        // Учитываем координаты точки, где мы начали изменение размера
+        // Take into account the coordinates of the point where we started the resize
         x += mouseX;
 
         var ctx = this.overlayCtx;
@@ -9576,9 +9998,9 @@ function isAllowPasteLink(pastedWb) {
         } );
     };
 
-    // mouseY - это разница стартовых координат от мыши при нажатии и границы
+    // mouseY is the difference between the mouse start coordinates at press time and the border
     WorksheetView.prototype.drawRowGuides = function ( row, x, y, mouseY ) {
-        // Учитываем координаты точки, где мы начали изменение размера
+        // Take into account the coordinates of the point where we started the resize
         y += mouseY;
 
         var ctx = this.overlayCtx;
@@ -9641,14 +10063,14 @@ function isAllowPasteLink(pastedWb) {
 
     // ----- Cell text cache -----
 
-    /** Очищает кэш метрик текста ячеек */
+    /** Clears the cell text metrics cache */
     WorksheetView.prototype._cleanCellsTextMetricsCache = function () {
         this.cache.sectors = [];
     };
 
     /**
-     * Обновляет общий кэш и кэширует метрики текста ячеек для указанного диапазона
-     * @param {Asc.Range} [range]  Диапазон кэширования текта
+     * Updates the common cache and caches the cell text metrics for the specified range
+     * @param {Asc.Range} [range]  Text caching range
      */
     WorksheetView.prototype._prepareCellTextMetricsCache = function (range) {
         var firstUpdateRow = null;
@@ -9665,8 +10087,8 @@ function isAllowPasteLink(pastedWb) {
         firstUpdateRow = asc.getMinValueOrNull(firstUpdateRow, this._prepareCellTextMetricsCache2(range.r1, range.r2));
 
         if (null !== firstUpdateRow || this.isChanged) {
-            // Убрал это из _calcCellsTextMetrics, т.к. вызов был для каждого сектора(добавляло тормоза: баг 20388)
-            // Код нужен для бага http://bugzilla.onlyoffice.com/show_bug.cgi?id=13875
+            // Removed this from _calcCellsTextMetrics, since the call was made for each sector (it added slowdowns: bug 20388)
+            // The code is needed for bug http://bugzilla.onlyoffice.com/show_bug.cgi?id=13875
             this._updateRowPositions();
             this._calcVisibleRows();
 
@@ -9677,9 +10099,9 @@ function isAllowPasteLink(pastedWb) {
     };
 
     /**
-     * Обновляет общий кэш и кэширует метрики текста ячеек для указанного диапазона (сама реализация, напрямую не вызывать, только из _prepareCellTextMetricsCache)
-     * @param {Number} [r1]  r1-r2 диапазон кэширования текта
-	 * @param {Number} [r2]  r1-r2 диапазон кэширования текта
+     * Updates the common cache and caches the cell text metrics for the specified range (the implementation itself, do not call directly, only from _prepareCellTextMetricsCache)
+     * @param {Number} [r1]  r1-r2 text caching range
+	 * @param {Number} [r2]  r1-r2 text caching range
      */
     WorksheetView.prototype._prepareCellTextMetricsCache2 = function (r1, r2) {
         var firstUpdateRow = null;
@@ -9697,7 +10119,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
     /**
-     * Кэширует метрики текста для диапазона ячеек
+     * Caches the text metrics for a range of cells
      */
     WorksheetView.prototype._calcCellsTextMetrics = function (r1, r2) {
         var t = this;
@@ -9736,7 +10158,7 @@ function isAllowPasteLink(pastedWb) {
         if (c) {
             return c;
         } else if (!dontLookupMergedCells) {
-            // ToDo проверить это условие, возможно оно избыточно
+            // ToDo check this condition, it may be redundant
             var range = this.model.getMergedByCell(row, col);
             return null !== range ? this._getCellTextCache(range.c1, range.r1, true) : undefined;
         }
@@ -9746,14 +10168,14 @@ function isAllowPasteLink(pastedWb) {
     WorksheetView.prototype._changeColWidth = function (col, width) {
 		var oldColWidth = this.getColumnWidthInSymbols(col);
         var pad = this.settings.cells.padding * 2 + 1;
-		//поскольку width - приходит с учётом зума, то и pad нужно домоножить на зум + далее результат делим на зум, соответсвенно если pad не будет домножен на зум, то в результате будет неточность
+		// since width comes with zoom taken into account, pad also needs to be multiplied by the zoom + then we divide the result by the zoom, so if pad is not multiplied by the zoom, the result will be inaccurate
 		var zoomScale = this.getZoom(true) * this.getRetinaPixelRatio();
         var cc = Math.min(this.model.colWidthToCharCount((width + pad * zoomScale) / (zoomScale)), Asc.c_oAscMaxColumnWidth);
 
         if (cc > oldColWidth) {
             History.Create_NewPoint();
             History.StartTransaction();
-            // Выставляем, что это bestFit
+            // Set that this is bestFit
             this.model.setColBestFit(true, this.model.charCountToModelColWidth(cc), col, col);
             History.EndTransaction();
 
@@ -9770,10 +10192,10 @@ function isAllowPasteLink(pastedWb) {
 				let widthStr;
 				let widthWithoutZoom = null;
 				if (isWidth && self.workbook.printPreviewState && self.workbook.printPreviewState.isStart()) {
-					//заглушка для печати
-					//попробовать перейти на все расчёты как при 100%(потом * zoom)
-					// но в данном случае есть проблемы с измерением текста
-					//получаем ширину колонки как при 100% и длину строки как при 100%, чтобы не было разницы
+					// stub for printing
+					// try to switch all calculations to be as at 100% (then * zoom)
+					// but in this case there are problems with text measurement
+					// we get the column width as at 100% and the row length as at 100%, so that there is no difference
 					let _scale = self.getZoom(true)*self.getRetinaPixelRatio();
 					let _innerDiff = self.settings.cells.padding * 2 + gridlineSize;
 					widthWithoutZoom = Math.ceil((width + _innerDiff - _innerDiff*_scale)/_scale);
@@ -9814,12 +10236,12 @@ function isAllowPasteLink(pastedWb) {
 
         let str, tm, strCopy;
 
-        // Range для замерженной ячейки
+        // Range for the merged cell
         let fl = this._getCellFlags(c);
         let mc = fl.merged;
         if (null !== mc) {
             if (col !== mc.c1 || row !== mc.r1) {
-                // Проверим внесена ли первая ячейка в cache (иначе если была скрыта первая строка или первый столбец, то мы не внесем)
+                // Check whether the first cell was added to the cache (otherwise, if the first row or first column was hidden, we will not add it)
                 if (undefined === this._getCellTextCache(mc.c1, mc.r1, true)) {
                     return this._addCellTextToCache(mc.c1, mc.r1);
                 }
@@ -9846,14 +10268,14 @@ function isAllowPasteLink(pastedWb) {
 
         if (c.isEmptyTextString()) {
             if (!angle && c.isNotDefaultFont() && !(mergeType & c_oAscMergeType.rows)) {
-                // Пустая ячейка с измененной гарнитурой или размером, учитвается в высоте
+                // An empty cell with a changed typeface or size, taken into account in the height
                 str = getValue2Func.call(c);
                 if (0 < str.length) {
                     strCopy = str[0];
                     //this.isZooming - in default case(with text) every time recalculate text size -> update row height
                     //this.isZooming -> fix for start editor with system zoom
                     if (!(tm = AscCommonExcel.g_oCacheMeasureEmpty.get(strCopy.format)) || this.isZooming) {
-                        // Без текста не будет толка
+                        // Without text there is no point
                         strCopy = strCopy.clone();
                         strCopy.setFragmentText('A');
                         tm = this._roundTextMetrics(this.stringRender.measureString([strCopy], fl));
@@ -9872,7 +10294,7 @@ function isAllowPasteLink(pastedWb) {
         let dDigitsCount = 0;
         let colWidth = 0;
         let cellType = c.getType();
-        fl.isNumberFormat = (null === cellType || CellValueType.String !== cellType); // Автоподбор делается по любому типу (кроме строки)
+        fl.isNumberFormat = (null === cellType || CellValueType.String !== cellType); // Autofit is done for any type (except string)
         let numFormatStr = c.getNumFormatStr();
         let pad = this.settings.cells.padding * 2 + 1;
         let sstr, sfl, stm;
@@ -9883,7 +10305,7 @@ function isAllowPasteLink(pastedWb) {
         if (!isCustomWidth && fl.isNumberFormat && !fl.shrinkToFit && !(mergeType & c_oAscMergeType.cols) &&
           c_oAscCanChangeColWidth.none !== this.canChangeColWidth) {
             colWidth = this._getColumnWidthInner(col);
-            // Измеряем целую часть числа
+            // Measure the integer part of the number
             sstr = getValue2Func.call(c, gc_nMaxDigCountView, function () {
                 return true;
             });
@@ -9894,18 +10316,18 @@ function isAllowPasteLink(pastedWb) {
             sfl.wrapText = false;
             stm = this._roundTextMetrics(this.stringRender.measureString(sstr, sfl, colWidth));
             let stmPrj = Math.abs(angleCos * stm.width) + Math.abs(angleSin * stm.height);
-            // Если целая часть числа не убирается в ячейку, то расширяем столбец
+            // If the integer part of the number does not fit in the cell, widen the column
             if (stmPrj > colWidth) {
                 this._changeColWidth(col, stmPrj);
             }
-            // Обновленная ячейка
+            // Updated cell
             dDigitsCount = this.getColumnWidthInSymbols(col);
             colWidth = this._getColumnWidthInner(col);
         } else if (null === mc) {
-            // Обычная ячейка
+            // Regular cell
             dDigitsCount = this.getColumnWidthInSymbols(col);
             colWidth = this._getColumnWidthInner(col);
-            // подбираем ширину
+            // select the width
             if (!isCustomWidth && !fl.shrinkToFit && !(mergeType & c_oAscMergeType.cols) && !fl.wrapText &&
               c_oAscCanChangeColWidth.all === this.canChangeColWidth) {
                 sstr = getValue2Func.call(c, gc_nMaxDigCountView, function () {
@@ -9915,13 +10337,13 @@ function isAllowPasteLink(pastedWb) {
                 let stmPrj = Math.abs(angleCos * stm.width) + Math.abs(angleSin * stm.height);
                 if (stmPrj > colWidth) {
                     this._changeColWidth(col, stmPrj);
-                    // Обновленная ячейка
+                    // Updated cell
                     dDigitsCount = this.getColumnWidthInSymbols(col);
                     colWidth = this._getColumnWidthInner(col);
                 }
             }
         } else {
-            // Замерженная ячейка, нужна сумма столбцов
+            // Merged cell, the sum of the columns is needed
             for (let i = mc.c1; i <= mc.c2 && i < this.cols.length; ++i) {
                 colWidth += this._getColumnWidth(i);
                 dDigitsCount += this.getColumnWidthInSymbols(i);
@@ -9931,7 +10353,7 @@ function isAllowPasteLink(pastedWb) {
 
         let rowHeight = this._getRowHeight(row);
 
-        // ToDo dDigitsCount нужно рассчитывать исходя не из дефалтового шрифта и размера, а исходя из текущего шрифта и размера ячейки
+        // ToDo dDigitsCount needs to be calculated based not on the default font and size, but on the current font and size of the cell
         if (angle === 0 && !fl.shrinkToFit) {
             str = getValue2Func.call(c, dDigitsCount, makeFnIsGoodNumFormat(fl, colWidth, true));
         } else {
@@ -9962,8 +10384,8 @@ function isAllowPasteLink(pastedWb) {
             maxW -= indent * 3 * this.defaultSpaceWidth;
         }
 
-		//чтобы грамотно расчитать высоту строки, необходимо знать размер текста в ячейке. если скрыт столбец, то maxW всегда будет 0 и расчёт measureString будет неверным
-		//добавляю следующую заглушку для этого - _getColumnWidthIgnoreHidden
+		// to correctly calculate the row height, you need to know the size of the text in the cell. if the column is hidden, maxW will always be 0 and the measureString calculation will be wrong
+		// adding the following stub for this - _getColumnWidthIgnoreHidden
 		tm = this._roundTextMetrics(this.stringRender.measureString(str, fl, maxW === 0 ? Math.max(this._getColumnWidthIgnoreHidden(col) - this.settings.cells.padding * 2 - gridlineSize, 0) : maxW));
 
 		if (indent) {
@@ -9990,7 +10412,7 @@ function isAllowPasteLink(pastedWb) {
 
         let textBound = {};
         if (angle) {
-            //  повернутый текст учитывает мерж ячеек по строкам
+            //  rotated text takes into account merging of cells by rows
             if (mergeType & c_oAscMergeType.rows) {
                 rowHeight = 0;
 
@@ -10019,7 +10441,7 @@ function isAllowPasteLink(pastedWb) {
                 textBound = this.stringRender.getTransformBound(angle, colWidth, rowHeight, textW, ha, va, maxW);
             }
 
-//  NOTE: если проекция строчки на Y больше высоты ячейки подставлять # и рисовать все по центру
+//  NOTE: if the projection of the line onto Y is greater than the cell height, substitute # and draw everything centered
 
             if (fl.isNumberFormat) {
                 let textMetricWidth  = textW;
@@ -10101,7 +10523,7 @@ function isAllowPasteLink(pastedWb) {
 		var th;
 		var cellType = cell.getType();
 		var wrap = align.getWrap() || align.hor === AscCommon.align_Distributed;
-		// Автоподбор делается по любому типу (кроме строки)
+		// Autofit is done for any type (except string)
 		var isNumberFormat = !cell.isEmptyTextString() && (null === cellType || CellValueType.String !== cellType);
 		// A number on one line (no wrap, no rotation) only contributes its font line height, like a
 		// string: shaping its formatted text here measured every cell of the sheet after a sort and
@@ -10183,7 +10605,7 @@ function isAllowPasteLink(pastedWb) {
 
 		var isCustomHeight = this.model.getRowCustomHeight(row);
 		// update row's height
-		// Замерженная ячейка (с 2-мя или более строками) не влияет на высоту строк!
+		// A merged cell (with 2 or more rows) does not affect row heights!
 		if (!isCustomHeight && !(window["NATIVE_EDITOR_ENJINE"] && this.notUpdateRowHeight) && !isMergedRows) {
 			var newHeight = mergedWrapHeight ? mergedWrapHeight : tm.height;
 			var oldHeight = this.updateRowHeightValuePx || AscCommonExcel.convertPtToPx(this._getRowHeightReal(row));
@@ -10195,7 +10617,7 @@ function isAllowPasteLink(pastedWb) {
 				if (this.updateRowHeightValuePx) {
 					this.updateRowHeightValuePx = newHeight;
 				}
-				//TODO правлю на хотфикс ошибку. это следствие, а не причина. нужно пересмотреть! баг 50489
+				// TODO fixing an error with a hotfix. this is a consequence, not the cause. needs to be reconsidered! bug 50489
 				var _rowHeight = this.workbook.printPreviewState.isStart() ? newHeight * this.getZoom() : Asc.round(newHeight * this.getZoom());
 				if (rowInfo) {
 					rowInfo.setHeight(_rowHeight);
@@ -10428,7 +10850,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
     WorksheetView.prototype._calcMaxBorderWidth = function (b1, b2) {
-        // ToDo пересмотреть
+        // ToDo reconsider
         return Math.max(b1 && b1.w, b2 && b2.w);
     };
 
@@ -10436,8 +10858,8 @@ function isAllowPasteLink(pastedWb) {
     // ----- Cells utilities -----
 
     /**
-     * Возвращает заголовок колонки по индексу
-     * @param {Number} col  Индекс колонки
+     * Returns the column header by index
+     * @param {Number} col  Column index
      * @return {String}
      */
     WorksheetView.prototype._getColumnTitle = function (col) {
@@ -10445,8 +10867,8 @@ function isAllowPasteLink(pastedWb) {
     };
 
     /**
-     * Возвращает заголовок строки по индексу
-     * @param {Number} row  Индекс строки
+     * Returns the row header by index
+     * @param {Number} row  Row index
      * @return {String}
      */
     WorksheetView.prototype._getRowTitle = function (row) {
@@ -10454,9 +10876,9 @@ function isAllowPasteLink(pastedWb) {
     };
 
     /**
-     * Возвращает ячейку таблицы (из Worksheet)
-     * @param {Number} col  Индекс колонки
-     * @param {Number} row  Индекс строки
+     * Returns a table cell (from Worksheet)
+     * @param {Number} col  Column index
+     * @param {Number} row  Row index
      * @return {Range}
      */
     WorksheetView.prototype._getCell = function (col, row) {
@@ -10582,8 +11004,8 @@ function isAllowPasteLink(pastedWb) {
 	};
 
     /**
-     * Возвращает true, если диапазон больше видимой области, и операции над ним могут привести к задержкам
-     * @param {Asc.Range} range  Диапазон для проверки
+     * Returns true if the range is larger than the visible area and operations on it may cause delays
+     * @param {Asc.Range} range  Range to check
      * @returns {Boolean}
      */
     WorksheetView.prototype._isLargeRange = function (range) {
@@ -10604,7 +11026,7 @@ function isAllowPasteLink(pastedWb) {
               fromx, dy = toy - fromy, tox = tox > that._getColLeft(0) ? tox : that._getColLeft(0), toy = toy >
             that._getRowTop(0) ? toy : that._getRowTop(0), angle = Math.atan2(dy, dx), _a = Math.PI / 18;
 
-            // ToDo посмотреть на четкость moveTo, lineTo
+            // ToDo look at the crispness of moveTo, lineTo
             context.save()
               .setLineWidth(1)
               .beginPath()
@@ -10740,7 +11162,7 @@ function isAllowPasteLink(pastedWb) {
                   y1 < this._getRowTop(0) ? this._getRowTop(0) : y1, x2, y2);
                 // draw_arrow(ctx, x1, y1, x2, y2);
 
-                // ToDo посмотреть на четкость rect
+                // ToDo look at the crispness of rect
                 if (nodeCellMetrics.apl > this._getColLeft(0) && nodeCellMetrics.apt > this._getRowTop(0)) {
                     ctx.save()
                       .beginPath()
@@ -10861,7 +11283,7 @@ function isAllowPasteLink(pastedWb) {
                 i += dx;
                 j += dy;
             }
-            // Проверки для перехода в самый конец (ToDo пока убрал, чтобы не добавлять тормозов)
+            // Checks for jumping to the very end (ToDo removed for now, so as not to add slowdowns)
 			/*if (i === t.nColsCount && state) {
 				i = gc_nMaxCol;
 			}
@@ -11102,7 +11524,7 @@ function isAllowPasteLink(pastedWb) {
         this._fixSelectionOfHiddenCells(0, delta >= 0 ? +1 : -1, fixStartRow);
         this._fixVisibleRange(fixStartRow);
         var reinitScrollY = start !== fixStartRow.r1;
-        // Для скролла вверх обычный сдвиг + дорисовка
+        // For scrolling up, a regular shift + drawing the remainder
         if (reinitScrollY && 0 > delta) {
             delta += fixStartRow.r1 - start;
         }
@@ -11136,7 +11558,7 @@ function isAllowPasteLink(pastedWb) {
         var dy = (this._getRowTop(start) + deltaCorrect - (topOldStart + currentScrollCorrect));
 		isSmoothScroll && this.setScrollCorrect(deltaCorrect);
 
-        // ToDo стоит тут переделать весь scroll
+        // ToDo the whole scroll should be redone here
         vr.r1 = start;
 		let _beforeRowsCount = this.nRowsCount;
         this._updateVisibleRowsCount(undefined, function () {
@@ -11153,16 +11575,16 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 		});
-        // Это необходимо для того, чтобы строки, у которых высота по тексту, рассчитались
+        // This is necessary so that rows whose height is determined by text are calculated
         if (!oldVR.intersectionSimple(vr)) {
-            // Полностью обновилась область
+            // The area was completely updated
             this._prepareCellTextMetricsCache(vr);
         } else {
             if (isReverse) {
-                // Идем вверх
+                // Going up
                 this._prepareCellTextMetricsCache(new asc_Range(vr.c1, start, vr.c2, oldStart - 1));
             } else {
-                // Идем вниз
+                // Going down
                 this._prepareCellTextMetricsCache(new asc_Range(vr.c1, oldEnd + 1, vr.c2, vr.r2));
             }
         }
@@ -11239,21 +11661,21 @@ function isAllowPasteLink(pastedWb) {
             oldW = ctxW;
         }
 
-        // Перемещаем область
+        // Move the area
         lastRowHeight = Math.max(lastRowHeight, 0)
         var moveHeight = oldH - lastRowHeight;
         if (moveHeight > 0) {
             ctx.drawImage(ctx.getCanvas(), x, y, oldW, moveHeight, x + dx, y - dy, oldW, moveHeight);
 
-            // Заглушка для safari (http://bugzilla.onlyoffice.com/show_bug.cgi?id=25546). Режим 'copy' сначала затирает, а
-            // потом рисует (а т.к. мы рисуем сами на себе, то уже картинка будет пустой)
+            // Stub for safari (http://bugzilla.onlyoffice.com/show_bug.cgi?id=25546). The 'copy' mode first erases, and
+            // then draws (and since we draw onto ourselves, the image will already be empty)
             if (AscBrowser.isSafari) {
                 this.drawingGraphicCtx.moveImageDataSafari(x, y, oldW, moveHeight, x + dx, y - dy);
             } else {
                 this.drawingGraphicCtx.moveImageData(x, y, oldW, moveHeight, x + dx, y - dy);
             }
         }
-        // Очищаем область
+        // Clear the area
         var clearTop = this.cellsTop + diffHeight + (scrollDown && moveHeight > 0 ? moveHeight : 0);
         var clearHeight = (moveHeight > 0) ? Math.abs(dy) + lastRowHeight : ctxH - (this.cellsTop + diffHeight);
         let clearOffset = 0;
@@ -11275,7 +11697,7 @@ function isAllowPasteLink(pastedWb) {
 
 		this._updateDrawingArea();
 
-        // Дорисовываем необходимое
+        // Draw the remaining necessary part
         if (dy < 0 || vr.r2 !== oldEnd || oldVRE_isPartial || dx !== 0 || (clearHeight !== 0 && isSmoothScroll)) {
             var r1, r2;
             if (moveHeight > 0) {
@@ -11370,7 +11792,7 @@ function isAllowPasteLink(pastedWb) {
 			this.drawingGraphicCtx.RemoveClipRect && this.drawingGraphicCtx.RemoveClipRect();
 		}
 
-        // Отрисовывать нужно всегда, вдруг бордеры
+        // Drawing must always be done, in case of borders
         this._drawFrozenPaneLines();
         this._fixSelectionOfMergedCells(null, true);
         this._drawSelection();
@@ -11555,7 +11977,7 @@ function isAllowPasteLink(pastedWb) {
         this._fixSelectionOfHiddenCells(delta >= 0 ? +1 : -1, 0, fixStartCol);
         this._fixVisibleRange(fixStartCol);
         var reinitScrollX = start !== fixStartCol.c1;
-        // Для скролла влево обычный сдвиг + дорисовка
+        // For scrolling left, a regular shift + drawing the remainder
         if (reinitScrollX && 0 > delta) {
             delta += fixStartCol.c1 - start;
         }
@@ -11596,7 +12018,7 @@ function isAllowPasteLink(pastedWb) {
 
 		this.workbook.getSmoothScrolling() && this.setHorizontalScrollCorrect(deltaCorrect);
 
-        // ToDo стоит тут переделать весь scroll
+        // ToDo the whole scroll should be redone here
         vr.c1 = start;
 		let _beforeColsCount = this.nColsCount;
 		this._updateVisibleColsCount(undefined, function () {
@@ -11613,16 +12035,16 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 		});
-        // Это необходимо для того, чтобы строки, у которых высота по тексту, рассчитались
+        // This is necessary so that rows whose height is determined by text are calculated
         if (!oldVR.intersectionSimple(vr)) {
-            // Полностью обновилась область
+            // The area was completely updated
             this._prepareCellTextMetricsCache(vr);
         } else {
             if (0 > delta) {
-                // Идем влево
+                // Going left
                 this._prepareCellTextMetricsCache(new asc_Range(start, vr.r1, oldStart - 1, vr.r2));
             } else {
-                // Идем вправо
+                // Going right
                 this._prepareCellTextMetricsCache(new asc_Range(oldEnd + 1, vr.r1, vr.c2, vr.r2));
             }
         }
@@ -11636,17 +12058,17 @@ function isAllowPasteLink(pastedWb) {
 
 
 
-        // Перемещаем область
+        // Move the area
         var moveWidth = oldW - lastColWidth;
         if (moveWidth > 0) {
             this._drawImage(ctx, ctx.getCanvas(), x + this.getRightToLeftOffset(), y, moveWidth, ctxH, x - dx + this.getRightToLeftOffset(), y, moveWidth, ctxH);
 
-            // Заглушка для safari (http://bugzilla.onlyoffice.com/show_bug.cgi?id=25546). Режим 'copy' сначала затирает, а
-            // потом рисует (а т.к. мы рисуем сами на себе, то уже картинка будет пустой)
+            // Stub for safari (http://bugzilla.onlyoffice.com/show_bug.cgi?id=25546). The 'copy' mode first erases, and
+            // then draws (and since we draw onto ourselves, the image will already be empty)
 
 			this._moveImageData(x, y, moveWidth, ctxH, x - dx, y, moveWidth, ctxH);
         }
-        // Очищаем область
+        // Clear the area
         var clearLeft = this.cellsLeft + diffWidth + (scrollRight && moveWidth > 0 ? moveWidth : 0);
         var clearWidth = (moveWidth > 0) ? Math.abs(dx) + lastColWidth : ctxW - (this.cellsLeft + diffWidth);
 		let clearOffset = 0;
@@ -11674,7 +12096,7 @@ function isAllowPasteLink(pastedWb) {
 			this.drawingGraphicCtx.AddClipRect && this._AddClipRect(this.drawingGraphicCtx, clearLeft - clearOffset + this.getRightToLeftOffset(), y, clearWidth + clearOffset + this.getRightToLeftOffset(), ctxH);
 		}
 
-        // Дорисовываем необходимое
+        // Draw the remaining necessary part
         if (dx < 0 || vr.c2 !== oldEnd || oldVCE_isPartial || (clearWidth !== 0 && this.workbook.getSmoothScrolling())) {
             var c1, c2;
             if (moveWidth > 0) {
@@ -11729,7 +12151,7 @@ function isAllowPasteLink(pastedWb) {
 			this.drawingGraphicCtx.RemoveClipRect && this.drawingGraphicCtx.RemoveClipRect();
 		}
 
-        // Отрисовывать нужно всегда, вдруг бордеры
+        // Drawing must always be done, in case of borders
         this._drawFrozenPaneLines();
         this._fixSelectionOfMergedCells(null, true);
         this._drawSelection();
@@ -11784,7 +12206,7 @@ function isAllowPasteLink(pastedWb) {
 
     // ----- Selection -----
 
-    // x,y - абсолютные координаты относительно листа (без учета заголовков)
+    // x,y - absolute coordinates relative to the sheet (without taking the headers into account)
     WorksheetView.prototype.findCellByXY = function (x, y, canReturnNull, skipCol, skipRow) {
         var i, sum, size, result = new AscFormat.CCellObjectInfo();
         if (canReturnNull) {
@@ -11856,7 +12278,7 @@ function isAllowPasteLink(pastedWb) {
      *
 	 * @param x
 	 * @param canReturnNull
-	 * @param half - считать с половиной следующей ячейки
+	 * @param half - count with half of the next cell
 	 * @returns {*}
 	 * @private
 	 */
@@ -11931,7 +12353,7 @@ function isAllowPasteLink(pastedWb) {
      *
 	 * @param y
 	 * @param canReturnNull
-	 * @param half - считать с половиной следующей ячейки
+	 * @param half - count with half of the next cell
 	 * @returns {*}
 	 * @private
 	 */
@@ -12226,7 +12648,7 @@ function isAllowPasteLink(pastedWb) {
 			var width = x2 - x1;
 			var _x2, _y2;
 
-			//TODO коэффициэнты перепроверить
+			// TODO double-check the coefficients
 			var maxChangeSelectionHeight = 27;
 			var maxChangeSelectionWidth = 24;
 			var percentOfWidth = 0.25;
@@ -12347,7 +12769,7 @@ function isAllowPasteLink(pastedWb) {
 				isLocked =
 					this.collaborativeEditing.getLockIntersection(lockInfo, c_oAscLockTypes.kLockTypeOther, false);
 				if (false !== isLocked) {
-					// Кто-то сделал lock
+					// Someone has made a lock
 					var frozenCell = this.topLeftFrozenCell ? this.topLeftFrozenCell :
 						new AscCommon.CellAddress(0, 0, 0);
 					userId = isLocked.UserId;
@@ -12371,13 +12793,13 @@ function isAllowPasteLink(pastedWb) {
 			}
 
 			if (drawingInfo && drawingInfo.id) {
-				// Возможно картинка с lock
+				// Perhaps an image with a lock
 				lockInfo =
 					this.collaborativeEditing.getLockInfo(c_oAscLockTypeElem.Object, null, sheetId, drawingInfo.id);
 				isLocked =
 					this.collaborativeEditing.getLockIntersection(lockInfo, c_oAscLockTypes.kLockTypeOther, false);
 				if (false !== isLocked) {
-					// Кто-то сделал lock
+					// Someone has made a lock
 					userId = isLocked.UserId;
 					lockRangePosLeft = drawingInfo.object.getVisibleLeftOffset(true);
 					lockRangePosTop = drawingInfo.object.getVisibleTopOffset(true);
@@ -12442,7 +12864,7 @@ function isAllowPasteLink(pastedWb) {
 			offsetY = (y < this.cellsTop + heightDiff) ? 0 : offsetY - heightDiff;
 		}
 
-		//TODO проверить!
+		// TODO check!
 		//group row
 		if (readyMode && x <= this.cellsLeft && this.groupWidth && x < this.groupWidth) {
 			if(y > this.groupHeight + this.headersHeight) {
@@ -12461,7 +12883,7 @@ function isAllowPasteLink(pastedWb) {
 			};
 		}
 
-		//TODO проверить!
+		// TODO check!
 		//group col
 		if (readyMode && y <= this.cellsTop && this.groupHeight && y < this.groupHeight) {
 			c = null;
@@ -12520,7 +12942,7 @@ function isAllowPasteLink(pastedWb) {
 				_cursor = t.startCellMoveRange && t.startCellMoveRange.colRowMoveProps ? "grabbing" : "grab";
 			}
 
-			// ToDo В Excel зависимость epsilon от размера ячейки (у нас фиксированный 3)
+			// ToDo In Excel, epsilon depends on the cell size (ours is a fixed 3)
 			return {
 				cursor: _cursor,
 				target: f ? c_oTargetType.RowResize : _target,
@@ -12538,7 +12960,7 @@ function isAllowPasteLink(pastedWb) {
 			isNotFirst = c.col !== (-1 !== cFrozen ? 0 : this.visibleRange.c1);
 			f = (canEdit || viewMode) && (isNotFirst && x < c.left + epsChangeSize || x >= c.right - epsChangeSize) &&
 				readyMode && !this.model.getSheetProtection(Asc.c_oAscSheetProtectType.formatColumns);
-			// ToDo В Excel зависимость epsilon от размера ячейки (у нас фиксированный 3)
+			// ToDo In Excel, epsilon depends on the cell size (ours is a fixed 3)
 
 			let isSelectedFullCol = false;
 			let selection = this._getSelection();
@@ -12643,7 +13065,7 @@ function isAllowPasteLink(pastedWb) {
 				return oResDefault;
 			}
 
-			// Проверка на совместное редактирование
+			// Check for co-editing
 			var lockRange = undefined;
 			var lockAllPosLeft = undefined;
 			var lockAllPosTop = undefined;
@@ -12652,7 +13074,7 @@ function isAllowPasteLink(pastedWb) {
 			if (canEdit && this.collaborativeEditing.getCollaborativeEditing() && readyMode) {
 				var c1Recalc = null, r1Recalc = null;
 				var selectRangeRecalc = new asc_Range(c.col, r.row, c.col, r.row);
-				// Пересчет для входящих ячеек в добавленные строки/столбцы
+				// Recalculation for incoming cells in the added rows/columns
 				var isIntersection = this._recalcRangeByInsertRowsAndColumns(sheetId, selectRangeRecalc);
 				if (false === isIntersection) {
 					lockInfo = this.collaborativeEditing.getLockInfo(c_oAscLockTypeElem.Range, /*subType*/null, sheetId,
@@ -12661,7 +13083,7 @@ function isAllowPasteLink(pastedWb) {
 					isLocked = this.collaborativeEditing.getLockIntersection(lockInfo, c_oAscLockTypes.kLockTypeOther,
                         /*bCheckOnlyLockAll*/false);
 					if (false !== isLocked) {
-						// Кто-то сделал lock
+						// Someone has made a lock
 						userId = isLocked.UserId;
 						lockRange = isLocked.Element["rangeOrObjectId"];
 
@@ -12673,7 +13095,7 @@ function isAllowPasteLink(pastedWb) {
 						if (null !== c1Recalc && null !== r1Recalc) {
 							lockRangePosLeft = this._getColLeft(c1Recalc);
 							lockRangePosTop = this._getRowTop(r1Recalc);
-							// Пересчитываем X и Y относительно видимой области
+							// Recalculate X and Y relative to the visible area
 							lockRangePosLeft -= offsetX;
 							lockRangePosTop -= offsetY;
 							lockRangePosLeft = this.cellsLeft > lockRangePosLeft ? this.cellsLeft : lockRangePosLeft;
@@ -12684,29 +13106,29 @@ function isAllowPasteLink(pastedWb) {
 					lockInfo =
 						this.collaborativeEditing.getLockInfo(c_oAscLockTypeElem.Range, /*subType*/null, sheetId, null);
 				}
-				// Проверим не удален ли весь лист (именно удален, т.к. если просто залочен, то не рисуем рамку вокруг)
+				// Check whether the whole sheet is deleted (specifically deleted, since if it is merely locked, we do not draw a frame around it)
 				lockInfo["type"] = c_oAscLockTypeElem.Sheet;
 				isLocked = this.collaborativeEditing.getLockIntersection(lockInfo, c_oAscLockTypes.kLockTypeOther,
                     /*bCheckOnlyLockAll*/true);
 				if (false !== isLocked) {
-					// Кто-то сделал lock
+					// Someone has made a lock
 					userIdAllSheet = isLocked.UserId;
 				}
 
-				// Проверим не залочены ли все свойства листа (только если не удален весь лист)
+				// Check whether all the sheet properties are locked (only if the whole sheet is not deleted)
 				if (undefined === userIdAllSheet) {
 					lockInfo["type"] = c_oAscLockTypeElem.Range;
 					lockInfo["subType"] = c_oAscLockTypeElemSubType.InsertRows;
 					isLocked = this.collaborativeEditing.getLockIntersection(lockInfo, c_oAscLockTypes.kLockTypeOther,
                         /*bCheckOnlyLockAll*/true);
 					if (false !== isLocked) {
-						// Кто-то сделал lock
+						// Someone has made a lock
 						userIdAllProps = isLocked.UserId;
 					}
 				}
 			}
 
-			//проверяем, не попали ли мы в чужой селект
+			// check whether we landed in someone else's selection
 			if (((canEdit && this.collaborativeEditing.getCollaborativeEditing()) || this.workbook.Api.isLiveViewer()) && readyMode && this.collaborativeEditing.getFast()) {
 				var isForeignSelect = this.collaborativeEditing.getForeignSelectIntersection(c.col, r.row);
 				if (isForeignSelect) {
@@ -12716,7 +13138,7 @@ function isAllowPasteLink(pastedWb) {
 					shortIdForeignSelect = isForeignSelect.shortId;
 					foreignSelectPosLeft = this._getColLeft(foreignCol) + this._getColumnWidth(foreignCol);
 					foreignSelectPosTop = this._getRowTop(foreignRow);
-					// Пересчитываем X и Y относительно видимой области
+					// Recalculate X and Y relative to the visible area
 					foreignSelectPosLeft -= offsetX;
 					foreignSelectPosTop -= offsetY;
 					foreignSelectPosLeft = this.cellsLeft > foreignSelectPosLeft ? this.cellsLeft : foreignSelectPosLeft;
@@ -12744,6 +13166,10 @@ function isAllowPasteLink(pastedWb) {
 					if (_vr.contains(c.col, r.row)) {
 						_offsetX += x;
 						_offsetY += y;
+						if (this._hitCheckboxCell(_offsetX, _offsetY, c.col, r.row)) {
+							res = {cursor: kCurHyperlink, target: c_oTargetType.FilterObject, col: c.col, row: r.row, isCheckbox: true};
+							return false;
+						}
 						if (isDataValidation) {
 							var merged = this.model.getMergedByCell(row, col);
 							if (merged) {
@@ -12783,7 +13209,7 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 
-			// Проверим есть ли комменты
+			// Check whether there are comments
 			var comment = readyMode && this.cellCommentator.getComment(c.col, r.row, true);
 			var coords = null;
 			var indexes = null;
@@ -12793,7 +13219,7 @@ function isAllowPasteLink(pastedWb) {
 				coords = this.cellCommentator.getCommentTooltipPosition(comment);
 			}
 
-			// Проверим, может мы в гиперлинке
+			// Check whether we might be in a hyperlink
 			oHyperlink = readyMode && this.model.getHyperlinkByCell(r.row, c.col);
 			cellCursor = {
 				cursor: AscCommon.Cursors.CellCur,
@@ -12869,8 +13295,8 @@ function isAllowPasteLink(pastedWb) {
 						cell.processFormula(function(formulaParsed) {
 							let formulaHyperlink = formulaParsed.getFormulaHyperlink();
 							if (formulaHyperlink) {
-								//запсускаю пересчет в связи с тем, что после открытия значение не рассчитано,
-								// но показывать результат при наведении на ссылку нужно
+								// starting a recalculation because after opening the value is not calculated,
+								// but the result needs to be shown when hovering over the link
 								if(null === formulaParsed.value || formulaParsed.getShared()) {
 									formulaParsed.calculate();
 								}
@@ -12923,7 +13349,7 @@ function isAllowPasteLink(pastedWb) {
         	return;
 		}
 
-        // ToDo - переделать этот момент!!!!
+        // ToDo - redo this part!!!!
         var res = this.model.expandRangeByMerged(ar.clone(true));
 
         if (ar.c1 !== res.c1 && ar.c1 !== res.c2) {
@@ -12975,7 +13401,7 @@ function isAllowPasteLink(pastedWb) {
             }
         } else {
             if (0 !== dc && this.nColsCount > ar.c2 && 0 === this._getColumnWidth(ar.c2)) {
-                // Проверка для одновременно замерженных и скрытых ячеек (A1:C1 merge, B:C hidden)
+                // Check for simultaneously merged and hidden cells (A1:C1 merge, B:C hidden)
                 for (mc = null, i = arn.r1; i <= arn.r2; ++i) {
                     mc = this.model.getMergedByCell(i, ar.c2);
                     if (mc) {
@@ -12997,7 +13423,7 @@ function isAllowPasteLink(pastedWb) {
             }
         } else {
             if (0 !== dr && this.nRowsCount > ar.r2 && 0 === this._getRowHeight(ar.r2)) {
-                //Проверка для одновременно замерженных и скрытых ячеек (A1:A3 merge, 2:3 hidden)
+                // Check for simultaneously merged and hidden cells (A1:A3 merge, 2:3 hidden)
                 for (mc = null, i = arn.c1; i <= arn.c2; ++i) {
                     mc = this.model.getMergedByCell(ar.r2, i);
                     if (mc) {
@@ -13091,11 +13517,11 @@ function isAllowPasteLink(pastedWb) {
         this._fixSelectionOfMergedCells(undefined, undefined, customSelection);
     };
 
-    // Движение активной ячейки в выделенной области
+    // Movement of the active cell within the selected area
     WorksheetView.prototype._moveActivePointInSelection = function (dc, dr) {
         var t = this, cell = this.model.selectionRange.activeCell;
 
-        // Если мы на скрытой строке или ячейке, то двигаться в выделении нельзя (так делает и Excel)
+        // If we are on a hidden row or cell, we cannot move within the selection (Excel does the same)
         if (0 === this._getColumnWidth(cell.col) || 0 === this._getRowHeight(cell.row)) {
             return;
         }
@@ -13185,7 +13611,7 @@ function isAllowPasteLink(pastedWb) {
 	      var originalSelection = customSelection || this._getSelection();
 	      var ar = originalSelection.getLast();
         if (this.getFormulaEditMode()) {
-            // Для формул нужно сделать ограничение по range (у нас хранится полный диапазон)
+            // For formulas, a restriction by range needs to be made (we store the full range)
             if (ar.c2 >= this.nColsCount || ar.r2 >= this.nRowsCount) {
                 ar = ar.clone(true);
                 ar.c2 = (ar.c2 >= this.nColsCount) ? this.nColsCount - 1 : ar.c2;
@@ -13228,7 +13654,7 @@ function isAllowPasteLink(pastedWb) {
         let vr = this.visibleRange;
         let ar = range || this._getSelection().getLast();
         if (this.getFormulaEditMode()) {
-            // Для формул нужно сделать ограничение по range (у нас хранится полный диапазон)
+            // For formulas, a restriction by range needs to be made (we store the full range)
             if (ar.c2 >= this.nColsCount || ar.r2 >= this.nRowsCount) {
                 ar = ar.clone(true);
                 ar.c2 = (ar.c2 >= this.nColsCount) ? this.nColsCount - 1 : ar.c2;
@@ -13309,7 +13735,7 @@ function isAllowPasteLink(pastedWb) {
 		var selection = this.model.selectionRange || this.model.copySelection;
 		var ar = range || selection.getLast();
 		if (this.getFormulaEditMode()) {
-			// Для формул нужно сделать ограничение по range (у нас хранится полный диапазон)
+			// For formulas, a restriction by range needs to be made (we store the full range)
 			if (ar.c2 >= this.nColsCount || ar.r2 >= this.nRowsCount) {
 				ar = ar.clone(true);
 				ar.c2 = (ar.c2 >= this.nColsCount) ? this.nColsCount - 1 : ar.c2;
@@ -13447,7 +13873,7 @@ function isAllowPasteLink(pastedWb) {
 			incY : 0, type === c_oAscSelectionType.RangeCol || type === c_oAscSelectionType.RangeCells ? incX : 0);
     };
 
-    // Потеряем ли мы что-то при merge ячеек
+    // Whether we will lose something when merging cells
     WorksheetView.prototype.getSelectionMergeInfo = function (options) {
         // ToDo now check only last selection range
 		var t = this;
@@ -13486,22 +13912,22 @@ function isAllowPasteLink(pastedWb) {
         return !!res;
     };
 
-	//нужно ли спрашивать пользователя о расширении диапазона
+	// whether the user needs to be asked about expanding the range
 	WorksheetView.prototype.getSelectionSortInfo = function () {
-		//в случае попытки сортировать мультиселект, необходимо выдавать ошибку
+		// when trying to sort a multi-selection, an error must be issued
 		var arn = this.model.selectionRange.getLast().clone(true);
 
-		//null - не выдавать сообщение и не расширять, false - не выдавать сообщение и расширЯть, true - выдавать сообщение
+		// null - do not show a message and do not expand, false - do not show a message and expand, true - show a message
 		var bResult = Asc.c_oAscSelectionSortExpand.expandAndNotShowMessage;
 
-		//если внутри форматированной таблиц, никогда не выдаем сообщение
+		// if inside a formatted table, never show a message
 		if(this.model.autoFilters._isTablePartsContainsRange(arn) || this.model.inPivotTable(arn))
 		{
 			bResult = Asc.c_oAscSelectionSortExpand.notExpandAndNotShowMessage;
 		}
-		else if(!arn.isOneCell())//в случае одной выделенной ячейки - всегда не выдаём сообщение и автоматически расширяем
+		else if(!arn.isOneCell())// in the case of a single selected cell - never show a message and expand automatically
 		{
-			//если одна замерженная ячейка
+			// if a single merged cell
 			var cell = this.model.getRange3(arn.r1, arn.c1, arn.r2, arn.c2);
 			var isMerged = cell.hasMerged();
 
@@ -13511,14 +13937,14 @@ function isAllowPasteLink(pastedWb) {
 
 			var colCount = arn.c2 - arn.c1 + 1;
 			var rowCount = arn.r2 - arn.r1 + 1;
-			//если выделено более одного столбца и более одной строки - не выдаем сообщение и не расширяем
+			// if more than one column and more than one row are selected - do not show a message and do not expand
 			if(colCount > 1 && rowCount > 1)
 			{
 				bResult = Asc.c_oAscSelectionSortExpand.notExpandAndNotShowMessage;
 			}
 			else
 			{
-				//далее проверяем есть ли смежные ячейки у startCol/startRow
+				// next check whether startCol/startRow have adjacent cells
 				var activeCell = this.model.selectionRange.activeCell;
 				var activeCellRange = new Asc.Range(activeCell.col, activeCell.row, activeCell.col, activeCell.row);
 
@@ -13540,7 +13966,7 @@ function isAllowPasteLink(pastedWb) {
 					}
 				}
 
-				//если диапазон не расширяется за счет близлежащих ячеек - не выдаем сообщение и не расширяем
+				// if the range is not expanded by neighboring cells - do not show a message and do not expand
 				if(arn.isEqual(expandRange) || activeCellRange.isEqual(expandRange))
 				{
 					bResult = Asc.c_oAscSelectionSortExpand.notExpandAndNotShowMessage;
@@ -13560,7 +13986,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.getSelectionMathInfo = function (callback) {
-		//TODO при выделении большого количетсва данных функция работает долго
+		// TODO when selecting a large amount of data, the function works slowly
 		var oSelectionMathInfo = new asc_CSelectionMathInfo();
 		if (window["NATIVE_EDITOR_ENJINE"] || this.getSelectionDialogMode()) {
 			return oSelectionMathInfo;
@@ -13699,12 +14125,12 @@ function isAllowPasteLink(pastedWb) {
 			}
 			let sum = _props.sum;
 			if (1 < _oSelectionMathInfo.count && 0 < _oSelectionMathInfo.countNumbers) {
-				// Мы должны отдавать в формате активной ячейки
+				// We must return in the format of the active cell
 				var activeCell = t.model.selectionRange.activeCell;
 				var numFormat = t.model.getRange3(activeCell.row, activeCell.col,
 					activeCell.row, activeCell.col).getNumFormat();
 				if (Asc.c_oAscNumFormatType.Time === numFormat.getType()) {
-					// Для времени нужно отдавать в формате [h]:mm:ss (http://bugzilla.onlyoffice.com/show_bug.cgi?id=26271)
+					// For time, we need to return in the format [h]:mm:ss (http://bugzilla.onlyoffice.com/show_bug.cgi?id=26271)
 					numFormat = AscCommon.oNumFormatCache.get('[h]:mm:ss');
 				}
 
@@ -13899,7 +14325,7 @@ function isAllowPasteLink(pastedWb) {
 		return this.getSelectionRangeValues(absName, addSheet, addBook).join(AscCommon.FormulaSeparators.functionArgumentSeparator);
 	};
 	WorksheetView.prototype.getSelectionRangeValues = function (absName, addSheet, addBook) {
-		// ToDo проблема с выбором целого столбца/строки
+		// ToDo problem with selecting a whole column/row
 		var name, res = [];
 		absName = absName || this.workbook.dialogAbsName;
 		addSheet = addSheet || this.workbook.getDialogSheetName();
@@ -13943,7 +14369,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 			for (let i = 0; i < ranges.length; ++i) {
 				var range = ranges[i];
-				//делаю условие только для формул, просмотреть все остальные диапазоны
+				// making the condition only for formulas, review all the other ranges
 				if (this.getFormulaEditMode()) {
 					var isMerged = this.model.getMergedByCell(range.r1, range.c1);
 					if (isMerged && isMerged.isEqual(range)) {
@@ -13951,7 +14377,7 @@ function isAllowPasteLink(pastedWb) {
 					}
 				}
 
-				// ToDo проблема с выбором целого столбца/строки
+				// ToDo problem with selecting a whole column/row
 				name = range.getName(absName ? AscCommonExcel.referenceType.A : AscCommonExcel.referenceType.R);
 				let exPath = "";
 				if (addBook) {
@@ -13996,6 +14422,8 @@ function isAllowPasteLink(pastedWb) {
 
         var cell_info = new asc_CCellInfo();
         cell_info.xfs = c.getXfs(false).clone();
+        var checkboxXfs = c.getXfs(true);
+        cell_info.checkbox = !!(checkboxXfs && checkboxXfs.checkbox);
 
 		AscCommonExcel.g_ActiveCell = new Asc.Range(c1, r1, c1, r1);
         cell_info.text = c.getValueForEdit(true);
@@ -14056,14 +14484,14 @@ function isAllowPasteLink(pastedWb) {
 
         cell_info.lockText = ("" !== cell_info.text && (isNumberFormat || c.isFormula()));
 
-        // Получаем гиперссылку (//ToDo)
+        // Get the hyperlink (// ToDo)
         var ar = selectionRange.getLast().clone();
 		let isOneColSelected = Math.abs(ar.c2 - ar.c1) + 1;
         var range = this.model.getRange3(ar.r1, ar.c1, ar.r2, ar.c2);
         var hyperlink = range.getHyperlink();
         var oHyperlink;
         if (null !== hyperlink) {
-            // Гиперлинк
+            // Hyperlink
             oHyperlink = new asc_CHyperlink(hyperlink);
             oHyperlink.asc_setText(cell_info.text);
             cell_info.hyperlink = oHyperlink;
@@ -14071,8 +14499,8 @@ function isAllowPasteLink(pastedWb) {
             cell_info.hyperlink = null;
         }
 
-        //можно было бы просто возвратить от фукнции getComment undefined, но в билдере уже используется данная функция
-		//и резуьтат документирован. оставляю так.
+        // we could simply return undefined from the getComment function, but this function is already used in the builder
+		// and the result is documented. leaving it as is.
         cell_info.comment = this.cellCommentator.getComment(c1, r1, false, true);
         if (cell_info.comment && !AscCommon.UserInfoParser.canViewComment(cell_info.comment.sUserName)) {
 			cell_info.comment = undefined;
@@ -14082,7 +14510,7 @@ function isAllowPasteLink(pastedWb) {
 
         var sheetId = this.model.getId();
 		var lockInfo;
-        // Пересчет для входящих ячеек в добавленные строки/столбцы
+        // Recalculation for incoming cells in the added rows/columns
         var isIntersection = this._recalcRangeByInsertRowsAndColumns(sheetId, ar);
         if (false === isIntersection) {
 			lockInfo = this.collaborativeEditing.getLockInfo(c_oAscLockTypeElem.Range, /*subType*/null, sheetId,
@@ -14090,7 +14518,7 @@ function isAllowPasteLink(pastedWb) {
 
             if (false !== this.collaborativeEditing.getLockIntersection(lockInfo, c_oAscLockTypes.kLockTypeOther,
                 /*bCheckOnlyLockAll*/false)) {
-                // Уже ячейку кто-то редактирует
+                // Someone is already editing the cell
                 cell_info.isLocked = true;
             }
         }
@@ -14109,7 +14537,7 @@ function isAllowPasteLink(pastedWb) {
 
 				if (false !== this.collaborativeEditing.getLockIntersection(lockInfo, c_oAscLockTypes.kLockTypeOther,
 						/*bCheckOnlyLockAll*/false)) {
-					// Уже таблицу кто-то редактирует
+					// Someone is already editing the table
 					cell_info.isLockedTable = true;
 				}
 			}
@@ -14267,14 +14695,14 @@ function isAllowPasteLink(pastedWb) {
 
         objectInfo.xfs = xfs;
 
-        // ToDo Нужно выставить правильный Fill
+        // ToDo need to set the correct Fill
 
         // ToDo locks
 
         return objectInfo;
     };
 
-    // Получаем координаты активной ячейки
+    // Get the coordinates of the active cell
     WorksheetView.prototype.getActiveCellCoord = function (useUpRightMerge) {
         var selection = this.model.getSelection();
 		var row = selection.activeCell.row;
@@ -14312,10 +14740,10 @@ function isAllowPasteLink(pastedWb) {
 
         var xL = this._getColLeft(col);
         var yL = this._getRowTop(row);
-        // Пересчитываем X и Y относительно видимой области
+        // Recalculate X and Y relative to the visible area
         xL -= (this._getOffsetX(vrCol));
         yL -= (this._getOffsetY(vrRow));
-        // Пересчитываем X и Y относительно закрепленной области
+        // Recalculate X and Y relative to the frozen area
         xL += offsetX;
         yL += offsetY;
 
@@ -14374,7 +14802,7 @@ function isAllowPasteLink(pastedWb) {
     };
     WorksheetView.prototype.setSelectionShape = function ( isSelectOnShape ) {
         this.isSelectOnShape = isSelectOnShape;
-        // отправляем евент для получения свойств картинки, шейпа или группы
+        // send an event to get the properties of an image, shape or group
         this.model.workbook.handlers.trigger( "asc_onHideComment" );
         this._updateSelectionNameAndInfo();
 
@@ -14465,7 +14893,7 @@ function isAllowPasteLink(pastedWb) {
         }
 
 		if (this.getSelectionDialogMode()) {
-            // Смена диапазона
+            // Range change
             let externalFormulaEditMode = this.workbook.externalSelectionController.getExternalFormulaEditMode();
             this.handlers.trigger("selectionRangeChanged", this.getSelectionRangeValue(externalFormulaEditMode, externalFormulaEditMode, externalFormulaEditMode));
 		} else {
@@ -14545,7 +14973,7 @@ function isAllowPasteLink(pastedWb) {
 		return !isRelative ? this._calcActiveRangeOffsetIsCoord(x, y, oleSize) : this._calcRangeOffset(oleSize.getLast(), diffRange);
 	};
 
-    // Смена селекта по нажатию правой кнопки мыши
+    // Selection change on right mouse button press
     WorksheetView.prototype.changeSelectionStartPointRightClick = function (x, y, target) {
         var isSelectOnShape = this._endSelectionShape();
         this.model.workbook.handlers.trigger("asc_onHideComment");
@@ -14574,7 +15002,7 @@ function isAllowPasteLink(pastedWb) {
 
 		range = new asc_Range(c1, r1, c2, r2);
         if (!this.model.selectionRange.containsRange(range)) {
-            // Не попали в выделение (меняем первую точку)
+            // Did not land in the selection (changing the first point)
             this.cleanSelection();
             this.model.selectionRange.clean();
 			this.setSelection(range, true);
@@ -14588,9 +15016,9 @@ function isAllowPasteLink(pastedWb) {
 
     /**
      *
-     * @param x - координата или прибавка к column
-     * @param y - координата или прибавка к row
-     * @param isCoord - выделение с помощью мышки или с клавиатуры. При выделении с помощью мышки, не нужно отправлять эвенты о смене выделения и информации
+     * @param x - coordinate or increment to column
+     * @param y - coordinate or increment to row
+     * @param isCoord - selection with the mouse or with the keyboard. When selecting with the mouse, there is no need to send events about the change of selection and information
      * @param keepType
      * @returns {*}
      */
@@ -14639,7 +15067,7 @@ function isAllowPasteLink(pastedWb) {
         return isCoord ? this._calcActiveRangeOffsetIsCoord(x, y) : this._calcRangeOffset(undefined, diffRange, true);
     };
 
-    // Окончание выделения
+    // End of selection
     WorksheetView.prototype.changeSelectionDone = function () {
         if (this.workbook.Api.getFormatPainterState()) {
             this.applyFormatPainter();
@@ -14648,7 +15076,7 @@ function isAllowPasteLink(pastedWb) {
         }
     };
 
-    // Обработка движения в выделенной области
+    // Handling movement within the selected area
     WorksheetView.prototype.changeSelectionActivePoint = function (dc, dr) {
         var ret, res;
         if (0 === dc && 0 === dr) {
@@ -14670,16 +15098,16 @@ function isAllowPasteLink(pastedWb) {
             return null;
         }
 
-        // Очищаем выделение
+        // Clear the selection
         this.cleanSelection();
         this.endEditChart();
-        // Перерисовываем
+        // Redraw
         this.updateSelectionWithSparklines();
 
-        // Смотрим, ушли ли мы за границу видимой области
+        // Check whether we went beyond the boundary of the visible area
         ret = this._calcActiveCellOffset();
 
-        // Эвент обновления
+        // Update event
         this.handlers.trigger("selectionNameChanged", this.getSelectionName(/*bRangeText*/false));
         this.handlers.trigger("selectionChanged");
 
@@ -14718,14 +15146,14 @@ function isAllowPasteLink(pastedWb) {
 			let t = this;
 			let from = oRange.getLast(), to = this.model.selectionRange.getLast().clone();
 			let onApplyFormatPainterCallback = function (isSuccess) {
-				// Очищаем выделение
+				// Clear the selection
 				t.cleanSelection();
 
 				if (isSuccess) {
 					AscCommonExcel.promoteFromTo(from, t.workbook.getFormatPainterSheet(), to, t.model);
 				}
 
-				// Сбрасываем параметры
+				// Reset the parameters
 				if (c_oAscFormatPainterState.kMultiple !== t.workbook.Api.getFormatPainterState()) {
 					t.handlers.trigger('onStopFormatPainter', true);
 				}
@@ -14734,13 +15162,13 @@ function isAllowPasteLink(pastedWb) {
 					t._updateRange(to);
 				}
 
-				// Перерисовываем
+				// Redraw
 				t.draw();
 			};
 
 			let result = AscCommonExcel.preparePromoteFromTo(from, to);
 			if (!result) {
-				// ToDo вывести ошибку
+				// ToDo show an error
 				onApplyFormatPainterCallback(false);
 				return;
 			}
@@ -14750,7 +15178,7 @@ function isAllowPasteLink(pastedWb) {
 				return;
 			}
 
-			//проверку отдельно добавляю, возможно стоит добавить внутрь preparePromoteFromTo
+			// adding the check separately, perhaps it should be added inside preparePromoteFromTo
 			if (this.model.getSheetProtection() && this.model.getSheetProtection(Asc.c_oAscSheetProtectType.formatCells)) {
 				this.checkProtectRangeOnEdit([to], function (success) {
 					if (success) {
@@ -14919,9 +15347,9 @@ function isAllowPasteLink(pastedWb) {
 		t.draw();
 	};
 
-    /* Функция для работы автозаполнения (selection). (x, y) - координаты точки мыши на области */
+    /* Function for autofill (selection) handling. (x, y) - coordinates of the mouse point on the area */
     WorksheetView.prototype.changeSelectionFillHandle = function (x, y, tableIndex) {
-        // Возвращаемый результат
+        // Returned result
         var ret = null;
 
 		var t = this, table;
@@ -14944,7 +15372,7 @@ function isAllowPasteLink(pastedWb) {
 			return t.model.TableParts && t.model.TableParts[index] ? t.model.TableParts[index] : null;
 		};
 
-		// Если мы только первый раз попали сюда, то копируем выделенную область
+		// If we get here for the first time, copy the selected area
 		if (null === this.activeFillHandle) {
 			if (undefined !== tableIndex) {
 				table = _getTableByIndex(tableIndex);
@@ -14953,52 +15381,52 @@ function isAllowPasteLink(pastedWb) {
 			} else {
 				this.activeFillHandle = this.model.getSelection().getLast().clone();
 			}
-			// Для первого раза нормализуем (т.е. первая точка - это левый верхний угол)
+			// For the first time we normalize (i.e. the first point is the top-left corner)
 			this.activeFillHandle.normalize();
 			return ret;
 		}
 
-        // Очищаем выделение, будем рисовать заново
+        // Clear the selection, we will draw anew
         this.cleanSelection();
 
-        // Копируем выделенную область
+        // Copy the selected area
 		table = undefined !== this.resizeTableIndex ? _getTableByIndex(this.resizeTableIndex) : null;
         var ar = table ? table.Ref.clone() : this.model.getSelection().getLast().clone(true);
 
-        // Получаем координаты левого верхнего угла выделения
+        // Get the coordinates of the top-left corner of the selection
         var xL = this._getColLeft(ar.c1, true);
         var yL = this._getRowTop(ar.r1);
-        // Получаем координаты правого нижнего угла выделения
+        // Get the coordinates of the bottom-right corner of the selection
         var xR = this._getColLeft(ar.c2 + 1, true);
         var yR = this._getRowTop(ar.r2 + 1);
 
-        // range для пересчета видимой области
+        // range for recalculating the visible area
         var activeFillHandleCopy;
 
-        // Колонка по X и строка по Y
+        // Column by X and row by Y
         var colByX = this._findColUnderCursor(x, /*canReturnNull*/false, true).col;
         var rowByY = this._findRowUnderCursor(y, /*canReturnNull*/false, true).row;
-        // Колонка по X и строка по Y (без половинчатого счета). Для сдвига видимой области
+        // Column by X and row by Y (without half-cell counting). For shifting the visible area
         var colByXNoDX = this._findColUnderCursor(x, /*canReturnNull*/false, false).col;
         var rowByYNoDY = this._findRowUnderCursor(y, /*canReturnNull*/false, false).row;
-        // Сдвиг в столбцах и строках от крайней точки
+        // Shift in columns and rows from the extreme point
         var dCol;
         var dRow;
 
-        // Пересчитываем X и Y относительно видимой области
+        // Recalculate X and Y relative to the visible area
         x += (this._getColLeft(this.visibleRange.c1, true) - this.cellsLeft);
         y += (this._getRowTop(this.visibleRange.r1) - this.cellsTop);
 
-        // Вычисляем расстояние от (x, y) до (xL, yL)
+        // Compute the distance from (x, y) to (xL, yL)
         var dXL = x - xL;
         var dYL = y - yL;
-        // Вычисляем расстояние от (x, y) до (xR, yR)
+        // Compute the distance from (x, y) to (xR, yR)
         var dXR = x - xR;
         var dYR = y - yR;
         var dXRMod;
         var dYRMod;
 
-        // Определяем область попадания и точку
+        // Determine the hit area and the point
         /*
          (1)					(2)					(3)
 
@@ -15011,136 +15439,136 @@ function isAllowPasteLink(pastedWb) {
          (7)					(8)					(9)
          */
 
-        // Область точки (x, y)
+        // Area of the point (x, y)
         var _tmpArea = 0;
         if (dXR <= 0) {
-            // Области (1), (2), (4), (5), (7), (8)
+            // Areas (1), (2), (4), (5), (7), (8)
             if (dXL <= 0) {
-                // Области (1), (4), (7)
+                // Areas (1), (4), (7)
                 if (dYR <= 0) {
-                    // Области (1), (4)
+                    // Areas (1), (4)
                     if (dYL <= 0) {
-                        // Область (1)
+                        // Area (1)
                         _tmpArea = 1;
                     } else {
-                        // Область (4)
+                        // Area (4)
                         _tmpArea = 4;
                     }
                 } else {
-                    // Область (7)
+                    // Area (7)
                     _tmpArea = 7;
                 }
             } else {
-                // Области (2), (5), (8)
+                // Areas (2), (5), (8)
                 if (dYR <= 0) {
-                    // Области (2), (5)
+                    // Areas (2), (5)
                     if (dYL <= 0) {
-                        // Область (2)
+                        // Area (2)
                         _tmpArea = 2;
                     } else {
-                        // Область (5)
+                        // Area (5)
                         _tmpArea = 5;
                     }
                 } else {
-                    // Область (3)
+                    // Area (3)
                     _tmpArea = 8;
                 }
             }
         } else {
-            // Области (3), (6), (9)
+            // Areas (3), (6), (9)
             if (dYR <= 0) {
-                // Области (3), (6)
+                // Areas (3), (6)
                 if (dYL <= 0) {
-                    // Область (3)
+                    // Area (3)
                     _tmpArea = 3;
                 } else {
-                    // Область (6)
+                    // Area (6)
                     _tmpArea = 6;
                 }
             } else {
-                // Область (9)
+                // Area (9)
                 _tmpArea = 9;
             }
         }
 
-        // Проверяем, в каком направлении движение
+        // Check in which direction the movement goes
         switch (_tmpArea) {
             case 2:
             case 8:
-                // Двигаемся по вертикали.
+                // Moving vertically.
                 this.fillHandleDirection = 1;
                 break;
             case 4:
             case 6:
-                // Двигаемся по горизонтали.
+                // Moving horizontally.
                 this.fillHandleDirection = 0;
                 break;
             case 1:
-                // Сравниваем расстояния от точки до левого верхнего угла выделения
+                // Compare the distances from the point to the top-left corner of the selection
                 dXRMod = Math.abs(x - xL);
                 dYRMod = Math.abs(y - yL);
-                // Сдвиги по столбцам и строкам
+                // Shifts in columns and rows
                 dCol = Math.abs(colByX - ar.c1);
                 dRow = Math.abs(rowByY - ar.r1);
-                // Определим направление позднее
+                // We will determine the direction later
                 this.fillHandleDirection = -1;
                 break;
             case 3:
-                // Сравниваем расстояния от точки до правого верхнего угла выделения
+                // Compare the distances from the point to the top-right corner of the selection
                 dXRMod = Math.abs(x - xR);
                 dYRMod = Math.abs(y - yL);
-                // Сдвиги по столбцам и строкам
+                // Shifts in columns and rows
                 dCol = Math.abs(colByX - ar.c2);
                 dRow = Math.abs(rowByY - ar.r1);
-                // Определим направление позднее
+                // We will determine the direction later
                 this.fillHandleDirection = -1;
                 break;
             case 7:
-                // Сравниваем расстояния от точки до левого нижнего угла выделения
+                // Compare the distances from the point to the bottom-left corner of the selection
                 dXRMod = Math.abs(x - xL);
                 dYRMod = Math.abs(y - yR);
-                // Сдвиги по столбцам и строкам
+                // Shifts in columns and rows
                 dCol = Math.abs(colByX - ar.c1);
                 dRow = Math.abs(rowByY - ar.r2);
-                // Определим направление позднее
+                // We will determine the direction later
                 this.fillHandleDirection = -1;
                 break;
             case 5:
             case 9:
-                // Сравниваем расстояния от точки до правого нижнего угла выделения
+                // Compare the distances from the point to the bottom-right corner of the selection
                 dXRMod = Math.abs(dXR);
                 dYRMod = Math.abs(dYR);
-                // Сдвиги по столбцам и строкам
+                // Shifts in columns and rows
                 dCol = Math.abs(colByX - ar.c2);
                 dRow = Math.abs(rowByY - ar.r2);
-                // Определим направление позднее
+                // We will determine the direction later
                 this.fillHandleDirection = -1;
                 break;
         }
 
         //console.log(_tmpArea);
 
-        // Возможно еще не определили направление
+        // Perhaps we have not determined the direction yet
         if (-1 === this.fillHandleDirection) {
-            // Проверим сдвиги по столбцам и строкам, если не поможет, то рассчитываем по расстоянию
+            // Check the shifts in columns and rows, if that does not help, calculate by distance
             if (0 === dCol && 0 !== dRow) {
-                // Двигаемся по вертикали.
+                // Moving vertically.
                 this.fillHandleDirection = 1;
             } else if (0 !== dCol && 0 === dRow) {
-                // Двигаемся по горизонтали.
+                // Moving horizontally.
                 this.fillHandleDirection = 0;
             } else if (dXRMod >= dYRMod) {
-                // Двигаемся по горизонтали.
+                // Moving horizontally.
                 this.fillHandleDirection = 0;
             } else {
-                // Двигаемся по вертикали.
+                // Moving vertically.
                 this.fillHandleDirection = 1;
             }
         }
 
-        // Проверяем, в каком направлении движение
+        // Check in which direction the movement goes
         if (0 === this.fillHandleDirection) {
-            // Определяем область попадания и точку
+            // Determine the hit area and the point
             /*
              |						|
              |						|
@@ -15151,44 +15579,44 @@ function isAllowPasteLink(pastedWb) {
 			if (table) {
 				this.fillHandleArea = 3;
 			} else if (dXR <= 0) {
-                // Область (1) или (2)
+                // Area (1) or (2)
                 if (dXL <= 0) {
-                    // Область (1)
+                    // Area (1)
                     this.fillHandleArea = 1;
                 } else {
-                    // Область (2)
+                    // Area (2)
                     this.fillHandleArea = 2;
                 }
             } else {
-                // Область (3)
+                // Area (3)
                 this.fillHandleArea = 3;
             }
 
-            // Находим колонку для точки
+            // Find the column for the point
             this.activeFillHandle.c2 = colByX;
 
             switch (this.fillHandleArea) {
                 case 1:
-                    // Первая точка (xR, yR), вторая точка (x, yL)
+                    // First point (xR, yR), second point (x, yL)
                     this.activeFillHandle.c1 = ar.c2;
                     this.activeFillHandle.r1 = ar.r2;
 
                     this.activeFillHandle.r2 = ar.r1;
 
-                    // Случай, если мы еще не вышли из внутренней области
+                    // The case when we have not yet left the inner area
                     if (this.activeFillHandle.c2 == ar.c1) {
                         this.fillHandleArea = 2;
                     }
                     break;
                 case 2:
-                    // Первая точка (xR, yR), вторая точка (x, yL)
+                    // First point (xR, yR), second point (x, yL)
                     this.activeFillHandle.c1 = ar.c2;
                     this.activeFillHandle.r1 = ar.r2;
 
                     this.activeFillHandle.r2 = ar.r1;
 
                     if (this.activeFillHandle.c2 > this.activeFillHandle.c1) {
-                        // Ситуация половинки последнего столбца
+                        // The situation of a half of the last column
                         this.activeFillHandle.c1 = ar.c1;
                         this.activeFillHandle.r1 = ar.r1;
 
@@ -15197,7 +15625,7 @@ function isAllowPasteLink(pastedWb) {
                     }
                     break;
                 case 3:
-                    // Первая точка (xL, yL), вторая точка (x, yR)
+                    // First point (xL, yL), second point (x, yR)
                     this.activeFillHandle.c1 = ar.c1;
                     this.activeFillHandle.r1 = ar.r1;
 
@@ -15209,11 +15637,11 @@ function isAllowPasteLink(pastedWb) {
 				_checkTableRange();
 			}
 
-            // Копируем в range для пересчета видимой области
+            // Copy into the range for recalculating the visible area
             activeFillHandleCopy = this.activeFillHandle.clone();
             activeFillHandleCopy.c2 = colByXNoDX;
         } else {
-            // Определяем область попадания и точку
+            // Determine the hit area and the point
             /*
              (1)
              ____________________________
@@ -15228,44 +15656,44 @@ function isAllowPasteLink(pastedWb) {
 			if (table) {
 				this.fillHandleArea = 3;
 			} else if (dYR <= 0) {
-                // Область (1) или (2)
+                // Area (1) or (2)
                 if (dYL <= 0) {
-                    // Область (1)
+                    // Area (1)
                     this.fillHandleArea = 1;
                 } else {
-                    // Область (2)
+                    // Area (2)
                     this.fillHandleArea = 2;
                 }
             } else {
-                // Область (3)
+                // Area (3)
                 this.fillHandleArea = 3;
             }
 
-            // Находим строку для точки
+            // Find the row for the point
             this.activeFillHandle.r2 = rowByY;
 
             switch (this.fillHandleArea) {
                 case 1:
-                    // Первая точка (xR, yR), вторая точка (xL, y)
+                    // First point (xR, yR), second point (xL, y)
                     this.activeFillHandle.c1 = ar.c2;
                     this.activeFillHandle.r1 = ar.r2;
 
                     this.activeFillHandle.c2 = ar.c1;
 
-                    // Случай, если мы еще не вышли из внутренней области
+                    // The case when we have not yet left the inner area
                     if (this.activeFillHandle.r2 == ar.r1) {
                         this.fillHandleArea = 2;
                     }
                     break;
                 case 2:
-                    // Первая точка (xR, yR), вторая точка (xL, y)
+                    // First point (xR, yR), second point (xL, y)
                     this.activeFillHandle.c1 = ar.c2;
                     this.activeFillHandle.r1 = ar.r2;
 
                     this.activeFillHandle.c2 = ar.c1;
 
                     if (this.activeFillHandle.r2 > this.activeFillHandle.r1) {
-                        // Ситуация половинки последней строки
+                        // The situation of a half of the last row
                         this.activeFillHandle.c1 = ar.c1;
                         this.activeFillHandle.r1 = ar.r1;
 
@@ -15274,7 +15702,7 @@ function isAllowPasteLink(pastedWb) {
                     }
                     break;
                 case 3:
-                    // Первая точка (xL, yL), вторая точка (xR, y)
+                    // First point (xL, yL), second point (xR, y)
                     this.activeFillHandle.c1 = ar.c1;
                     this.activeFillHandle.r1 = ar.r1;
 
@@ -15286,23 +15714,23 @@ function isAllowPasteLink(pastedWb) {
 				_checkTableRange();
 			}
 
-            // Копируем в range для пересчета видимой области
+            // Copy into the range for recalculating the visible area
             activeFillHandleCopy = this.activeFillHandle.clone();
             activeFillHandleCopy.r2 = rowByYNoDY;
         }
 
         //console.log ("row1: " + this.activeFillHandle.r1 + " col1: " + this.activeFillHandle.c1 + " row2: " + this.activeFillHandle.r2 + " col2: " + this.activeFillHandle.c2);
-        // Перерисовываем
+        // Redraw
         this._drawSelection();
 
-        // Смотрим, ушли ли мы за границу видимой области
+        // Check whether we went beyond the boundary of the visible area
         ret = this._calcRangeOffset(activeFillHandleCopy);
         this.model.workbook.handlers.trigger("asc_onHideComment");
 
         return ret;
     };
 
-	/* Функция для применения автозаполнения */
+	/* Function for applying autofill */
 	WorksheetView.prototype.applyFillHandle = function (x, y, ctrlPress, opt_doNotDraw, callback) {
 		let t = this;
 
@@ -15325,55 +15753,55 @@ function isAllowPasteLink(pastedWb) {
 			return;
 		}
 
-		// Текущее выделение (к нему применится автозаполнение)
+		// Current selection (autofill will be applied to it)
 		let arn = t.model.selectionRange.getLast();
 		let range = t.model.getRange3(arn.r1, arn.c1, arn.r2, arn.c2);
 
-		// Были ли изменения
+		// Whether there were changes
 		let bIsHaveChanges = false;
-		// Вычисляем индекс сдвига
+		// Compute the shift index
 		let nIndex = 0;
 		/*nIndex*/
 		if (0 === this.fillHandleDirection) {
-			// Горизонтальное движение
+			// Horizontal movement
 			nIndex = this.activeFillHandle.c2 - arn.c1;
 			if (2 === this.fillHandleArea) {
-				// Для внутренности нужно вычесть 1 из значения
+				// For the interior, 1 must be subtracted from the value
 				bIsHaveChanges = arn.c2 !== (this.activeFillHandle.c2 - 1);
 			} else {
 				bIsHaveChanges = arn.c2 !== this.activeFillHandle.c2;
 			}
 		} else {
-			// Вертикальное движение
+			// Vertical movement
 			nIndex = this.activeFillHandle.r2 - arn.r1;
 			if (2 === this.fillHandleArea) {
-				// Для внутренности нужно вычесть 1 из значения
+				// For the interior, 1 must be subtracted from the value
 				bIsHaveChanges = arn.r2 !== (this.activeFillHandle.r2 - 1);
 			} else {
 				bIsHaveChanges = arn.r2 !== this.activeFillHandle.r2;
 			}
 		}
 
-		// Меняли ли что-то
+		// Whether anything was changed
 		if (bIsHaveChanges && (this.activeFillHandle.r1 !== this.activeFillHandle.r2 || this.activeFillHandle.c1 !== this.activeFillHandle.c2)) {
-			// Диапазон ячеек, который мы будем менять
+			// Range of cells that we will change
 			let changedRange = arn.clone();
 
-			// Очищаем выделение
+			// Clear the selection
 			this.cleanSelection();
 			if (2 === this.fillHandleArea) {
-				// Мы внутри, будет удаление cбрасываем первую ячейку
-				// Проверяем, удалили ли мы все (если да, то область не меняется)
+				// We are inside, there will be a deletion, reset the first cell
+				// Check whether we deleted everything (if so, the area does not change)
 				if (arn.c1 !== this.activeFillHandle.c2 || arn.r1 !== this.activeFillHandle.r2) {
-					// Уменьшаем диапазон (мы удалили не все)
+					// Reduce the range (we did not delete everything)
 					if (0 === this.fillHandleDirection) {
-						// Горизонтальное движение (для внутренности необходимо вычесть 1)
+						// Horizontal movement (for the interior, 1 must be subtracted)
 						arn.c2 = this.activeFillHandle.c2 - 1;
 
 						changedRange.c1 = changedRange.c2;
 						changedRange.c2 = this.activeFillHandle.c2;
 					} else {
-						// Вертикальное движение (для внутренности необходимо вычесть 1)
+						// Vertical movement (for the interior, 1 must be subtracted)
 						arn.r2 = this.activeFillHandle.r2 - 1;
 
 						changedRange.r1 = changedRange.r2;
@@ -15381,9 +15809,9 @@ function isAllowPasteLink(pastedWb) {
 					}
 				}
 			} else {
-				// Мы вне выделения. Увеличиваем диапазон
+				// We are outside the selection. Increase the range
 				if (0 === this.fillHandleDirection) {
-					// Горизонтальное движение
+					// Horizontal movement
 					if (1 === this.fillHandleArea) {
 						arn.c1 = this.activeFillHandle.c2;
 
@@ -15396,7 +15824,7 @@ function isAllowPasteLink(pastedWb) {
 						changedRange.c2 = this.activeFillHandle.c2;
 					}
 				} else {
-					// Вертикальное движение
+					// Vertical movement
 					if (1 === this.fillHandleArea) {
 						arn.r1 = this.activeFillHandle.r2;
 
@@ -15415,7 +15843,7 @@ function isAllowPasteLink(pastedWb) {
 
 			let applyFillHandleCallback = function (res) {
 				if (res) {
-					// Автозаполняем ячейки
+					// Autofill the cells
 					let oCanPromote = range.canPromote(/*bCtrl*/ctrlPress, /*bVertical*/(1 === t.fillHandleDirection), nIndex);
 					if (null != oCanPromote) {
 						History.Create_NewPoint();
@@ -15423,12 +15851,12 @@ function isAllowPasteLink(pastedWb) {
 
 						AscCommonExcel.executeInR1C1Mode(false, function () {
 							range.promote(/*bCtrl*/ctrlPress, /*bVertical*/(1 === t.fillHandleDirection), nIndex, oCanPromote);
-							// Вызываем функцию пересчета для заголовков форматированной таблицы
+							// Call the recalculation function for the formatted table headers
 							t.model.checkChangeTablesContent(arn);
 							let api = t.getApi();
 							api.onWorksheetChange(oCanPromote.to);
 
-							// Сбрасываем параметры автозаполнения
+							// Reset the autofill parameters
 							t.activeFillHandle = null;
 							t.fillHandleDirection = -1;
 
@@ -15440,7 +15868,7 @@ function isAllowPasteLink(pastedWb) {
 						if (t.traceDependentsManager) {
 							t.traceDependentsManager.clearAll();
 						}
-						// Обновляем выделенные ячейки
+						// Update the selected cells
 						t._updateRange(arn);
 
 						t.model.workbook.handlers.trigger("cleanCutData", null, true);
@@ -15452,7 +15880,7 @@ function isAllowPasteLink(pastedWb) {
 						t.handlers.trigger("onErrorEvent", c_oAscError.ID.CannotFillRange, c_oAscError.Level.NoCritical);
 						t.model.selectionRange.assign2(range.bbox);
 
-						// Сбрасываем параметры автозаполнения
+						// Reset the autofill parameters
 						t.activeFillHandle = null;
 						t.fillHandleDirection = -1;
 
@@ -15460,10 +15888,10 @@ function isAllowPasteLink(pastedWb) {
 						callback && callback(false);
 					}
 				} else {
-					// Сбрасываем параметры автозаполнения
+					// Reset the autofill parameters
 					t.activeFillHandle = null;
 					t.fillHandleDirection = -1;
-					// Перерисовываем
+					// Redraw
 					!opt_doNotDraw && t._drawSelection();
 					callback && callback(false);
 				}
@@ -15474,17 +15902,17 @@ function isAllowPasteLink(pastedWb) {
 				return;
 			}
 
-			//если все разлоченные ячейки - разрешаем. если перекрываем один защищенный диапазон(с паролем) - запрашиваем пароль, если более одного - ошибка
-			//если хоть одна залоченная ячейка, которая не принадлежит защищенному диапазону - ошибка
+			// if all cells are unlocked - allow. if one protected range (with a password) is overlapped - ask for the password, if more than one - error
+			// if there is at least one locked cell that does not belong to a protected range - error
 			if (this.model.getSheetProtection()) {
 				this.checkProtectRangeOnEdit([changedRange], function (success) {
 					if (success) {
 						t._isLockedCells(changedRange, /*subType*/null, applyFillHandleCallback);
 					} else {
-						// Сбрасываем параметры автозаполнения
+						// Reset the autofill parameters
 						t.activeFillHandle = null;
 						t.fillHandleDirection = -1;
-						// Перерисовываем
+						// Redraw
 						!opt_doNotDraw && t._drawSelection();
 						callback && callback(false);
 					}
@@ -15492,10 +15920,10 @@ function isAllowPasteLink(pastedWb) {
 				return;
 			}
 			if (this.model.inPivotTable(changedRange)) {
-				// Сбрасываем параметры автозаполнения
+				// Reset the autofill parameters
 				this.activeFillHandle = null;
 				this.fillHandleDirection = -1;
-				// Перерисовываем
+				// Redraw
 				!opt_doNotDraw && this._drawSelection();
 				callback && callback(false);
 
@@ -15505,10 +15933,10 @@ function isAllowPasteLink(pastedWb) {
 
 
 			if (this.intersectionFormulaArray(changedRange, null, null, true)) {
-				// Сбрасываем параметры автозаполнения
+				// Reset the autofill parameters
 				this.activeFillHandle = null;
 				this.fillHandleDirection = -1;
-				// Перерисовываем
+				// Redraw
 				!opt_doNotDraw && this._drawSelection();
 				callback && callback(false);
 
@@ -15516,15 +15944,15 @@ function isAllowPasteLink(pastedWb) {
 				return;
 			}
 
-			// Можно ли применять автозаполнение ?
+			// Can autofill be applied?
 			this._isLockedCells(changedRange, /*subType*/null, applyFillHandleCallback);
 		} else {
-			// Ничего не менялось, сбрасываем выделение
+			// Nothing changed, reset the selection
 			this.cleanSelection();
-			// Сбрасываем параметры автозаполнения
+			// Reset the autofill parameters
 			this.activeFillHandle = null;
 			this.fillHandleDirection = -1;
-			// Перерисовываем
+			// Redraw
 			!opt_doNotDraw && this._drawSelection();
 			callback && callback(false);
 		}
@@ -15532,9 +15960,9 @@ function isAllowPasteLink(pastedWb) {
 
 	WorksheetView.prototype.applyFillHandleDoubleClick = function () {
 
-		//1. если есть внизу расширяемых значений данные - диапазон расширяем строго по данным столбцам вниз до тех пор
-		//пока хотя бы одная ячейка не станет пустой в строке ниже
-		//2. если внизу только пустые строки - дёргае expandRange и идём до ближайшей непустой
+		// 1. if there is data below the values being expanded - expand the range strictly along the data columns downward until
+		// at least one cell in the row below becomes empty
+		// 2. if there are only empty rows below - call expandRange and go to the nearest non-empty one
 		var range;
 
 		var activeRange = this.model.selectionRange && this.model.selectionRange.getLast();
@@ -15545,31 +15973,31 @@ function isAllowPasteLink(pastedWb) {
 			if (activeRange.r2 + 1 >= this.model.cellsByColRowsCount - 1) {
 				return;
 			}
-			//проверям следующую строку после активной
-			//если есть хотя бы одна пустая ячейка, то автозаполнение не применяем
+			// check the row following the active one
+			// if there is at least one empty cell, we do not apply autofill
 			var nextRowRange = new Asc.Range(activeRange.c1,  activeRange.r2 + 1,  activeRange.c2,  activeRange.r2 + 1);
 			if (this.model.autoFilters._isContainEmptyCell(nextRowRange)) {
 
-				//если все пустые, то идём до ближайшей не пустой, в привном случае не применяем а/з
+				// if all are empty, go to the nearest non-empty one, otherwise do not apply autofill
 				if (this.model.autoFilters._isEmptyRange(nextRowRange)) {
 					var expandRange = this.model.autoFilters.expandRange(activeRange);
 					if (expandRange.r2 > activeRange.r2) {
-						//диапазон, на который расширились
+						// range to which we expanded
 						var newExpandRange = new Asc.Range(activeRange.c1,  activeRange.r2 + 1,  activeRange.c2,  expandRange.r2);
 						var firstNotEmptyCell = this.model.autoFilters._getFirstNotEmptyCell(newExpandRange);
 						if (firstNotEmptyCell) {
 							if (firstNotEmptyCell.nRow > activeRange.r2) {
-								//берём диапазон до ближайшей пустой
+								// take the range up to the nearest empty one
 								range = new Asc.Range(activeRange.c1,  activeRange.r1,  activeRange.c2,  firstNotEmptyCell.nRow - 1);
 							}
 						} else {
-							//берём весь расширенный диапазон
+							// take the whole expanded range
 							range = new Asc.Range(activeRange.c1,  activeRange.r1,  activeRange.c2,  expandRange.r2);
 						}
 					}
 				}
 			} else {
-				//если все непустые, то идём до ближайшей строки, где есть хотя бы одна пустая
+				// if all are non-empty, go to the nearest row that has at least one empty cell
 				var firstEmptyCell = this.model.autoFilters._getFirstEmptyCellByRow(activeRange.r2, activeRange.c1, activeRange.c2);
 				if (firstEmptyCell && firstEmptyCell.nRow > activeRange.r1) {
 					range = new Asc.Range(activeRange.c1,  activeRange.r1,  activeRange.c2,  firstEmptyCell.nRow - 1);
@@ -15586,21 +16014,21 @@ function isAllowPasteLink(pastedWb) {
 		}
 	};
 
-    /* Функция для работы перемещения диапазона (selection). (x, y) - координаты точки мыши на области
-     *  ToDo нужно переделать, чтобы moveRange появлялся только после сдвига от текущей ячейки
+    /* Function for range move (selection) handling. (x, y) - coordinates of the mouse point on the area
+     *  ToDo needs to be redone so that moveRange appears only after a shift from the current cell
      */
     WorksheetView.prototype.changeSelectionMoveRangeHandle = function (x, y, colRowMoveProps) {
-        // Возвращаемый результат
+        // Returned result
         var ret = null;
 
-        //если выделена ячейка заголовка ф/т, меняем выделение с ячейки на столбец ф/т
-        //если выделена вся видимая часть форматированной таблицы, но не выделены последние скрытые строчки
+        // if a formatted table header cell is selected, change the selection from the cell to the formatted table column
+        // if the whole visible part of the formatted table is selected, but the last hidden rows are not selected
         var selectionRange = (this.dragAndDropRange || this.model.selectionRange.getLast()).clone();
         if (null === this.startCellMoveRange) {
             this.af_changeSelectionTablePart(selectionRange);
         }
 
-        // Колонка по X и строка по Y
+        // Column by X and row by Y
         var colByX = this._findColUnderCursor(x, /*canReturnNull*/false, false).col;
         var rowByY = this._findRowUnderCursor(y, /*canReturnNull*/false, false).row;
         var type = selectionRange.getType();
@@ -15614,9 +16042,9 @@ function isAllowPasteLink(pastedWb) {
             rowByY = 0;
         }
 
-        // Если мы только первый раз попали сюда, то копируем выделенную область
+        // If we get here for the first time, copy the selected area
         if (null === this.startCellMoveRange) {
-            // Учитываем погрешность (мы должны быть внутри диапазона при старте)
+            // Take the tolerance into account (we must be inside the range at the start)
             if (colByX < selectionRange.c1) {
                 colByX = selectionRange.c1;
             } else if (colByX > selectionRange.c2) {
@@ -15628,7 +16056,7 @@ function isAllowPasteLink(pastedWb) {
                 rowByY = selectionRange.r2;
             }
             this.startCellMoveRange = new asc_Range(colByX, rowByY, colByX, rowByY);
-            this.startCellMoveRange.isChanged = false;	// Флаг, сдвигались ли мы от первоначального диапазона
+            this.startCellMoveRange.isChanged = false;	// Flag of whether we shifted from the original range
 			//added new options for move all colls/rows
 			if (colRowMoveProps) {
 				this.startCellMoveRange.colRowMoveProps = colRowMoveProps;
@@ -15637,25 +16065,25 @@ function isAllowPasteLink(pastedWb) {
             return ret;
         }
 
-        // Разница, на сколько мы сдвинулись
+        // Difference by how much we shifted
         var colDelta = colByX - this.startCellMoveRange.c1;
         var rowDelta = rowByY - this.startCellMoveRange.r1;
 
-        // Проверяем, нужно ли отрисовывать перемещение (сдвигались или нет)
+        // Check whether the move needs to be drawn (whether we shifted or not)
         if (false === this.startCellMoveRange.isChanged && 0 === colDelta && 0 === rowDelta) {
             return ret;
         }
-        // Выставляем флаг
+        // Set the flag
         this.startCellMoveRange.isChanged = true;
 
-        // Очищаем выделение, будем рисовать заново
+        // Clear the selection, we will draw anew
         this.cleanSelection();
 
         this.activeMoveRange = selectionRange;
-        // Для первого раза нормализуем (т.е. первая точка - это левый верхний угол)
+        // For the first time we normalize (i.e. the first point is the top-left corner)
         this.activeMoveRange.normalize();
 
-        // Выставляем
+        // Set
         this.activeMoveRange.c1 += colDelta;
         if (0 > this.activeMoveRange.c1) {
             colDelta -= this.activeMoveRange.c1;
@@ -15670,7 +16098,7 @@ function isAllowPasteLink(pastedWb) {
         }
         this.activeMoveRange.r2 += rowDelta;
 
-        // Перерисовываем
+        // Redraw
         this._drawSelection();
         var d = new AscCommon.CellBase(0, 0);
         /*var d = {
@@ -15718,7 +16146,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
     WorksheetView.prototype.changeChartSelectionMoveResizeRangeHandle = function(x, y, targetInfo) {
-        // Колонка по X и строка по Y
+        // Column by X and row by Y
         var colByX = this._findColUnderCursor(x, /*canReturnNull*/false, false).col;
         var rowByY = this._findRowUnderCursor(y, /*canReturnNull*/false, false).row;
         var i;
@@ -15939,7 +16367,7 @@ function isAllowPasteLink(pastedWb) {
 		WorksheetView.prototype._startMoveResizeRangeHandle = function (x, y, targetInfo, range) {
 			var ar = range.clone();
 
-			// Колонка по X и строка по Y
+			// Column by X and row by Y
 			var colByX = this._findColUnderCursor(x, /*canReturnNull*/false, false).col;
 			var rowByY = this._findRowUnderCursor(y, /*canReturnNull*/false, false).row;
 
@@ -16171,7 +16599,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 	
 		WorksheetView.prototype.changeSelectionMoveResizeRangeHandle = function (x, y, targetInfo, editor) {
-			// Возвращаемый результат
+			// Returned result
 			if (!targetInfo) {
 				return null;
 			}
@@ -16186,7 +16614,7 @@ function isAllowPasteLink(pastedWb) {
 			if (null === this.startCellMoveResizeRange) {
 				return this._startMoveResizeRangeHandle(x, y, targetInfo, initialRange);
 			}
-            // очищаем выделение
+            // clear the selection
             this.overlayCtx.clear();
 
 			if (!this.getFormulaEditMode()) {
@@ -16202,17 +16630,17 @@ function isAllowPasteLink(pastedWb) {
     };
 
     WorksheetView.prototype._cleanSelectionMoveRange = function () {
-        // Перерисовываем и сбрасываем параметры
+        // Redraw and reset the parameters
         this.cleanSelection();
         this.activeMoveRange = null;
         this.startCellMoveRange = null;
         this._drawSelection();
     };
 
-    /* Функция для применения перемещения диапазона */
+    /* Function for applying the range move */
     WorksheetView.prototype.applyMoveRangeHandle = function (ctrlKey) {
         if (null === this.activeMoveRange) {
-            // Сбрасываем параметры
+            // Reset the parameters
             this.startCellMoveRange = null;
             return;
         }
@@ -16264,10 +16692,10 @@ function isAllowPasteLink(pastedWb) {
 			}
 
 			//***array-formula***
-			//теперь не передаю 3 параметром в функцию checkMoveFormulaArray ctrlKey, поскольку undo/redo для
-			//клонирования части формулы работает некорректно
-			//при undo созданную формулу обходимо не переносить, а удалять
-			//TODO пересомтреть!
+			// ctrlKey is not passed as the 3rd parameter to the checkMoveFormulaArray function for now, since undo/redo for
+			// cloning part of a formula works incorrectly
+			// on undo the created formula must not be moved but deleted
+			// TODO reconsider!
 			if (!t.checkMoveFormulaArray(arnFrom, arnTo)) {
 				t._cleanSelectionMoveRange();
 				t.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.CannotChangeFormulaArray, c_oAscError.Level.NoCritical);
@@ -16360,10 +16788,10 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		//***array-formula***
-		//теперь не передаю 3 параметром в функцию checkMoveFormulaArray ctrlKey, поскольку undo/redo для
-		//клонирования части формулы работает некорректно
-		//при undo созданную формулу обходимо не переносить, а удалять
-		//TODO пересомтреть!
+		// ctrlKey is not passed as the 3rd parameter to the checkMoveFormulaArray function for now, since undo/redo for
+		// cloning part of a formula works incorrectly
+		// on undo the created formula must not be moved but deleted
+		// TODO reconsider!
 		if (!this.checkMoveFormulaArray(arnFrom, arnTo, null, opt_wsTo)) {
 			this.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.CannotChangeFormulaArray, c_oAscError.Level.NoCritical);
 			return;
@@ -16455,7 +16883,7 @@ function isAllowPasteLink(pastedWb) {
 
 				var hasMerged = t.model.getRange3(arnFrom.r1, arnFrom.c1, arnFrom.r2, arnFrom.c2).hasMerged();
 
-				// Очищаем выделение
+				// Clear the selection
 				wsTo.cleanSelection();
 				// clear traces
 				if (t.traceDependentsManager) {
@@ -16483,7 +16911,7 @@ function isAllowPasteLink(pastedWb) {
 				var oRangeTo = new AscCommonExcel.Range(t.model, arnTo.r1, arnTo.c1, arnTo.r2, arnTo.c2);
 				Asc.editor.wbModel.handleChartsOnMoveRange(oRangeFrom, oRangeTo);
 
-				// Вызываем функцию пересчета для заголовков форматированной таблицы
+				// Call the recalculation function for the formatted table headers
 				t.model.checkChangeTablesContent(arnFrom);
 				wsTo.model.checkChangeTablesContent(arnTo);
 				t.model.autoFilters.reDrawFilter(arnFrom);
@@ -16499,18 +16927,18 @@ function isAllowPasteLink(pastedWb) {
 				t._updateRange(arnFrom);
 
 				wsTo.model.selectionRange.assign2(arnTo);
-				// Сбрасываем параметры
+				// Reset the parameters
 				wsTo.activeMoveRange = null;
 				wsTo.startCellMoveRange = null;
 
-				// Тут будет отрисовка select-а
+				// The select will be drawn here
 				wsTo.draw();
-				// Вызовем на всякий случай, т.к. мы можем уже обновиться из-за формул ToDo возможно стоит убрать это в дальнейшем (но нужна переработка формул) - http://bugzilla.onlyoffice.com/show_bug.cgi?id=24505
+				// Call just in case, since we may have already been updated because of formulas ToDo perhaps this should be removed later (but formulas need to be reworked) - http://bugzilla.onlyoffice.com/show_bug.cgi?id=24505
 				wsTo._updateSelectionNameAndInfo();
 
 				if (hasMerged && false !== t.model.autoFilters._intersectionRangeWithTableParts(arnTo)) {
-					//не делаем действий в asc_onConfirmAction, потому что во время диалога может выполниться autosave и новые измения добавятся в точку, которую уже отправили
-					//тем более результат диалога ни на что не влияет
+					// we do not take actions in asc_onConfirmAction, because an autosave may run during the dialog and new changes would be added to the point that has already been sent
+					// moreover, the result of the dialog does not affect anything
 					wsTo.model.workbook.handlers.trigger("asc_onConfirmAction", Asc.c_oAscConfirm.ConfirmPutMergeRange, function () {
 					});
 				}
@@ -16522,7 +16950,7 @@ function isAllowPasteLink(pastedWb) {
 			if (t.model.autoFilters._searchFiltersInRange(arnFrom, true)) {
 				t._isLockedAll(onApplyMoveAutoFiltersCallback);
 				if (copyRange) {
-					//TODO перепроверить лок
+					// TODO double-check the lock
 					t._isLockedDefNames(null, null);
 				}
 			} else {
@@ -16563,7 +16991,7 @@ function isAllowPasteLink(pastedWb) {
     
 
     WorksheetView.prototype.emptySelection = function ( options, bIsCut, isMineComments ) {
-        // Удаляем выделенные графичекие объекты
+        // Delete the selected graphic objects
         if ( this.objectRender.selectedGraphicObjectsExists() ) {
 			var isIntoShape = this.objectRender.controller.getTargetDocContent();
             var isMobileVersion = this.workbook && this.workbook.Api && this.workbook.Api.isMobileVersion;
@@ -16610,7 +17038,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
     WorksheetView.prototype.setSelectionInfo = function (prop, val, onlyActive, isMineComments) {
-        // Проверка глобального лока
+        // Global lock check
         if (this.collaborativeEditing.getGlobalLock() || !window["Asc"]["editor"].canEdit()) {
             if (prop === "paste" && AscCommonExcel.g_clipboardExcel.pasteProcessor.pasteCallBack) {
                 AscCommonExcel.g_clipboardExcel.pasteProcessor.pasteCallBack(false);
@@ -16770,7 +17198,7 @@ function isAllowPasteLink(pastedWb) {
 						break;
                     case "bc":
                         range.setFillColor(val || null);
-                        break; // ToDo можно делать просто отрисовку
+                        break; // ToDo can just do the drawing
                     case "wrap":
                         range.setWrap(val);
                         break;
@@ -16826,6 +17254,36 @@ function isAllowPasteLink(pastedWb) {
 						break;
 					case "hiddenFormulas":
 						range.setHiddenFormulas(val);
+						break;
+					case "checkbox":
+						range.setCheckbox(val);
+						if (val) {
+							//like Excel: blank cells in the selection become unchecked checkboxes
+							var emptyValue = new AscCommonExcel.CCellValue();
+							emptyValue.type = CellValueType.Bool;
+							emptyValue.number = 0;
+							var emptyData = new AscCommonExcel.UndoRedoData_CellValueData(null, emptyValue);
+							//clamp huge (full row/col) selections to the used area
+							var fillR2 = range.bbox.r2, fillC2 = range.bbox.c2;
+							if (isLargeRange) {
+								fillR2 = Math.min(fillR2, t.model.getRowsCount() - 1);
+								fillC2 = Math.min(fillC2, t.model.getColsCount() - 1);
+							}
+							for (var checkboxRow = range.bbox.r1; checkboxRow <= fillR2; ++checkboxRow) {
+								for (var checkboxCol = range.bbox.c1; checkboxCol <= fillC2; ++checkboxCol) {
+									t.model._getCell(checkboxRow, checkboxCol, function (checkboxCell) {
+										if (checkboxCell.isNullTextString() && !checkboxCell.isFormula()) {
+											checkboxCell.setValueData(emptyData);
+										}
+									});
+								}
+							}
+						}
+						break;
+					case "removeCheckbox":
+						// Only the checkbox format is removed; the TRUE/FALSE value stays
+						// in the cell, like Excel's "Clear Formats".
+						range.setCheckbox(null);
 						break;
                     case "rh":
                         range.removeHyperlink(null, true);
@@ -16937,7 +17395,7 @@ function isAllowPasteLink(pastedWb) {
                             callTrigger = true;
                             t.handlers.trigger("slowOperation", true);
                         }
-                        /* отключаем отрисовку на случай необходимости пересчета ячеек, заносим ячейку, при необходимости в список перерисовываемых */
+                        /* disable drawing in case cells need to be recalculated, add the cell to the list of those to redraw if necessary */
 
                         t.model.workbook.dependencyFormulas.lockRecal();
 						
@@ -16960,9 +17418,9 @@ function isAllowPasteLink(pastedWb) {
 								t.model.removeSparklines(range.bbox);
 								t.model.clearDataValidation([range.bbox], true);
 								t.model.clearConditionalFormattingRulesByRanges([range.bbox]);
-								// Удаляем комментарии
-								//TODO isMineComments - используется только здесь
-								// временный флаг, как только в сдк появится класс для групп, добавить этот флаг туда
+								// Delete comments
+								// TODO isMineComments - used only here
+								// temporary flag, as soon as a class for groups appears in the sdk, add this flag there
 								isMineComments = isMineComments ? (t.model.workbook.oApi.DocInfo && t.model.workbook.oApi.DocInfo.get_UserId()) : null;
 								t.cellCommentator.deleteCommentsRange(range.bbox, isMineComments);
 								break;
@@ -16991,7 +17449,7 @@ function isAllowPasteLink(pastedWb) {
 
 						t.model.excludeHiddenRows(false);
 
-						// Если нужно удалить автофильтры - удаляем
+						// If autofilters need to be deleted - delete them
 						if (window['AscCommonExcel'].filteringMode) {
 							if (val === c_oAscCleanOptions.All || val === c_oAscCleanOptions.Text) {
 								t.model.autoFilters.isEmptyAutoFilters(range.bbox);
@@ -17000,7 +17458,7 @@ function isAllowPasteLink(pastedWb) {
 							}
 						}
 
-                        // Вызываем функцию пересчета для заголовков форматированной таблицы
+                        // Call the recalculation function for the formatted table headers
                         if (val === c_oAscCleanOptions.All || val === c_oAscCleanOptions.Text) {
                             t.model.checkChangeTablesContent(range.bbox);
                         }
@@ -17008,7 +17466,7 @@ function isAllowPasteLink(pastedWb) {
 						// recalculate all volatile arrays on page
 						t.model.dynamicArrayManager.recalculateVolatileArrays();
 
-                        /* возвращаем отрисовку. и перерисовываем ячейки с предварительным пересчетом */
+                        /* restore drawing. and redraw the cells with a preliminary recalculation */
                         t.model.workbook.dependencyFormulas.unlockRecal();
                         break;
 
@@ -17068,12 +17526,12 @@ function isAllowPasteLink(pastedWb) {
                                 }
                             }
 							if (null !== val.asc_getText()) {
-								// Вставим текст в активную ячейку (а не так, как MSExcel в первую ячейку диапазона)
+								// Paste the text into the active cell (and not into the first cell of the range, as MSExcel does)
 								mc = t.model.getMergedByCell(activeCell.row, activeCell.col);
 								c = mc ? mc.c1 : activeCell.col;
 								r = mc ? mc.r1 : activeCell.row;
 								t.model.getRange3(r, c, r, c).setValue(val.asc_getText());
-								// Вызываем функцию пересчета для заголовков форматированной таблицы
+								// Call the recalculation function for the formatted table headers
 								t.model.checkChangeTablesContent(range.bbox);
 							}
 
@@ -17113,7 +17571,7 @@ function isAllowPasteLink(pastedWb) {
 				t.model.workbook.handlers.trigger("cleanCopyData", true);
 			}
 
-			//в случае, если вставляем из глобального буфера, транзакцию закрываем внутри функции loadDataBeforePaste на callbacks от загрузки шрифтов и картинок
+			// if pasting from the global buffer, we close the transaction inside the loadDataBeforePaste function in the callbacks of the font and image loading
 			if (prop !== "paste") {
 				History.EndTransaction();
 				if(expansionTableRange) {
@@ -17154,8 +17612,8 @@ function isAllowPasteLink(pastedWb) {
 			} else {
 
 				if (val.fromBinary) {
-					//при вставке извне не работает эта обработка в мс
-					//не клонирую, поскольку нигде меняться не будет
+					// when pasting from outside, this handling does not work in ms
+					// not cloning, since it will not be changed anywhere
 					val.originalSelectBeforePaste = this.model.selectionRange ? this.model.selectionRange.clone() : null;
 					if (!this.changeSelectOnMultiSelect()) {
 						val.originalSelectBeforePaste = undefined;
@@ -17216,7 +17674,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		if (("merge" === prop || "sort" === prop || "hyperlink" === prop || "rh" === prop ||
-			"customSort" === prop) && this.model.inPivotTable(checkRange)) {
+			"customSort" === prop || "checkbox" === prop) && this.model.inPivotTable(checkRange)) {
 			this.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.LockedCellPivot,
 				c_oAscError.Level.NoCritical);
 			return;
@@ -17246,13 +17704,13 @@ function isAllowPasteLink(pastedWb) {
 				}
 				var pasteContent = val.data;
 				var fonts = pasteContent.props && pasteContent.props.fontsNew ? pasteContent.props.fontsNew : val.fontsNew;
-				//изначально планировалось заранее выполнить все асинхронные операции перед вызовом onSelectionCallback
-				//но в случае с мультиселектом вставленные ф/т(при вставке ф/т нужно лочить лист и и/д) могут пересекаться друг с другом
-				//и в этом случае предварительная проверка на предмет лока затруднена
+				// it was originally planned to perform all the asynchronous operations in advance, before calling onSelectionCallback
+				// but in the case of a multi-selection, the pasted formatted tables (when pasting a formatted table, the sheet and named ranges must be locked) may intersect with each other
+				// and in this case a preliminary check for a lock is difficult
 				t._loadFonts(fonts, onSelectionCallback);
 			};
 
-			//проверка защиты. пока ставлю здесь. возможно где-то выше придётся поставить(но там нужно знать диапазоны вставки).
+			// protection check. placing it here for now. perhaps it will have to be placed somewhere higher (but there the paste ranges need to be known).
 			this.checkProtectRangeOnEdit(checkPasteRange, function (isSuccess) {
 				if (!isSuccess) {
 					return;
@@ -17288,7 +17746,7 @@ function isAllowPasteLink(pastedWb) {
                 this._isLockedCells(checkRange, /*subType*/null, onSelectionCallback);
             }
 		}
-		// убрал paste здесь так как не работает здесь для метода pasteHTML
+		// removed paste here because it does not work here for the pasteHTML method
 		if (/*prop == "paste" ||*/ prop == "empty" || prop == "hyperlink" || prop == "sort")
 			this.workbook.Api.onWorksheetChange(checkRange);
 	};
@@ -17373,14 +17831,14 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.changeSelectOnMultiSelect = function () {
-		//разбиваем селект в зависимости от наличия скрытых строк внутри фильтра
+		// split the selection depending on the presence of hidden rows inside the filter
 		var t = this;
 		var breakRange;
 		if (this.model.AutoFilter && this.model.AutoFilter.isApplyAutoFilter()) {
-			//отсеиваем все скрытые строки
+			// filter out all hidden rows
 			breakRange = new Asc.Range(0, 0, gc_nMaxCol0, gc_nMaxRow0);
 		} else {
-			//проверяем, попала ли активная ячейка в ф/т с примененным а/ф и в зависимости от этого составляем список скрытых внутри строк
+			// check whether the active cell landed in a formatted table with an applied autofilter and, depending on that, build the list of rows hidden inside
 			const tableInfo = this.model.autoFilters.getTableByActiveCell();
 			const table = tableInfo && tableInfo.table;
 			if (table && table.isApplyAutoFilter()) {
@@ -17389,7 +17847,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		var breakRangeByHiddenRows = function (_range, intersection) {
-			//чтобы не усложнять логику прохожусь по всем строкам селекта
+			// to avoid complicating the logic, all the rows of the selection are traversed
 			var tempRanges = [];
 			var tempRange;
 			for (var j = _range.r1; j <= _range.r2; j++) {
@@ -17422,7 +17880,7 @@ function isAllowPasteLink(pastedWb) {
 				if (sr.ranges[i]) {
 					var intersection = sr.ranges[i].intersection(breakRange);
 					if (intersection) {
-						//нужно пройтись по всем строкам пересечения и отсеять скрытые
+						// need to go through all the rows of the intersection and filter out the hidden ones
 						var breakRanges = breakRangeByHiddenRows(sr.ranges[i], intersection);
 						if (breakRanges.length > 1) {
 							isChange = true;
@@ -17472,7 +17930,7 @@ function isAllowPasteLink(pastedWb) {
 		this.collaborativeEditing.lock([lockInfo], callback);
 	};
 
-	// Залочена ли панель для закрепления
+	// Whether the freeze panes are locked
 	WorksheetView.prototype._isLockedFrozenPane = function (callback) {
 		var lockInfo = this.collaborativeEditing.getLockInfo(c_oAscLockTypeElem.Object, null, this.model.getId(),
 			AscCommonExcel.c_oAscLockNameFrozenPane);
@@ -17513,7 +17971,7 @@ function isAllowPasteLink(pastedWb) {
 		this.collaborativeEditing.lock(lockInfos, callback);
 	};
 
-	// Залочен ли весь лист
+	// Whether the whole sheet is locked
 	WorksheetView.prototype._isLockedAll = function (callback) {
 		var ar = this.model.getSelection().getLast();
 
@@ -17522,7 +17980,7 @@ function isAllowPasteLink(pastedWb) {
 			new AscCommonExcel.asc_CCollaborativeRange(ar.c1, ar.r1, ar.c2, ar.r2));
 		this.collaborativeEditing.lock([lockInfo], callback);
 	};
-    // Пересчет для входящих ячеек в добавленные строки/столбцы
+    // Recalculation for incoming cells in the added rows/columns
     WorksheetView.prototype._recalcRangeByInsertRowsAndColumns = function (sheetId, ar) {
         var isIntersection = false, isIntersectionC1 = true, isIntersectionC2 = true, isIntersectionR1 = true, isIntersectionR2 = true;
         do {
@@ -17567,7 +18025,7 @@ function isAllowPasteLink(pastedWb) {
 
         return isIntersection;
     };
-    // Функция проверки lock (возвращаемый результат нельзя использовать в качестве ответа, он нужен только для редактирования ячейки)
+    // Lock check function (the returned result cannot be used as an answer, it is needed only for cell editing)
     WorksheetView.prototype._isLockedCells = function (range, subType, callback) {
         var sheetId = this.model.getId();
         var isIntersection = false;
@@ -17586,7 +18044,7 @@ function isAllowPasteLink(pastedWb) {
 
             if (c_oAscLockTypeElemSubType.InsertColumns !== subType &&
               c_oAscLockTypeElemSubType.InsertRows !== subType) {
-                // Пересчет для входящих ячеек в добавленные строки/столбцы
+                // Recalculation for incoming cells in the added rows/columns
                 isIntersection = this._recalcRangeByInsertRowsAndColumns(sheetId, ar);
             }
 
@@ -17649,13 +18107,13 @@ function isAllowPasteLink(pastedWb) {
 
     WorksheetView.prototype._onChangeSheetViewSettings = function (type) {
 		if (AscCH.historyitem_Worksheet_SetDisplayHeadings === type) {
-			this._calcHeaderRowHeight(); //ToDo оставить только _calcHeaderRowHeight, а в нем выставить необходимость обновления
+			this._calcHeaderRowHeight(); // ToDo leave only _calcHeaderRowHeight, and set the need for an update in it
 			this._updateRowPositions();
 			this._updateVisibleRowsCount(/*skipScrolReinit*/true);
 		}
 	};
     WorksheetView.prototype.changeSheetViewSettings = function (type, val) {
-		// Проверка глобального лока
+		// Global lock check
 		if (this.collaborativeEditing.getGlobalLock() || !window["Asc"]["editor"].canEdit()) {
 			return;
 		}
@@ -17711,7 +18169,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.changeWorksheet = function (prop, val, callback, lockDraw) {
-		// Проверка глобального лока
+		// Global lock check
 		let isViewModeUpdate = val && val.viewModeUpdate;
 		if (this.collaborativeEditing.getGlobalLock() || (!window["Asc"]["editor"].canEdit() && !this.workbook.Api.VersionHistory && !isViewModeUpdate)) {
 			return;
@@ -17830,7 +18288,7 @@ function isAllowPasteLink(pastedWb) {
 		var checkDeleteCellsFilteringMode = function () {
 			if (!window['AscCommonExcel'].filteringMode) {
 				if (val === c_oAscDeleteOptions.DeleteCellsAndShiftLeft || val === c_oAscDeleteOptions.DeleteColumns) {
-					//запрещаем в этом режиме удалять столбцы
+					// we forbid deleting columns in this mode
 					return false;
 				} else if (val === c_oAscDeleteOptions.DeleteCellsAndShiftTop ||
 					val === c_oAscDeleteOptions.DeleteRows) {
@@ -17840,24 +18298,24 @@ function isAllowPasteLink(pastedWb) {
 						tempRange = new asc_Range(0, checkRange.r1, gc_nMaxCol0, checkRange.r2);
 					}
 
-					//запрещаем удалять последнюю строку фильтра и его заголовок + запрещаем удалять ф/т
+					// we forbid deleting the last row of the filter and its header + we forbid deleting a formatted table
 					var autoFilter = t.model.AutoFilter;
 					if (autoFilter && autoFilter.Ref) {
 						var ref = autoFilter.Ref;
-						//нельзя удалять целиком а/ф
+						// an autofilter cannot be deleted entirely
 						if (tempRange.containsRange(ref)) {
 							return false;
 						} else if (tempRange.containsRange(new asc_Range(ref.c1, ref.r1, ref.c2, ref.r1))) {
-							//нельзя удалять первую строку а/ф
+							// the first row of an autofilter cannot be deleted
 							return false;
 						} /*else if (ref.r2 === ref.r1 + 1) {
-							//нельзя удалять последнюю строку тела а/ф
+							// the last row of the autofilter body cannot be deleted
 							if (tempRange.containsRange(new asc_Range(ref.c1, ref.r1 + 1, ref.c2, ref.r1 + 1))) {
 								return false;
 							}
 						}*/
 					}
-					//нельзя целиком удалять ф/т
+					// a formatted table cannot be deleted entirely
 					var tableParts = t.model.TableParts;
 					for (var i = 0; i < tableParts.length; i++) {
 						if (tempRange.containsRange(tableParts[i].Ref)) {
@@ -17874,8 +18332,8 @@ function isAllowPasteLink(pastedWb) {
 		var _checkFreezePaneOffset = function (_type, _range, callback, bInsert) {
 			var isArrayRange = Array.isArray(_range);
 			var nLength = isArrayRange ? range.length : 1;
-			//если имеем дело с мультидиапазонами, то сюда они уже приходят уникальными и отсортированными в обратном порядке
-			//поэтому складываю сдвиги
+			// if we are dealing with multi-ranges, they arrive here already unique and sorted in reverse order
+			// therefore the shifts are added up
 			for (var i = 0; i < nLength; i++) {
 				var curRange = isArrayRange ? _range[i] : _range;
 				var _changeFreezePane = t._getFreezePaneOffset(_type, curRange, bInsert);
@@ -17906,7 +18364,7 @@ function isAllowPasteLink(pastedWb) {
 
 			var _selectionRange = t.model.selectionRange;
 			if (_selectionRange && _selectionRange.ranges) {
-				//необходимо объединить пересекающиеся диапазоны и сортировать от конца к началу
+				// need to merge the intersecting ranges and sort from the end to the start
 				if (!multiRanges) {
 					multiRanges = new AscCommonExcel.MultiplyRange(_selectionRange.ranges).unionByRowCol(_byCol);
 				}
@@ -18007,7 +18465,7 @@ function isAllowPasteLink(pastedWb) {
 						t.model.setColHidden(true, start, end);
 					}, arn.c1, arn.c2, true);
 
-					//TODO _updateRowGroups нужно перенести в onChangeWorksheetCallback с соответсвующим флагом обновления
+					// TODO _updateRowGroups needs to be moved to onChangeWorksheetCallback with the corresponding update flag
 					t._updateGroups(true);
 					oRecalcType = AscCommonExcel.recalcType.full;
 					reinitRanges = true;
@@ -18020,7 +18478,7 @@ function isAllowPasteLink(pastedWb) {
 					return;
 				}
 				functionModelAction = function () {
-					// Приводим к px (чтобы было ровно)
+					// Convert to px (so that it is exact)
 					val = val / AscCommonExcel.sizePxinPt;
 					val = (val | val) * AscCommonExcel.sizePxinPt;
 
@@ -18043,7 +18501,7 @@ function isAllowPasteLink(pastedWb) {
 					return;
 				}
 				functionModelAction = function () {
-					//TODO пока убираю проверку на FilteringMode. перепроверить, нужна ли она?!
+					// TODO removing the FilteringMode check for now. double-check whether it is needed?!
 					//AscCommonExcel.checkFilteringMode(function () {
 
 					minUpdateIndex = checkRange.r1;
@@ -18052,7 +18510,7 @@ function isAllowPasteLink(pastedWb) {
 						t.model.autoFilters.reDrawFilter(updateRange ? updateRange : arn);
 					}, arn.r1, arn.r2);
 
-					//TODO _updateRowGroups нужно перенести в onChangeWorksheetCallback с соответсвующим флагом обновления
+					// TODO _updateRowGroups needs to be moved to onChangeWorksheetCallback with the corresponding update flag
 					t._updateGroups();
 					oRecalcType = AscCommonExcel.recalcType.full;
 					reinitRanges = true;
@@ -18074,7 +18532,7 @@ function isAllowPasteLink(pastedWb) {
 						t.model.autoFilters.reDrawFilter(updateRange ? updateRange : arn);
 					}, arn.r1, arn.r2);
 
-					//TODO _updateRowGroups нужно перенести в onChangeWorksheetCallback с соответсвующим флагом обновления
+					// TODO _updateRowGroups needs to be moved to onChangeWorksheetCallback with the corresponding update flag
 					t._updateGroups();
 					oRecalcType = AscCommonExcel.recalcType.full;
 					reinitRanges = true;
@@ -18375,7 +18833,7 @@ function isAllowPasteLink(pastedWb) {
 						this._isLockedCells(lockRange, null, onChangeWorksheetCallback);
 						break;
 					case c_oAscDeleteOptions.DeleteColumns:
-						//сначала првоеряем
+						// first check
 						doMultiRanges(function (start, end, updateRange) {
 							if (isError) {
 								return;
@@ -18456,7 +18914,7 @@ function isAllowPasteLink(pastedWb) {
 						});
 						break;
 					case c_oAscDeleteOptions.DeleteRows:
-						//сначала првоеряем
+						// first check
 						doMultiRanges(function (start, end, updateRange) {
 							if (isError) {
 								return;
@@ -18555,7 +19013,7 @@ function isAllowPasteLink(pastedWb) {
 					History.Create_NewPoint();
 					History.StartTransaction();
 					t.model.setGroupRow(val, arn.r1, arn.r2);
-					//TODO _updateRowGroups нужно перенести в onChangeWorksheetCallback с соответсвующим флагом обновления
+					// TODO _updateRowGroups needs to be moved to onChangeWorksheetCallback with the corresponding update flag
 					t._updateGroups();
 					History.EndTransaction();
 					/*oRecalcType = AscCommonExcel.recalcType.full;
@@ -18573,7 +19031,7 @@ function isAllowPasteLink(pastedWb) {
 					History.Create_NewPoint();
 					History.StartTransaction();
 					t.model.setGroupCol(val, arn.c1, arn.c2);
-					//TODO _updateRowGroups нужно перенести в onChangeWorksheetCallback с соответсвующим флагом обновления
+					// TODO _updateRowGroups needs to be moved to onChangeWorksheetCallback with the corresponding update flag
 					t._updateGroups(true);
 					History.EndTransaction();
 					/*oRecalcType = AscCommonExcel.recalcType.full;
@@ -18619,7 +19077,7 @@ function isAllowPasteLink(pastedWb) {
 
         this.canChangeColWidth = c_oAscCanChangeColWidth.all;
         for (row = r1; row <= r2; ++row) {
-            // пересчет метрик текста
+            // recalculation of text metrics
             this._addCellTextToCache(col, row);
             ct = this._getCellTextCache(col, row);
             if (ct === undefined) {
@@ -18629,7 +19087,7 @@ function isAllowPasteLink(pastedWb) {
             isMerged = fl.isMerged();
             if (isMerged) {
                 mc = fl.merged;
-                // Для замерженных ячеек (с 2-мя или более колонками) оптимизировать не нужно
+                // For merged cells (with 2 or more columns) optimization is not needed
                 if (mc.c1 !== mc.c2) {
                     continue;
                 }
@@ -18643,10 +19101,10 @@ function isAllowPasteLink(pastedWb) {
                 if (isMerged) {
                     continue;
                 }
-                // Запоминаем старую ширину (в случае, если у нас по высоте не уберется)
+                // Remember the old width (in case the text does not fit by height)
                 oldWidth = ct.metrics.width;
                 lastHeight = null;
-                // вычисление новой ширины столбца, чтобы высота текста была меньше maxRowHeightPx
+                // computing the new column width so that the text height is less than maxRowHeightPx
                 c = this._getCell(col, row);
                 str = c.getValue2();
                 maxW = ct.metrics.width + this.maxDigitWidth * this.getZoom(true) * this.getRetinaPixelRatio();
@@ -18656,7 +19114,7 @@ function isAllowPasteLink(pastedWb) {
                         break;
                     }
                     if (lastHeight === tm.height) {
-                        // Ситуация, когда у нас текст не уберется по высоте (http://bugzilla.onlyoffice.com/show_bug.cgi?id=19974)
+                        // The situation when the text does not fit by height (http://bugzilla.onlyoffice.com/show_bug.cgi?id=19974)
                         tm.width = oldWidth;
                         break;
                     }
@@ -18692,7 +19150,7 @@ function isAllowPasteLink(pastedWb) {
 
         History.Create_NewPoint();
         History.StartTransaction();
-        // Выставляем, что это bestFit
+        // Set that this is bestFit
 		cw = this.model.charCountToModelColWidth(cc);
 		// ToDo 2 times may be called setColBestFit. From addCellTextToCache->_changeColWidth and this
         this.model.setColBestFit(true, cw, col, col);
@@ -18873,7 +19331,7 @@ function isAllowPasteLink(pastedWb) {
 	// ----- Search -----
 	WorksheetView.prototype._isCellEqual = function (c, r, options) {
 		var cell, cellText;
-		// Не пользуемся RegExp, чтобы не возиться со спец.символами
+		// We do not use RegExp, to avoid dealing with special characters
 		var mc = this.model.getMergedByCell(r, c);
 		cell = mc ? this._getVisibleCell(mc.c1, mc.r1) : this._getVisibleCell(c, r);
 		cellText = (options.lookIn === Asc.c_oAscFindLookIn.Formulas) ? cell.getValueForEdit() : cell.getValue();
@@ -18951,9 +19409,9 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		// Продолжаем циклический поиск
+		// Continue the cyclic search
 		if (options.scanForward) {
-			// Идем вперед с первой ячейки
+			// Go forward from the first cell
 			if (options.scanByRows) {
 				c = minC - 1;
 				r = minR;
@@ -18964,7 +19422,7 @@ function isAllowPasteLink(pastedWb) {
 				maxC = ar.col;
 			}
 		} else {
-			// Идем назад с последней
+			// Go backward from the last one
 			c = maxC;
 			r = maxR;
 			if (options.scanByRows) {
@@ -18988,14 +19446,14 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.replaceCellText = function (options, lockDraw, callback, bSearchEngine) {
-		// Очищаем результаты
+		// Clear the results
 		options.countFind = 0;
 		options.countReplace = 0;
 
 		var cell, tmp;
 		var aReplaceCells = [];
 		if (options.isReplaceAll) {
-			//TODO нужно ли запускать ещё раз поиск?!
+			// TODO is it necessary to run the search again?!
 			if (!bSearchEngine) {
 				this.model._findAllCells(options);
 
@@ -19025,7 +19483,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		} else {
 			cell = bSearchEngine ? this.workbook.SearchEngine.GetCurrentElem() : this.model.selectionRange.activeCell;
-			// Попробуем сначала найти
+			// Try to find first
 			if (cell) {
 				var isEqual = this._isCellEqual(cell.col, cell.row, options);
 				if (isEqual) {
@@ -19055,7 +19513,7 @@ function isAllowPasteLink(pastedWb) {
 		options.indexInArray = 0;
 		options.countFind = aReplaceCells.length;
 
-		//находим общее количество повторений, в тч внутри текста
+		// we find the total number of occurrences, including inside the text
 		if (options.isReplaceAll && !options.isSpellCheck) {
 			options.countFind = 0;
 
@@ -19099,7 +19557,7 @@ function isAllowPasteLink(pastedWb) {
 		var needLockCell = !oneUser;
 		var isSC = options.isSpellCheck;
 		if (options.indexInArray >= aReplaceCells.length) {
-			//49467 - проблема в том, что пересчёт запускается после отрисовки на endTransaction
+			// 49467 - the problem is that the recalculation is started after drawing on endTransaction
 			this.model.workbook.dependencyFormulas.unlockRecal();
 			this.draw(lockDraw);
 			return callback(options);
@@ -19135,7 +19593,7 @@ function isAllowPasteLink(pastedWb) {
 				var isNeedToSave = oldCellValue === cellValue ? false : true;
 				// get first fragment and change its text
 				v = c.getValueForEdit2().slice(0, 1);
-				// Создаем новый массив, т.к. getValueForEdit2 возвращает ссылку
+				// Create a new array, since getValueForEdit2 returns a reference
 				newValue = [];
 				newValue[0] = new AscCommonExcel.Fragment({text: cellValue, format: v[0].format.clone()});
 
@@ -19177,8 +19635,8 @@ function isAllowPasteLink(pastedWb) {
 		if (!ranges || 0 === ranges.length) {
 			ranges = AscCommonExcel.getRangeByRef(reference, this.model, true, true);
 		}
-		//добавил проверка на имя среза
-		//проверить, возможно стоит добавить проверку на ошибку в ref именованного диапазона
+		// added a check for the slicer name
+		// check, perhaps a check for an error in the ref of the named range should be added
 		if (this.workbook.model.getSlicerCacheByCacheName(reference)) {
 			return [];
 		}
@@ -19186,7 +19644,7 @@ function isAllowPasteLink(pastedWb) {
 
 		if (0 === ranges.length && this.workbook.canEdit()) {
 
-			//проверяем на совпадение с именем диапазона в другом формате
+			// check for a match with the range name in another format
 			var changeModeRanges;
 			AscCommonExcel.executeInR1C1Mode(!AscCommonExcel.g_R1C1Mode, function () {
 				changeModeRanges = AscCommonExcel.getRangeByRef(reference, t.model, true, true);
@@ -19197,7 +19655,7 @@ function isAllowPasteLink(pastedWb) {
 				return ranges;
 			}
 
-			/*TODO: сделать поиск по названиям автофигур, должен искать до того как вызвать поиск по именованным диапазонам*/
+			/*TODO: implement a search by autoshape names, it must search before invoking the search by named ranges*/
 			if (this.collaborativeEditing.getGlobalLock() || !this.handlers.trigger("getLockDefNameManagerStatus")) {
 				this.handlers.trigger("onErrorEvent", c_oAscError.ID.LockCreateDefName, c_oAscError.Level.NoCritical);
 				this._updateSelectionNameAndInfo();
@@ -19224,7 +19682,7 @@ function isAllowPasteLink(pastedWb) {
 		return ranges;
 	};
 
-    /* Ищет дополнение для ячейки */
+    /* Looks for a completion for the cell */
     WorksheetView.prototype.getCellAutoCompleteValues = function (cell, maxCount) {
 		var merged = this._getVisibleCell(cell.col, cell.row).hasMerged();
 		if (merged) {
@@ -19240,7 +19698,7 @@ function isAllowPasteLink(pastedWb) {
         return arrValues;
     };
 
-    /* Ищет дополнение для ячейки (снизу или сверху) */
+    /* Looks for a completion for the cell (from below or above) */
     WorksheetView.prototype.findCellAutoComplete = function (cellActive, step, maxCount) {
         var col = cellActive.col, row = cellActive.row;
         row += step;
@@ -19262,7 +19720,7 @@ function isAllowPasteLink(pastedWb) {
 					break;
 				}
             }
-            // Идем влево по колонкам
+            // Go left through the columns
             for (col = range.c1 - 1; col >= 0; --col) {
 				this.model._getCellNoEmpty(row, col, function(cell) {
 					isBreak = (null === cell || cell.isNullText());
@@ -19274,7 +19732,7 @@ function isAllowPasteLink(pastedWb) {
                 isEnd = false;
             }
             range.c1 = col + 1;
-            // Идем вправо по колонкам
+            // Go right through the columns
             for (col = range.c2 + 1; col < colsCount; ++col) {
 				this.model._getCellNoEmpty(row, col, function(cell) {
 					isBreak = (null === cell || cell.isNullText());
@@ -19299,7 +19757,7 @@ function isAllowPasteLink(pastedWb) {
         return range.r1 <= range.r2 ? range : null;
     };
 
-    /* Формирует уникальный массив */
+    /* Forms a unique array */
     WorksheetView.prototype.getColValues = function (range, col, arrValues, objValues) {
         if (null === range) {
             return;
@@ -19361,7 +19819,7 @@ function isAllowPasteLink(pastedWb) {
             row = activeCell.row;
         }
 
-        // Проверим замерженность
+        // Check for merging
         var mergedRange = this.model.getMergedByCell(row, col);
         return mergedRange ? mergedRange : new asc_Range(col, row, col, row);
     };
@@ -19385,11 +19843,11 @@ function isAllowPasteLink(pastedWb) {
 		//***array-formula***
 		const changeRangesIfArrayFormula = function() {
 			if(ctrlKey) {
-				//TODO есть баг с тем, что не лочатся все ячейки при данном действии
+				// TODO there is a bug that not all cells are locked by this action
 				c = dynamicSelectionRange ? t._getRange(dynamicSelectionRange.c1, dynamicSelectionRange.r1, dynamicSelectionRange.c2, dynamicSelectionRange.r2) : t.getSelectedRange();
 				var isAllColumnSelect = c && c.bbox && (c.bbox.getType() === c_oAscSelectionType.RangeMax || c.bbox.getType() === c_oAscSelectionType.RangeCol);
 				if(c.bbox.isOneCell()) {
-					//проверяем, есть ли формула массива в этой ячейке
+					// check whether there is an array formula in this cell
 					t.model._getCell(c.bbox.r1, c.bbox.c1, function(cell){
 						var formulaRef = cell && cell.formulaParsed && cell.formulaParsed.ref ? cell.formulaParsed.ref : null;
 						if(formulaRef) {
@@ -19479,7 +19937,7 @@ function isAllowPasteLink(pastedWb) {
 		if (isFormula) {
 			let needReparse = isFormulaFromVal;
 			let calculateResult = new AscCommonExcel.CalculateResult(true);
-			//перед созданием точки в истории, проверяю, валидная ли формула
+			// before creating a history point, check whether the formula is valid
 			cellWithFormula = isFormulaFromVal ? cellWithFormula : new AscCommonExcel.CCellWithFormula(this.model, bbox.r1, bbox.c1);
 			newFP = isFormulaFromVal ? newFP : new AscCommonExcel.parserFormula(valText.substring(1), cellWithFormula, this.model);
 			parseResult = isFormulaFromVal ? parseResult : new AscCommonExcel.ParseResult([],[]);
@@ -19503,6 +19961,30 @@ function isAllowPasteLink(pastedWb) {
 					this.model.workbook.handlers.trigger("asc_onError", parseResult.error, c_oAscError.Level.NoCritical);
 					endTransaction();
 					return;
+				}
+			}
+
+			//reparse if hash (#) spilled-range operators included — rewrite `A1#` → `_xlfn.ANCHORARRAY(A1)`
+			if (parseResult.hashOperators && parseResult.hashOperators.length > 0) {
+				let sBefore = newFP.Formula;
+				let rewritten = newFP._assembleWithHashOperators(parseResult.hashOperators);
+				if (rewritten !== sBefore) {
+					newFP.Formula = rewritten;
+					newFP.isParsed = false;
+					newFP.outStack = [];
+					let _parseResult = new AscCommonExcel.ParseResult();
+					if (!newFP.parse(AscCommonExcel.oFormulaLocaleInfo.Parse, AscCommonExcel.oFormulaLocaleInfo.DigitSep, _parseResult)) {
+						if (parseResult.error !== c_oAscError.ID.FrmlWrongFunctionName && _parseResult.error !== c_oAscError.ID.FrmlParenthesesCorrectCount) {
+							this.model.workbook.handlers.trigger("asc_onError", _parseResult.error, c_oAscError.Level.NoCritical);
+							endTransaction();
+							return;
+						}
+					}
+					val[0].setFragmentText("=" + newFP.Formula);
+					// merge atOperators detected by the re-parse so the @ pass below still runs
+					if (_parseResult.atOperators && _parseResult.atOperators.length > 0) {
+						parseResult.atOperators = _parseResult.atOperators;
+					}
 				}
 			}
 
@@ -19609,7 +20091,7 @@ function isAllowPasteLink(pastedWb) {
 				endTransaction();
 				return;
 			}
-			// ToDo - при вводе формулы в заголовок автофильтра надо писать "0"
+			// ToDo - when entering a formula in an autofilter header, "0" must be written
 			//***array-formula***
 			let ret = true;
 			changeRangesIfArrayFormula();
@@ -19728,7 +20210,7 @@ function isAllowPasteLink(pastedWb) {
 			// recalculate all volatile arrays on page
 			//t.model.dynamicArrayManager.recalculateVolatileArrays();
 
-			// Вызываем функцию пересчета для заголовков форматированной таблицы
+			// Call the recalculation function for the formatted table headers
 			this.model.checkChangeTablesContent(bbox);
 		}
 
@@ -19767,7 +20249,7 @@ function isAllowPasteLink(pastedWb) {
 		if (isFormula) {
 			this.workbook.Api.onWorksheetChange(bbox);
 		}
-		// если вернуть false, то редактор не закроется
+		// if false is returned, the editor will not close
 		return true;
 	};
 
@@ -19841,7 +20323,7 @@ function isAllowPasteLink(pastedWb) {
 			this.setHorizontalScrollCorrect(0, true);
 		}
 
-		// Возможно стоит заменить на ячейку из кеша
+		// Perhaps should be replaced with a cell from the cache
 		c = this._getVisibleCell(col, row);
 		fl = this._getCellFlags(c);
 		isMerged = fl.isMerged();
@@ -19860,6 +20342,9 @@ function isAllowPasteLink(pastedWb) {
 		if (AscCommon.align_Distributed === fl.textAlign) {
 			fl.textAlign = AscCommon.align_Center;
 		}
+		if (align && align.getAlignHorizontal() === null) {
+			fl.textAlign = null;
+		}
 
 		let offset = this._calcActiveCellOffset();
 		if (this.topLeftFrozenCell) {
@@ -19875,7 +20360,7 @@ function isAllowPasteLink(pastedWb) {
 		bg = c.getFillColor();
 
 		var font = c.getFont();
-		// Скрываем окно редактирования комментария
+		// Hide the comment editing window
 		this.model.workbook.handlers.trigger("asc_onHideComment");
 
 		var _fragmentsTmp = c.getValueForEdit2();
@@ -19970,11 +20455,11 @@ function isAllowPasteLink(pastedWb) {
 						return false;
 					}
 
-					//если в качестве условия введена формула, необходимо чтобы данные временно были в ячейке
-					//поскольку формула может ссылаться на данную ячейку
+					// if a formula was entered as the condition, the data must temporarily be in the cell
+					// since the formula may refer to this cell
 					var oldValueData;
-					//дополнительно ещё проверим на наличие данной ячейки в стеке формулы
-					//если её там нет - временно подменять значение не нужно
+					// additionally we also check whether this cell is present in the formula stack
+					// if it is not there - there is no need to temporarily replace the value
 					var isNeedChange = Asc.EDataValidationType.Custom ===
 						dataValidation.type /*&& dataValidation.checkFormulaStackOnCell(row, col)*/;
 					var temporarySetValue = function (_val) {
@@ -20010,7 +20495,7 @@ function isAllowPasteLink(pastedWb) {
 				let ref = null;
 				let isDynamicRef = null;
 				if (flags.ctrlKey && flags.shiftKey) {
-					//необходимо проверить на выделение массива частично
+					// need to check for a partial array selection
 					var activeRange = t.getSelectedRange();
 					var doNotApply = false;
 					var formulaRef;
@@ -20272,7 +20757,7 @@ function isAllowPasteLink(pastedWb) {
     };
 
 	WorksheetView.prototype.addAutoFilter = function (styleName, addFormatTableOptionsObj, range) {
-		// Проверка глобального лока
+		// Global lock check
 		if (this.collaborativeEditing.getGlobalLock() || !window["Asc"]["editor"].canEdit()) {
 			return;
 		}
@@ -20380,9 +20865,9 @@ function isAllowPasteLink(pastedWb) {
 							t.setSelection(filterRange);
 						}
 
-						//приходится принудительно запускать пересчёт перед функцией _onUpdateFormatTable
-						//для грамотного отображения формул(#46170)
-						//TODO пересчёт происходит два раза! в unlockRecal и EndTransaction.
+						// we have to force a recalculation before the _onUpdateFormatTable function
+						// for correct display of formulas (#46170)
+						// TODO the recalculation happens twice! in unlockRecal and EndTransaction.
 						t.model.workbook.dependencyFormulas.unlockRecal();
 
 						if (styleName) {
@@ -20468,14 +20953,14 @@ function isAllowPasteLink(pastedWb) {
 			} else {
 				_doAdd();
 			}
-		} else//для того, чтобы в случае ошибки кнопка отжималась!
+		} else// so that in case of an error the button is released!
 		{
 			t.handlers.trigger("selectionChanged");
 		}
 	};
 
 	WorksheetView.prototype.changeAutoFilter = function (tableName, optionType, val, opt_callback) {
-		// Проверка глобального лока
+		// Global lock check
 		if (this.collaborativeEditing.getGlobalLock() || !window["Asc"]["editor"].canEdit()) {
 			if (opt_callback) {
 				opt_callback(false);
@@ -20593,7 +21078,7 @@ function isAllowPasteLink(pastedWb) {
 						History.Create_NewPoint();
 						History.StartTransaction();
 
-						//TODO внутри вызывается _isTablePartsContainsRange
+						// TODO _isTablePartsContainsRange is called inside
 						t.model.autoFilters.changeTableStyleInfo(val, ar, tableName);
 						History.EndTransaction();
 
@@ -20657,8 +21142,8 @@ function isAllowPasteLink(pastedWb) {
 			var minChangeRow = applyFilterProps.minChangeRow;
 			var rangeOldFilter = applyFilterProps.rangeOldFilter;
 
-			//если срез находится на одном листе, а таблица на другом
-			//в данном случае пересчёт для ф/т нужен, а перерисовка не нужна
+			// if the slicer is on one sheet and the table on another
+			// in this case a recalculation is needed for the formatted table, and a redraw is not needed
 			var differentSheetApply = t.model.index !== t.workbook.model.nActive;
 
 			if (null !== rangeOldFilter && !t.model.workbook.bUndoChanges && !t.model.workbook.bRedoChanges) {
@@ -20680,8 +21165,8 @@ function isAllowPasteLink(pastedWb) {
 			onChangeAutoFilterCallback();
 			History.LocalChange = false;
 		} else {
-			//лочу даже в режиме вью. для того чтобы избежать кофликтов - допустим, когда один пользователь сортирует
-			//второй - фильтрует
+			// lock even in view mode. to avoid conflicts - say, when one user is sorting
+			// and another is filtering
 			this._isLockedAll(onChangeAutoFilterCallback);
 		}
 	};
@@ -20785,7 +21270,7 @@ function isAllowPasteLink(pastedWb) {
 			return;
 		}
 
-		//нельзя применять если столбец, где находится активная ячейка, не определен
+		// cannot be applied if the column where the active cell is located is not defined
 		if (!this.model.getColDataNoEmpty(activeCell.col)) {
 			t.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.AutoFilterDataRangeError, c_oAscError.Level.NoCritical);
 			return;
@@ -20850,12 +21335,12 @@ function isAllowPasteLink(pastedWb) {
 							var xfs = cell.getCompiledStyleCustom(false, true, true);
 							if (false === filter.filter.CellColor) {
 								var fontColor = xfs && xfs.font ? xfs.font.getColor() : null;
-								//TODO добавлять дефолтовый цвет шрифта в случае, если цвет шрифта не указан
+								// TODO add the default font color in case the font color is not specified
 								if (null !== fontColor) {
 									filter.filter.dxf.fill.fromColor(fontColor);
 								}
 							} else {
-								//TODO просмотерть ситуации без заливки
+								// TODO review the situations without a fill
 								var cellColor = null !== xfs && xfs.fill && xfs.fill.bg() ? xfs.fill.bg() : null;
 								filter.filter.dxf.fill.fromColor(null !== cellColor ? new AscCommonExcel.RgbColor(cellColor.getRgb()) : null);
 							}
@@ -20930,7 +21415,7 @@ function isAllowPasteLink(pastedWb) {
 			activeRangeOrCellId = AscCommonExcel.g_oRangeCache.getAscRange(cellId);
 			activeCellOrCellId = new AscCommon.CellBase(activeRangeOrCellId.r1, activeRangeOrCellId.c1);
 		}
-		//TODO проверка защиты
+		// TODO protection check
 		var pivotTable = this.model.inPivotTable(activeRangeOrCellId);
 		if (pivotTable) {
 				if (pivotTable.location && pivotTable.location.ref && this.model.isUserProtectedRangesIntersection(pivotTable.location.ref)) {
@@ -20953,7 +21438,7 @@ function isAllowPasteLink(pastedWb) {
 		var isFilter = sortProps && sortProps.curFilter && sortProps.curFilter.isAutoFilter();
 		var filterRef;
 		if(bIsExpandRange && isFilter) {
-			//в случае расширения диапазона если мы находимся внутри а/ф игнорируются наcтройки
+			// when expanding the range, if we are inside an autofilter, the settings are ignored
 			filterRef = sortProps.curFilter.Ref;
 			sortProps = null;
 		}
@@ -21015,7 +21500,7 @@ function isAllowPasteLink(pastedWb) {
 
 				//sort
 				t.setSelectionInfo("sort", {type: type, color: rgbColor});
-				//TODO возможно стоит возвратить selection обратно
+				// TODO perhaps the selection should be returned back
 
             } else if (false !== sortProps) {
                 t._isLockedCells(sortProps.sortRange.bbox, /*subType*/null, onSortAutoFilterCallBack);
@@ -21052,12 +21537,12 @@ function isAllowPasteLink(pastedWb) {
     };
 
     WorksheetView.prototype.getAddFormatTableOptions = function (range, isPivot) {
-		//TODO обработать в интерфейсе null
+		// TODO handle null in the interface
     	if (this.model.getSheetProtection()) {
 			return null;
 		}
     	var selectionRange = this.model.selectionRange.getLast();
-        //TODO возможно стоит перенести getAddFormatTableOptions во view
+        // TODO perhaps getAddFormatTableOptions should be moved to the view
         return this.model.autoFilters.getAddFormatTableOptions(selectionRange, range, isPivot);
     };
 
@@ -21073,7 +21558,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//в особом режиме не лочим лист при фильтрации
+		// in special mode we do not lock the sheet when filtering
 		var nActive = t.model.getActiveNamedSheetViewId();
 		var onChangeAutoFilterCallback = function (isSuccess) {
 			if (false === isSuccess && null === nActive) {
@@ -21112,7 +21597,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//в особом режиме не лочим лист при фильтрации
+		// in special mode we do not lock the sheet when filtering
 		var nActive = t.model.getActiveNamedSheetViewId();
 		var onChangeAutoFilterCallback = function (isSuccess) {
 			if (false === isSuccess && nActive === null) {
@@ -21139,12 +21624,12 @@ function isAllowPasteLink(pastedWb) {
 	};
 
     /**
-     * Обновление при изменениях форматированной таблицы
-     * @param range - обновляемый диапазон (он же диапазон для выделения
+     * Update on changes of the formatted table
+     * @param range - the range being updated (also the range for selection
      * @private
      */
     WorksheetView.prototype._onUpdateFormatTable = function (range, lockDraw) {
-		// ToDo сделать правильное обновление при скрытии/раскрытии строк/столбцов
+		// ToDo implement a correct update when hiding/showing rows/columns
 		this._initCellsArea(AscCommonExcel.recalcType.full);
 		this.cache.reset();
 		this._cleanCellsTextMetricsCache();
@@ -21186,7 +21671,7 @@ function isAllowPasteLink(pastedWb) {
             }
         }
         History.TurnOn();
-        this._updateRange(oAllRange.bbox); // ToDo Стоит обновить nRowsCount и nColsCount
+        this._updateRange(oAllRange.bbox); // ToDo nRowsCount and nColsCount should be updated
 		this.draw();
     };
     WorksheetView.prototype.getData = function () {
@@ -21410,7 +21895,7 @@ function isAllowPasteLink(pastedWb) {
 
 		var isMobileRetina = false;
 		var isPivotCollapsed = false;
-	    //TODO пересмотреть масштабирование!!!
+	    // TODO reconsider the scaling!!!
 		var isApplyAutoFilter = props.isSetFilter;
 		var isApplySortState = props.isSortState;
 		var row = props.row;
@@ -21435,7 +21920,7 @@ function isAllowPasteLink(pastedWb) {
 			heightWithBorders = rowHeight;
 		}
 
-		//стартовая позиция кнопки
+		// start position of the button
 		var x1;
 		if (isDataValidation) {
 			var _maxColDiff = col === AscCommon.gc_nMaxCol0 ? widthWithBorders - widthBorder : 0;
@@ -21444,11 +21929,11 @@ function isAllowPasteLink(pastedWb) {
 			x1 = t._getColLeft(col + 1) - widthWithBorders - 0.5 - offsetX;
 		}
 
-		//-1 смещение относительно нижней границы ячейки на 1px
+		// -1 offset relative to the bottom border of the cell by 1px
 		var y1 = t._getRowTop(row + 1) - heightWithBorders - 0.5 - offsetY - 1;
 
 		var _drawButtonFrame = function (startX, startY, width, height) {
-			//TODO нужен цвет для заливки
+			// TODO a fill color is needed
 			ctx.setFillStyle(isPivotCollapsed ? new CColor(227, 228, 228) : t.settings.cells.defaultState.background);
 			ctx.setLineWidth(1);
 			ctx.setStrokeStyle(t.settings.cells.defaultState.border);
@@ -21469,8 +21954,8 @@ function isAllowPasteLink(pastedWb) {
 		};
 
 		var _drawSortArrow = function (startX, startY, isDescending, heightArrow) {
-			//isDescending = true - стрелочка смотрит вниз
-			//рисуем сверху вниз
+			// isDescending = true - the arrow points down
+			// draw from top to bottom
 			ctx.beginPath();
 			t._lineVer(ctx, startX, startY, startY + heightArrow * scaleIndex);
 
@@ -21554,12 +22039,12 @@ function isAllowPasteLink(pastedWb) {
 			ctx.stroke();
 		};
 
-		//TODO пересмотреть отрисовку кнопок + отрисовку при масштабировании
+		// TODO reconsider the button drawing + the drawing when scaling
 		var _drawButton = function (upLeftXButton, upLeftYButton) {
-			//квадрат кнопки рисуем
+			// draw the button square
 			_drawButtonFrame(upLeftXButton, upLeftYButton, width, height);
 
-			//координаты центра
+			// center coordinates
 			var centerX = upLeftXButton + (width / 2);
 			var centerY = upLeftYButton + (height / 2);
 
@@ -21588,7 +22073,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		};
 
-		//TODO!!! некорректно рисуется кнопка при уменьшении масштаба и уменьшении размера строки
+		// TODO!!! the button is drawn incorrectly when the scale is reduced and the row size is reduced
 		var _notChangeScaleWidth = isDataValidation && col !== AscCommon.gc_nMaxCol0;
 		var diffX = 0;
 		var diffY = 0;
@@ -21606,7 +22091,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		} else if ((colWidth - 2) < width && !_notChangeScaleWidth) {
 			scaleIndex = colWidth / width;
-			//смещения по x и y
+			// offsets by x and y
 			diffY = width - colWidth;
 			diffX = width - colWidth + 2;
 			width = colWidth;
@@ -21714,7 +22199,7 @@ function isAllowPasteLink(pastedWb) {
 		var textY = this._calcTextVertPos(y1, h, bl, ct.metrics, ct.cellVA);
 		//var textW = this._calcTextWidth(x1ct, x2ct, ct.metrics, ct.cellHA);
 
-		//TODO пока решили не учитывать позицию текста. кнопка всегда прижата к левому краю. учитывается только левый индент
+		// TODO we decided not to take the text position into account for now. the button is always pressed against the left edge. only the left indent is taken into account
 
 		var fontSize = c.getFont().getSize();
 		var cfIterator = this.model.getConditionalFormattingRangeIterator();
@@ -21759,7 +22244,7 @@ function isAllowPasteLink(pastedWb) {
 		var baseLnSize = 4;
 
 		var lnW = Math.round(baseLw * zoom * retinaKoef);
-		//смотрим насколько изменилась толщина линиии  - настолько и изменился масштаб
+		// look at how much the line thickness has changed - the scale has changed by that much
 		var kF = lnW / baseLw;
 		var lnSize = baseLnSize * kF;
 
@@ -21789,7 +22274,7 @@ function isAllowPasteLink(pastedWb) {
 
 			if (filter.HeaderRowCount === 0) {
 				result = null;
-			} else if (autoFilter && autoFilter.FilterColumns)//проверяем скрытые ячейки
+			} else if (autoFilter && autoFilter.FilterColumns)// check hidden cells
 			{
 				var colId = col - autoFilter.Ref.c1;
 				for (var i = 0; i < autoFilter.FilterColumns.length; i++) {
@@ -21801,7 +22286,7 @@ function isAllowPasteLink(pastedWb) {
 						break;
 					}
 				}
-			} else if (!filter.isAutoFilter() && autoFilter === null)//если форматированная таблица и отсутсвует а/ф
+			} else if (!filter.isAutoFilter() && autoFilter === null)// if it is a formatted table and there is no autofilter
 			{
 				result = null;
 			}
@@ -21925,7 +22410,7 @@ function isAllowPasteLink(pastedWb) {
 				c_oAscError.Level.NoCritical);
 			result = false;
 		} else if (!styleName && filterByCellContextMenu && false === worksheet.autoFilters._getAdjacentCellsAF(activeRange, this).isIntersect(activeRange)) {
-			//TODO _getAdjacentCellsAF стоит заменить на expandRange ?
+			// TODO should _getAdjacentCellsAF be replaced with expandRange ?
 			//add filter to empty range
 			worksheet.workbook.handlers.trigger("asc_onError", c_oAscError.ID.AutoFilterDataRangeError, c_oAscError.Level.NoCritical);
 			result = false;
@@ -22009,7 +22494,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
     WorksheetView.prototype._checkFilterButtonInRange = function (c, r) {
-		//TODO добавить проверку на isHidden у кнопки
+		// TODO add a check for isHidden of the button
 		if (this.model.TableParts) {
 			var tablePart;
 			for (var i = 0; i < this.model.TableParts.length; i++) {
@@ -22097,7 +22582,7 @@ function isAllowPasteLink(pastedWb) {
 
         var checkMoveRangeIntoApplyAutoFilter = function (arnTo) {
             if (ws.AutoFilter && ws.AutoFilter.Ref && arnTo.intersection(ws.AutoFilter.Ref) && !arnFrom.isEqual(ws.AutoFilter.Ref)) {
-                //если затрагиваем скрытые строки а/ф - выдаём ошибку
+                // if hidden autofilter rows are affected - issue an error
                 if (ws.autoFilters._searchHiddenRowsByFilter(ws.AutoFilter, arnTo)) {
                     return false;
                 }
@@ -22105,7 +22590,7 @@ function isAllowPasteLink(pastedWb) {
             return true;
         };
 
-        //1) если выделена часть форматированной таблицы и ещё часть(либо полностью)
+        // 1) if part of a formatted table and another part (or entirely)
         var counterIntersection = 0;
         var counterContains = 0;
         for (var i = 0; i < tableParts.length; i++) {
@@ -22126,7 +22611,7 @@ function isAllowPasteLink(pastedWb) {
         }
 
 
-        //2)если затрагиваем перемещаемым диапазоном часть а/ф со скрытыми строчками
+        // 2) if the moved range affects a part of an autofilter with hidden rows
         if (!opt_wsTo && !checkMoveRangeIntoApplyAutoFilter(arnTo)) {
             ws.workbook.handlers.trigger("asc_onError", c_oAscError.ID.AutoFilterMoveToHiddenRangeError,
               c_oAscError.Level.NoCritical);
@@ -22232,7 +22717,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		t._endSelectionShape();
-		//todo обработать выделение при клике с зажатым ctrl
+		// todo handle the selection on a click with ctrl held
 		t.setSelection(new Asc.Range(startCol, startRow, endCol, endRow));
 	};
 
@@ -22322,10 +22807,10 @@ function isAllowPasteLink(pastedWb) {
 				!t.model.autoFilters.isPartFilterUnderRange(range)) {
 				result = true;
 
-				//проверяем ещё на наличие части объединенной ячейки
-				//для объединенной ячейки - ms выдаёт другую ошибку
-				//TODO мы сейчас выдаём одинаковую ошибку для случаев с форматированной таблицей внизу и объединенной областью. пересмотреть!
-				//пока комментирую проверку на объединенные ячейки
+				// also check for the presence of part of a merged cell
+				// for a merged cell - ms issues a different error
+				// TODO we currently issue the same error for the cases with a formatted table below and a merged area. reconsider!
+				// commenting out the check for merged cells for now
 
 				var downRange = Asc.Range(range.c1, range.r2 + 1, range.c2, gc_nMaxRow0);
 				var mergedRange = ws.getMergedByRange(downRange);
@@ -22348,7 +22833,7 @@ function isAllowPasteLink(pastedWb) {
 
 		switch (optionType) {
 			case c_oAscChangeTableStyleInfo.rowHeader: {
-				//добавляем строку заголовков. нужно чтобы либо сверху была пустая строка, либо был возможен сдвиг диапазона вниз
+				// adding a header row. it is needed that there is either an empty row above, or a downward shift of the range is possible
 				if (!table.isHeaderRow()) {
 					range = Asc.Range(table.Ref.c1, table.Ref.r1 - 1, table.Ref.c2, table.Ref.r1 - 1);
 					if (!this.model.autoFilters._isEmptyRange(range, 0)) {
@@ -22356,7 +22841,7 @@ function isAllowPasteLink(pastedWb) {
 							sendError();
 							res = false;
 						} else {
-							//в данном случае возвращаем не диапазон лока, а диапазон обновления данных
+							// in this case we return not the lock range, but the data update range
 							lockRange = Asc.Range(table.Ref.c1, table.Ref.r1 - 1, table.Ref.c2, gc_nMaxRow0);
 							res = table.Ref;
 						}
@@ -22370,14 +22855,14 @@ function isAllowPasteLink(pastedWb) {
 				if (table.isTotalsRow()) {
 
 					if (checkShift(table.Ref)) {
-						//сдвиг диапазона вверх
-						//в данном случае возвращаем не диапазон лока, а диапазон обновления данных
+						// shift the range up
+						// in this case we return not the lock range, but the data update range
 						lockRange = Asc.Range(table.Ref.c1, table.Ref.r2 - 1, table.Ref.c2, gc_nMaxRow0);
 						res = table.Ref;
 					}
-				} else { // добавляем строку
+				} else { // adding a row
 					if (checkShift(table.Ref)) {
-						//сдвиг диапазона вниз
+						// shift the range down
 						lockRange = Asc.Range(table.Ref.c1, table.Ref.r2 + 1, table.Ref.c2, gc_nMaxRow0);
 						res = Asc.Range(table.Ref.c1, table.Ref.r1, table.Ref.c2, table.Ref.r2 + 1);
 					} else if (!this.model.autoFilters._isEmptyRange(range, 0)) {
@@ -22695,14 +23180,14 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//TODO перепроверить ->
-		//когда выделено несколько колонок и нажимаем InsertCellsAndShiftRight(аналогично со строками)
-		//ms в данном случае выдаёт ошибку, но пока не вижу никаких ограничений для данного действия
+		// TODO double-check ->
+		// when several columns are selected and InsertCellsAndShiftRight is pressed (similarly with rows)
+		// ms issues an error in this case, but no restrictions for this action are seen yet
 		var checkInsCells = function () {
 			switch (val) {
 				case c_oAscInsertOptions.InsertCellsAndShiftDown: {
 					if (isFromFormatTable) {
-						//если внизу находится часть форматированной таблицы или это часть форматированной таблицы
+						// if there is a part of a formatted table below or this is a part of a formatted table
 						if (isPartTablePartsUnderRange) {
 							res = false;
 						} else if (isOneTableIntersection !== null &&
@@ -22730,7 +23215,7 @@ function isAllowPasteLink(pastedWb) {
 					break;
 				}
 				case c_oAscInsertOptions.InsertCellsAndShiftRight: {
-					//если справа находится часть форматированной таблицы или это часть форматированной таблицы
+					// if there is a part of a formatted table on the right or this is a part of a formatted table
 					if (isFromFormatTable) {
 						if (isPartTablePartsRightRange) {
 							res = false;
@@ -22853,22 +23338,22 @@ function isAllowPasteLink(pastedWb) {
         var refTable = tablePart.Ref;
         var refTableContainsActiveRange = selectionRange.isSingleRange() && refTable.containsRange(lastRange);
 
-        //если курсор стоит в нижней строке, то разрешаем добавление нижней строки
+        // if the cursor is in the bottom row, allow adding a bottom row
         formatTableInfo.isInsertRowBelow = (refTableContainsActiveRange && ((tablePart.TotalsRowCount === null && activeCell.row === refTable.r2) ||
         (tablePart.TotalsRowCount !== null && activeCell.row === refTable.r2 - 1)));
 
-        //если курсор стоит в правом столбце, то разрешаем добавление одного столбца правее
+        // if the cursor is in the right column, allow adding one column to the right
         formatTableInfo.isInsertColumnRight = (refTableContainsActiveRange && activeCell.col === refTable.c2);
 
-        //если внутри находится вся активная область или если выходит активная область за границу справа
+        // if the whole active area is inside or if the active area extends beyond the right boundary
         formatTableInfo.isInsertColumnLeft = refTableContainsActiveRange;
 
-        //если внутри находится вся активная область(кроме строки заголовков) или если выходит активная область за границу снизу
+        // if the whole active area (except the header row) is inside or if the active area extends beyond the bottom boundary
         formatTableInfo.isInsertRowAbove = (refTableContainsActiveRange && ((lastRange.r1 > refTable.r1 && tablePart.HeaderRowCount === null) ||
         (lastRange.r1 >= refTable.r1 && tablePart.HeaderRowCount !== null)));
 
-		//если есть заголовок, и в данных всего одна строка
-		//todo пределать все проверки HeaderRowCount на вызов функции isHeaderRow
+		// if there is a header, and there is only one row in the data
+		// todo redo all the HeaderRowCount checks to call the isHeaderRow function
 		var dataRange = tablePart.getRangeWithoutHeaderFooter();
 		if(refTable.r1 === lastRange.r1 && refTable.r2 === lastRange.r2) {
 			formatTableInfo.isDeleteRow = true;
@@ -22921,7 +23406,7 @@ function isAllowPasteLink(pastedWb) {
             t._isLockedCells(lockRange, null, callback);
         };
 
-        //лочим данный именованный диапазон
+        // lock this named range
         var defNameId = t.model.workbook.dependencyFormulas.getDefNameByName(tableName, t.model.getId());
         defNameId = defNameId ? defNameId.getNodeId() : null;
 
@@ -22955,9 +23440,9 @@ function isAllowPasteLink(pastedWb) {
 			t.model.autoFilters.changeTableRange(tableName, range);
 			var newRange = tablePart.Ref;
 
-			//расширяем условное форматирование
-			//если тело колоки заполнено УФ, тогда расширяем его диапазон на ячейки ниже
-			//ms ещё изменяет УФ при уменьшении ф/т, что мне кажется может мешать работе, пока не реализую
+			// expand the conditional formatting
+			// if the column body is filled with conditional formatting, then expand its range to the cells below
+			// ms also changes the conditional formatting when a formatted table is reduced, which, it seems, may interfere with work, not implementing for now
 			if (tablePart && newRange.containsRange(oldRange)) {
 				var aRules = t.model.getConditionalFormattingRules();
 				if (aRules) {
@@ -23006,13 +23491,13 @@ function isAllowPasteLink(pastedWb) {
 			if (!doNotUpdate) {
 				t._onUpdateFormatTable(range);
 			}
-			//TODO добавить перерисовку таблицы и перерисовку шаблонов
+			// TODO add redrawing of the table and redrawing of the templates
 			if (callbackAfterChange) {
 				callbackAfterChange(true);
 			}
 		};
 
-		//TODO возможно не стоит лочить весь диапазон. проверить: когда один ползователь меняет диапазон, другой снимает а/ф с ф/т. в этом случае в deleteAutoFilter передавать не range а имя ф/т
+		// TODO perhaps the whole range should not be locked. check: when one user changes the range, another removes the autofilter from the formatted table. in this case pass the formatted table name to deleteAutoFilter rather than a range
 		var table = t.model.autoFilters._getFilterByDisplayName(tableName);
 		var tableRange = null !== table ? table.Ref : null;
 
@@ -23056,7 +23541,7 @@ function isAllowPasteLink(pastedWb) {
 			t._isLockedAll(callbackLockAll);
 		};
 
-		//лочим данный именованный диапазон при смене размера ф/т
+		// lock this named range when the formatted table is resized
 		var defNameId = t.model.workbook.dependencyFormulas.getDefNameByName(tableName, t.model.getId());
 		defNameId = defNameId ? defNameId.getNodeId() : null;
 
@@ -23071,16 +23556,16 @@ function isAllowPasteLink(pastedWb) {
             var tablePart = intersectionTables[0];
             if (range.r1 === range.r2) {
                 res = c_oAscError.ID.FTChangeTableRangeError;
-            } else if (range.r1 !== tablePart.Ref.r1)//первая строка таблицы не равна первой строке выделенного диапазона
+            } else if (range.r1 !== tablePart.Ref.r1)// the first row of the table is not equal to the first row of the selected range
             {
                 res = c_oAscError.ID.FTChangeTableRangeError;
-            } else if (intersectionTables.length !== 1)//выделено несколько таблиц
+            } else if (intersectionTables.length !== 1)// several tables are selected
             {
                 res = c_oAscError.ID.FTRangeIncludedOtherTables;
             } else if (this.model.AutoFilter && this.model.AutoFilter.Ref && this.model.AutoFilter.Ref.isIntersect(range)) {
                 res = c_oAscError.ID.FTChangeTableRangeError;
             } else if((merged = this.model.getMergedByRange(range)) && merged.all && merged.all.length !== 0) {
-				//TODO необходимо изменить название ошибки!!!
+				// TODO the error name needs to be changed!!!
             	res = c_oAscError.ID.FTChangeTableRangeError;
 			} else if(this.intersectionFormulaArray(range, true, true)) {
 				res = c_oAscError.ID.MultiCellsInTablesFormulaArray;
@@ -23096,13 +23581,13 @@ function isAllowPasteLink(pastedWb) {
 		//***array-formula***
 		var res = true;
 
-		//TODO вместо getRange3 нужна функция, которая может заканчивать цикл по ячейкам
+		// TODO instead of getRange3 a function is needed that can end the loop over cells
 		if(!ctrlKey) {
-			//проверяем from, затрагиваем ли мы часть формулы массива
+			// check from, whether we affect part of an array formula
 			res = !this.intersectionFormulaArray(from, null, null, true);
 		}
 
-		//проверяем to, затрагиваем ли мы часть формулы массива
+		// check to, whether we affect part of an array formula
 		var ws = opt_wsTo ? opt_wsTo : this;
 		if(res && to) {
 			res = !ws.intersectionFormulaArray(to, null, null, true);
@@ -23112,8 +23597,8 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.intersectionFormulaArray = function(range, notCheckContains, checkOneCellArray, ignoreFirstDynamicCell) {
-		//checkOneCellArray - ф/т можно добавить поверх формулы массива, которая содержит 1 ячейку, если более - то ошибка
-		//notCheckContains - ф/т нельзя добавить, если мы пересекаемся или содержим ф/т
+		// checkOneCellArray - a formatted table can be added over an array formula that contains 1 cell, if more - an error
+		// notCheckContains - a formatted table cannot be added if we intersect or contain a formatted table
 
 		var res = false;
 		this.model.getRange3(range.r1, range.c1, range.r2, range.c2)._foreachNoEmpty(function(cell) {
@@ -23187,7 +23672,7 @@ function isAllowPasteLink(pastedWb) {
 		return {X: xL, Y: yL};
 	};
 
-	/** Для api layout */
+	/** For the layout api */
 	WorksheetView.prototype.changeDocSize = function (width, height) {
 		var t = this;
 		var pageOptions = t.model.PagePrintOptions;
@@ -23408,7 +23893,7 @@ function isAllowPasteLink(pastedWb) {
 		var newFitToWidth = pageSetupObj.asc_getFitToWidth();
 		var newFitToHeight = pageSetupObj.asc_getFitToHeight();
 
-		//если поменялись scaling - fit sheet on.. -> необходимо пересчитать scaling
+		// if scaling changed - fit sheet on.. -> scaling needs to be recalculated
 		if (oldFitToWidth != newFitToWidth || oldFitToHeight != newFitToHeight) {
 			this.fitToWidthHeight(newFitToWidth, newFitToHeight);
 		}
@@ -23420,7 +23905,7 @@ function isAllowPasteLink(pastedWb) {
 		pageOptions.asc_setOptions(obj);
 		this._changePrintTitles(obj.printTitlesWidth, obj.printTitlesHeight);
 
-		//может прийти только из превью
+		// can come only from the preview
 		if (pageSetupObj.headerFooter) {
 			var tempEditor = new AscCommonExcel.CHeaderFooterEditor();
 			tempEditor.setPropsFromInterface(pageSetupObj.headerFooter);
@@ -23446,7 +23931,7 @@ function isAllowPasteLink(pastedWb) {
 		var t = this;
 		var wb = window["Asc"]["editor"].wb;
 
-		//TODO нужно ли лочить именованные диапазоны при изменении особого именованного диапазона - Print_Area
+		// TODO whether named ranges need to be locked when changing the special named range - Print_Area
 		var callback = function (isSuccess) {
 			if (false === isSuccess) {
 				return;
@@ -23477,7 +23962,7 @@ function isAllowPasteLink(pastedWb) {
 			var oldDefName, oldScope, newRef, newDefName, oldRef;
 			switch (type) {
 				case Asc.c_oAscChangePrintAreaType.set: {
-					//если нет такого именнованного диапазона - создаём. если есть - меняем ref
+					// if there is no such named range - create it. if there is - change the ref
 
 					oldDefName = printArea ? printArea.getAscCDefName() : null;
 					oldScope = oldDefName ? oldDefName.asc_getScope() : t.model.index;
@@ -23495,7 +23980,7 @@ function isAllowPasteLink(pastedWb) {
 					break;
 				}
 				case Asc.c_oAscChangePrintAreaType.add: {
-					//расширяем именованный диапазон
+					// expand the named range
 					oldDefName = printArea ? printArea.getAscCDefName() : null;
 					if(oldDefName) {
 						oldScope = oldDefName ? oldDefName.asc_getScope() : t.model.index;
@@ -23563,7 +24048,7 @@ function isAllowPasteLink(pastedWb) {
             	for(var i = 0; i < areaRefsArr.length; i++) {
 					var range = areaRefsArr[i];
 
-					//todo проверирить если есть валидные области, нужно ли в данном случае сразу возвращать false
+					// todo check if there are valid areas, whether false needs to be returned immediately in this case
 					if(range && range.bbox) {
 						range = range.bbox;
 					} else {
@@ -23746,7 +24231,7 @@ function isAllowPasteLink(pastedWb) {
 			History.EndTransaction();
 		};
 
-		//лочу по аналогии со всеми опциями из print settings
+		// lock by analogy with all the options from print settings
 		this._isLockedLayoutOptions(onChangePrintTitles);
 	};
 
@@ -23814,13 +24299,13 @@ function isAllowPasteLink(pastedWb) {
 		var _convertRangeStr = function(_val, _byCols) {
 			var _res;
 
-			//из интерфейса приходит в виду g_R1C1Mode
+			// comes from the interface in the form of g_R1C1Mode
 			AscCommonExcel.executeInR1C1Mode(AscCommonExcel.g_R1C1Mode, function () {
 				_res = AscCommonExcel.g_oRangeCache.getAscRange(_val);
 			});
 			_res = _byCols ? new Asc.Range(_res.c1, 0, _res.c2, gc_nMaxRow0) : new Asc.Range(0, _res.r1, gc_nMaxCol0, _res.r2);
 
-			//в модель ->в виде A1B1
+			// into the model -> in the form of A1B1
 			AscCommonExcel.executeInR1C1Mode(false, function () {
 				_res = parserHelp.get3DRef(t.model.getName(), _res.getAbsName());
 			});
@@ -23876,8 +24361,8 @@ function isAllowPasteLink(pastedWb) {
 		this.model.getRange3(range.r1, range.c1, maxRow, range.c2)._foreach2(function(cell, r, c) {
 			if(cell !== null) {
 				var text = cell.getValueForEdit();
-				//извлекаем тест до первого переноса строки
-				//TODO ms  в данном случае показывает на первом preview всю ячейку в одну строку, а на втором preview обрубает до первого переноса строки
+				// extract the text up to the first line break
+				// TODO ms in this case shows the whole cell in one line on the first preview, and on the second preview cuts it off at the first line break
 				text = text.split(/\r?\n/)[0];
 				if(text !== "") {
 					res += text;
@@ -23907,7 +24392,7 @@ function isAllowPasteLink(pastedWb) {
 				var oldGroupHeight = this.groupHeight;
 				this.groupHeight = this.getGroupCommonWidth(this.getGroupCommonLevel(bCol), bCol);
 
-				//TODO пересмотреть! добавлено, потому что при undo не вызывается
+				// TODO reconsider! added because it is not called on undo
 
 				if(oldGroupHeight !== this.groupHeight) {
 					this._calcHeaderRowHeight();
@@ -23932,8 +24417,8 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.getGroupDataArray = function (bCol, start, end, bUpdateOnlyRowLevelMap, bUpdateOnlyRange) {
-		//проходимся по диапазону, и проверяем верхние/нижние строчки на наличия в них аттрибута outLineLevel
-		//возможно стоит добавить кэш для отрисовки
+		// go through the range, and check the top/bottom rows for the presence of the outLineLevel attribute in them
+		// perhaps a cache for drawing should be added
 
 		if(start === undefined) {
 			start = 0;
@@ -24004,8 +24489,8 @@ function isAllowPasteLink(pastedWb) {
 					res[outLineLevel].push({start: val.index, end: val.index});
 				}
 
-				//расширяем предыдущие(младшие) уровни
-				//для того что - младший уровень не может быть меньше старшего
+				// expand the previous (lower) levels
+				// so that - a lower level cannot be smaller than a higher one
 				for(var n = 1; n < outLineLevel; n++) {
 
 					var bAdd = false;
@@ -24025,7 +24510,7 @@ function isAllowPasteLink(pastedWb) {
 						}
 					}
 
-					//если не расширен данный(предыдущий) уровень или не добавлен новый элемент, тогда в него добавляем строки текущего
+					// if this (previous) level was not expanded or a new element was not added, then we add the rows of the current one to it
 					if(!bContinue && !bAdd) {
 						res[n].push({start: res[outLineLevel][res[outLineLevel].length - 1].start, end: res[outLineLevel][res[outLineLevel].length - 1].end});
 					}
@@ -24076,17 +24561,17 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//TODO возможно стоит вначале пройтись по старому groupArr и проставить всем столбцам/строкам false - могут быть проблемы при удалении всех групп и тд
+		// TODO perhaps first go through the old groupArr and set false for all columns/rows - there may be problems when deleting all groups, etc.
 		//val.setCollapsed(false);
 
 
-		//вычисляем опцию collapsed уже после основных вычислений
-		//связано с тем, что она проставляется в строке/столбце, следующей за последней в группе
-		//если последний столбец/строка скрыты, то в следующей ячейке необходимо проставить collapsed = true
-		//не записываю в историю, а высчитываю каждый раз здесь в связи с тем
-		// что при удалении столбца/строки с данным свойством, оно переходит следующему столбцу/строке, те столбцу/строке
-		//следующему за последней скрытой в группе
-		//TODO рассмотреть: запись свойства collapsed только на сохранение
+		// we compute the collapsed option after the main calculations
+		// this is because it is set on the row/column following the last one in the group
+		// if the last column/row is hidden, collapsed = true must be set in the next cell
+		// it is not written to the history, but computed each time here because
+		// when a column/row with this property is deleted, it passes to the next column/row, i.e. the column/row
+		// following the last hidden one in the group
+		// TODO consider: writing the collapsed property only on save
 
 		var groupArr, index, i, j;
 		if(res) {
@@ -24152,7 +24637,7 @@ function isAllowPasteLink(pastedWb) {
 		var lineWidth = AscCommon.AscBrowser.convertToRetinaValue(2, true);
 		var lineWidthDiff = lineWidth % 2 === 0 ? lineWidth : lineWidth - 0.5;
 		var thickLineDiff = AscCommon.AscBrowser.isCustomScalingAbove2() ? 0.5 : 0;
-		var tempButtonMap = [];//чтобы не рисовать точки там где кпопки
+		var tempButtonMap = [];// so as not to draw dots where the buttons are
 		var bFirstLine = true;
 		var _buttonSize = this._getGroupButtonSize();
 		var buttonSize = AscCommon.AscBrowser.convertToRetinaValue(_buttonSize, true);
@@ -24168,7 +24653,7 @@ function isAllowPasteLink(pastedWb) {
 			y2 = this.groupHeight;
 
 
-			//фон для группировки
+			// background for grouping
 			ctx.setFillStyle(this.settings.header.style[kHeaderDefault].background);
 			this._fillRect(ctx, x1 + (this.getRightToLeft() ? 1 : 0), y1, x2 - x1 + (this.getRightToLeft() ? 1 : 0), y2 - y1);
 			ctx.setStrokeStyle(this.settings.header.editorBorder).setLineWidth(1).beginPath();
@@ -24217,7 +24702,7 @@ function isAllowPasteLink(pastedWb) {
 
 							//button
 							if(endX === arrayLines[i][j].end + 1) {
-								//TODO ms обрезает кнопки сверху/снизу
+								// TODO ms cuts off the buttons at the top/bottom
 								if(widthNextRow && endX >= startX) {
 									if(!tempButtonMap[i]) {
 										tempButtonMap[i] = [];
@@ -24265,7 +24750,7 @@ function isAllowPasteLink(pastedWb) {
 
 							//button
 							if(startX === arrayLines[i][j].start - 1) {
-								//TODO ms обрезает кнопки сверху/снизу
+								// TODO ms cuts off the buttons at the top/bottom
 								if(widthNextRow && endX >= startX) {
 									if(!tempButtonMap[i]) {
 										tempButtonMap[i] = [];
@@ -24300,7 +24785,7 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 
-			//TODO не рисовать точки на местах линий и кнопок
+			// TODO do not draw dots at the places of lines and buttons
 			for(l = minCol; l < maxCol; l++) {
 				pointLevel = this._getGroupLevel(l, bCol);
 
@@ -24389,7 +24874,7 @@ function isAllowPasteLink(pastedWb) {
 
 							//button
 							if(endY === arrayLines[i][j].end + 1) {
-								//TODO ms обрезает кнопки сверху/снизу
+								// TODO ms cuts off the buttons at the top/bottom
 								if(heightNextRow && endY >= startY) {
 									if(!tempButtonMap[i]) {
 										tempButtonMap[i] = [];
@@ -24436,7 +24921,7 @@ function isAllowPasteLink(pastedWb) {
 
 							//button
 							if(startY === arrayLines[i][j].start - 1) {
-								//TODO ms обрезает кнопки сверху/снизу
+								// TODO ms cuts off the buttons at the top/bottom
 								if(heightNextRow && endY >= startY) {
 									if(!tempButtonMap[i]) {
 										tempButtonMap[i] = [];
@@ -24468,7 +24953,7 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 
-			//TODO не рисовать точки на местах линий и кнопок
+			// TODO do not draw dots at the places of lines and buttons
 			for(l = minRow; l < maxRow; l++) {
 				pointLevel = this._getGroupLevel(l, bCol);
 
@@ -24532,7 +25017,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		//buttons
-		//проходимся 2 раза, поскольку разная толщина у рамки и у -/+
+		// we go through twice, since the frame and the -/+ have different thickness
 
 		var i, val, level, diff, pos, x, y, w, h, active;
 		var borderSize = AscCommon.AscBrowser.convertToRetinaValue(1, true);
@@ -24612,7 +25097,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype._getGroupDataButtonPos = function(val, level, bCol) {
-		//возвращает позицию без учета сдвига offsetY
+		// returns the position without taking the offsetY shift into account
 
 		var zoom = this.getZoom();
 		if(zoom > 1) {
@@ -24702,14 +25187,14 @@ function isAllowPasteLink(pastedWb) {
 
 		ctx.setFillStyle(st.background);
 		this._fillRect(ctx, x1, y1, x2 - x1, y2 - y1);
-		//угол до кнопок
+		// angle up to the buttons
 		ctx.setFillStyle(st.background);
 		this._fillRect(ctx, 0, 0, this.headersLeft, this.headersTop);
 
 		ctx.setStrokeStyle(this.settings.header.editorBorder).setLineWidth(1).beginPath();
 		this._lineHorPrevPx(ctx, x1, y2, x2);
 		this._lineVerPrevPx(ctx, x2, y1, y2);
-		//угол до кнопок
+		// angle up to the buttons
 		this._lineHorPrevPx(ctx, 0, this.headersTop, this.headersLeft);
 		this._lineVerPrevPx(ctx, this.headersLeft, 0, this.headersTop);
 		ctx.stroke();
@@ -24799,7 +25284,7 @@ function isAllowPasteLink(pastedWb) {
 		var padding =  AscCommon.AscBrowser.convertToRetinaValue(1, true);
 		var buttonSize =  AscCommon.AscBrowser.convertToRetinaValue(_buttonSize, true) - padding;
 
-		//TODO учитывать будущий отступ для группировке колонок!
+		// TODO take into account the future indent for column grouping!
 		var x, y;
 		if(bCol) {
 			x = this.headersLeft + this.headersWidth/2 - buttonSize/2;
@@ -24821,7 +25306,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		};
 
-		//TODO пересмотреть общее свойство outlineLevelRow/outlineLevelCol
+		// TODO reconsider the common outlineLevelRow/outlineLevelCol property
 		/*var _allProps = bCol ? this.model.getAllCol() :  this.model.getAllRow();
 		var allOutLineLevel = _allProps ? _allProps.getOutlineLevel() : 0;*/
 
@@ -24845,14 +25330,14 @@ function isAllowPasteLink(pastedWb) {
 		if(level > 0) {
 			var padding = 2;
 			/*var headersSize;
-			//так как headersHeight и headersWidth рассчитывается после вызова данной функции, рассчитываем ихъ здесь самостоятельно
+			// since headersHeight and headersWidth are calculated after this function is called, we calculate them here ourselves
 			if(!bCol) {
 				headersSize = (false === this.model.getSheetView().asc_getShowRowColHeaders()) ? 0 : Asc.round(this.headersHeightByFont * this.getZoom());
 			} else {
 				if (false === this.model.getSheetView().asc_getShowRowColHeaders()) {
 					headersSize = 0;
 				} else {
-					// Ширина колонки заголовков считается  - max число знаков в строке - перевести в символы - перевести в пикселы
+					// The width of the headers column is calculated as - max number of characters in a row - convert to characters - convert to pixels
 					var numDigit = Math.max(AscCommonExcel.calcDecades(this.visibleRange.r2 + 1), 3);
 					var nCharCount = this.model.charCountToModelColWidth(numDigit);
 					headersSize = Asc.round(this.model.modelColWidthToColWidth(nCharCount) * this.getZoom());
@@ -24885,7 +25370,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.groupRowClick = function (x, y, target, type) {
-		//разрешаем открывать/скрывать группы во вьювере
+		// we allow opening/hiding groups in the viewer
 		var viewMode = this.handlers.trigger('getViewMode') || window["Asc"]["editor"].isRestrictionComments();
 
 		if(this.collaborativeEditing.getGlobalLock() && !viewMode) {
@@ -24957,7 +25442,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		if((target.row < 0 && !bCol) || (target.col < 0 && bCol)) {
-			//проверяем, возможно мы попали в одну из кнопок управления уровнями
+			// check whether we may have landed on one of the level control buttons
 			return this._groupRowMenuClick(x, y, target, type, bCol);
 		}
 
@@ -24994,7 +25479,7 @@ function isAllowPasteLink(pastedWb) {
 											t._tryChangeGroup(arrayLines[i][j], collapsed, i, bCol);
 											t.clickedGroupButton = null;
 										} else if(AscCommon.getPtrEvtName("down") === type) {
-											//перерисовываем кнопку в нажатом состоянии
+											// redraw the button in the pressed state
 											t._drawGroupDataButtons(null, [{r: arrayLines[i][j].start - 1, level: i, active: true, clean: true}], undefined, undefined, bCol);
 											t.clickedGroupButton = {level: i, r: arrayLines[i][j].start - 1, bCol: bCol};
 											mouseDownClick = true;
@@ -25019,7 +25504,7 @@ function isAllowPasteLink(pastedWb) {
 											t._tryChangeGroup(arrayLines[i][j], collapsed, i, bCol);
 											t.clickedGroupButton = null;
 										} else if(AscCommon.getPtrEvtName("down") === type) {
-											//перерисовываем кнопку в нажатом состоянии
+											// redraw the button in the pressed state
 											t._drawGroupDataButtons(null, [{r: arrayLines[i][j].end + 1, level: i, active: true, clean: true}], undefined, undefined, bCol);
 											t.clickedGroupButton = {level: i, r: arrayLines[i][j].end + 1, bCol: bCol};
 											mouseDownClick = true;
@@ -25044,7 +25529,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		};
 		if(bCol) {
-			//TODO не учитывается oAllCol
+			// TODO oAllCol is not taken into account
 			if(_summaryRight) {
 				this.model.getRange3(0, target.col - 1,0, target.col)._foreachColNoEmpty(func);
 			} else {
@@ -25058,7 +25543,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//проверяем предыдущую строку - если там есть outLineLevel, а в следующей outLineLevel c другим индексом, тогда в следующей может быть кнопка управления группой
+		// check the previous row - if it has outLineLevel, and the next one has outLineLevel with a different index, then the next one may have a group control button
 		if(outLineLevel !== prevOutlineLevel) {
 			doClick();
 		}
@@ -25068,7 +25553,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype._groupRowMenuClick = function (x, y, target, type, bCol) {
-		//разрешаем открывать/скрывать группы во вьювере
+		// we allow opening/hiding groups in the viewer
 		var viewMode = this.handlers.trigger('getViewMode') || window["Asc"]["editor"].isRestrictionComments();
 
 		if(this.collaborativeEditing.getGlobalLock() && !viewMode) {
@@ -25089,7 +25574,7 @@ function isAllowPasteLink(pastedWb) {
 
 		x = this.checkRtl(x);
 
-		//TODO для группировки колонок - y должен быть больше поля колонок
+		// TODO for column grouping - y must be greater than the column field
 		var bButtonClick = !bCol && x <= this.cellsLeft && this.groupWidth && x < this.groupWidth && y < this.cellsTop;
 		if(!bButtonClick) {
 			bButtonClick = bCol && y <= this.cellsTop && this.groupHeight && y < this.groupHeight && x < this.cellsLeft;
@@ -25128,7 +25613,7 @@ function isAllowPasteLink(pastedWb) {
 	WorksheetView.prototype._tryChangeGroup = function (pos, collapsed, level, bCol) {
 		var viewMode = this.handlers.trigger('getViewMode') || window["Asc"]["editor"].isRestrictionComments();
 
-		// Проверка глобального лока
+		// Global lock check
 		if (this.collaborativeEditing.getGlobalLock() && !viewMode) {
 			return;
 		}
@@ -25137,9 +25622,9 @@ function isAllowPasteLink(pastedWb) {
 			return;
 		}
 
-		//при закрытии группы всем внутренним строкам проставляется hidden
-		//при открытии группы проходимся по всем строкам и открываем только те, которые не закрыты внутренними группами
-		//а для тех что закрыты внутренними группами - ещё раз скрыаем их
+		// when a group is closed, hidden is set on all the inner rows
+		// when a group is opened, we go through all the rows and open only those that are not closed by inner groups
+		// and for those closed by inner groups - we hide them again
 		var start = pos.start;
 		var end = pos.end;
 
@@ -25182,7 +25667,7 @@ function isAllowPasteLink(pastedWb) {
 
 			var changeModelFunc = bCol ? t.model.setColHidden :  t.model.setRowHidden;
 			var collapsedFunction = bCol ? t.model.setCollapsedCol :  t.model.setCollapsedRow;
-			if(!collapsed) {//скрываем
+			if(!collapsed) {// hide
 				changeModelFunc.call(t.model, true, start, end);
 				if((!_summaryBelow && !bCol) || (!_summaryRight && bCol)) {
 					collapsedFunction.call(t.model, !collapsed, start - 1);
@@ -25192,8 +25677,8 @@ function isAllowPasteLink(pastedWb) {
 				//hideFunc(true, start, end);
 				//t.model.autoFilters.reDrawFilter(arn);
 			} else {
-				//открываем все строки, кроме внутренних групп
-				//внутренние группы скрываем, если среди них есть раскрытые
+				// open all rows, except the inner groups
+				// we hide the inner groups if some of them are expanded
 				changeModelFunc.call(t.model, false, start, end);
 				if((!_summaryBelow && !bCol) || (!_summaryRight && bCol)) {
 					collapsedFunction.call(t.model, !collapsed, start - 1);
@@ -25262,7 +25747,7 @@ function isAllowPasteLink(pastedWb) {
 			return;
 		}
 
-		// Проверка глобального лока
+		// Global lock check
 		if (this.collaborativeEditing.getGlobalLock() && !viewMode) {
 			return;
 		}
@@ -25285,7 +25770,7 @@ function isAllowPasteLink(pastedWb) {
 			} else {
 				t._updateAfterChangeGroup(null, undefined, true);
 			}
-			//тут требуется обновить только rowLevelMap
+			// here only rowLevelMap needs to be updated
 			//t._updateGroups(bCol, undefined, undefined, true);
 		};
 
@@ -25365,10 +25850,10 @@ function isAllowPasteLink(pastedWb) {
 		var ar = this.model.selectionRange.getLast().clone();
 		var t = this;
 
-		//ms делает следущим образом:
-		//закрываем группы, кнопки которых попали в выделение. если же ни одна из кнопок не попала - смотрим пересечение с группой с максимальным уровнем
-		//TODO если кнопка группа с наименьшим уровнем попала в выделение и внутри этой группы на предыдущей строке есть кнопка группы с меньшим уровнем,
-		//TODO то скрываем именно внутреннюю группу - это необходимо сделать! касается только группы с самым наименьшим уровенем, далее внутренни группы не нужно проверять
+		// ms does the following:
+		// close the groups whose buttons fell into the selection. if none of the buttons fell in - look at the intersection with the group with the maximum level
+		// TODO if the button of the group with the lowest level fell into the selection and inside this group on the previous row there is a group button with a lower level,
+		// TODO then we hide specifically the inner group - this must be done! applies only to the group with the lowest level, inner groups further on do not need to be checked
 
 
 		var getNeedGroups = function(groupArr, /*levelMap,*/ bCol) {
@@ -25382,7 +25867,7 @@ function isAllowPasteLink(pastedWb) {
 						for(var j = 0; j < groupArr[i].length; j++) {
 							//TODO COLUMNS! - bCol
 							var collapsed = t._getGroupCollapsed(groupArr[i][j].end + 1, bCol);
-							//полностью выделена группа, если выделена кнопка
+							// the group is fully selected if the button is selected
 							if(groupArr[i][j].end + 1 >= ar.r1 && groupArr[i][j].end + 1 <= ar.r2 && undefined === maxGroupIndexMap[groupArr[i][j].end]) {
 								if(!deleteIndexes[groupArr[i][j].end] && undefined !== maxGroupIndexMap[groupArr[i][j].end + 1] && !collapsed /*!levelMap[groupArr[i][j].end + 1].collapsed*/) {
 									delete container[maxGroupIndexMap[groupArr[i][j].end + 1]];
@@ -25394,7 +25879,7 @@ function isAllowPasteLink(pastedWb) {
 									container.push(groupArr[i][j]);
 								}
 							} else {
-								//частичное выделение - выбираем максимальный уровень, первую по счёту группу
+								// partial selection - choose the maximum level, the first group in order
 								var outLineGroupRange;
 								if(bCol) {
 									outLineGroupRange = Asc.Range(groupArr[i][j].start, 0, groupArr[i][j].end, gc_nMaxRow);
@@ -25440,7 +25925,7 @@ function isAllowPasteLink(pastedWb) {
 			t._updateAfterChangeGroup(null, null);
 		};
 
-		//TODO необходимо не закрывать полностью выделенные 1 уровни
+		// TODO fully selected level 1 groups must not be closed
 		var callback = function(isSuccess) {
 			if (false === isSuccess) {
 				return;
@@ -25449,7 +25934,7 @@ function isAllowPasteLink(pastedWb) {
 			History.Create_NewPoint();
 			History.StartTransaction();
 
-			//строки
+			// rows
 			var i;
 			if(allGroupSelectedRow.length) {
 				for(i = 0; i < allGroupSelectedRow.length; i++) {
@@ -25457,7 +25942,7 @@ function isAllowPasteLink(pastedWb) {
 						continue;
 					}
 
-					//если блок попал полностью под выделение
+					// if the block fell completely under the selection
 					t.model.setRowHidden(!bExpand, allGroupSelectedRow[i].start, allGroupSelectedRow[i].end);
 				}
 			}
@@ -25466,14 +25951,14 @@ function isAllowPasteLink(pastedWb) {
 				t.model.setRowHidden(!bExpand, selectPartRowGroup.start, selectPartRowGroup.end);
 			}
 
-			//столбцы
+			// columns
 			if(allGroupSelectedCol.length) {
 				for(i = 0; i < allGroupSelectedCol.length; i++) {
 					if(!allGroupSelectedCol[i]) {
 						continue;
 					}
 
-					//если блок попал полностью под выделение
+					// if the block fell completely under the selection
 					t.model.setColHidden(!bExpand, allGroupSelectedCol[i].start, allGroupSelectedCol[i].end);
 				}
 			}
@@ -25489,10 +25974,10 @@ function isAllowPasteLink(pastedWb) {
 		}
 	};
 
-	//самый простой вариант реализации данной функции
-	//ориентируемся по первой строке выделенного диапазона
-	//попали внутрь группы или затронули кнопку - выполняем действие
-	//приоритет у группы с максимальным уровнем
+	// the simplest implementation option of this function
+	// we go by the first row of the selected range
+	// if we landed inside a group or touched a button - perform the action
+	// the group with the maximum level has priority
 	WorksheetView.prototype.changeGroupDetailsSimple = function (bExpand) {
 		//multiselect
 		if (this.model.selectionRange.ranges.length > 1) {
@@ -25509,7 +25994,7 @@ function isAllowPasteLink(pastedWb) {
 				for(var i = 0; i < groupArr.length; i++) {
 					if(groupArr[i]) {
 						for(var j = 0; j < groupArr[i].length; j++) {
-							//полностью выделена группа, если выделена кнопка
+							// the group is fully selected if the button is selected
 							if(!bCol && groupArr[i][j].start <= ar.r1 && groupArr[i][j].end + 1 >= ar.r1) {
 								res = groupArr[i][j];
 							} else if(groupArr[i][j].start <= ar.c1 && groupArr[i][j].end + 1 >= ar.c1) {
@@ -25538,7 +26023,7 @@ function isAllowPasteLink(pastedWb) {
 			t._updateAfterChangeGroup(null, null);
 		};
 
-		//TODO необходимо не закрывать полностью выделенные 1 уровни
+		// TODO fully selected level 1 groups must not be closed
 		var callback = function(isSuccess) {
 			if (false === isSuccess) {
 				return;
@@ -25547,17 +26032,17 @@ function isAllowPasteLink(pastedWb) {
 			History.Create_NewPoint();
 			History.StartTransaction();
 
-			//строки
+			// rows
 			var i;
 			if(allGroupSelectedRow) {
-				//если блок попал полностью под выделение
+				// if the block fell completely under the selection
 				t.model.setRowHidden(!bExpand, allGroupSelectedRow.start, allGroupSelectedRow.end);
 			}
 
 
-			//столбцы
+			// columns
 			if(allGroupSelectedCol) {
-				//если блок попал полностью под выделение
+				// if the block fell completely under the selection
 				t.model.setColHidden(!bExpand, allGroupSelectedCol.start, allGroupSelectedCol.end);
 			}
 
@@ -25573,7 +26058,7 @@ function isAllowPasteLink(pastedWb) {
 		var t = this;
 
 		var oRecalcType = AscCommonExcel.recalcType.recalc;
-		var lockDraw = false;	// Параметр, при котором не будет отрисовки (т.к. мы просто обновляем информацию на неактивном листе)
+		var lockDraw = false;	// Parameter that disables drawing (since we are just updating information on an inactive sheet)
 		var arrChangedRanges = [];
 
 		t._initCellsArea(oRecalcType);
@@ -25626,7 +26111,7 @@ function isAllowPasteLink(pastedWb) {
 		//TODO check filtering mode
 		var ar = t.model.selectionRange;
 
-		//если активной является 1 ячейка, то сбрасываем все группы
+		// if the active one is 1 cell, then we reset all groups
 		var isOneCell = 1 === ar.ranges.length && ar.ranges[0].isOneCell();
 
 		var groupArrCol= t.arrColGroups ? t.arrColGroups.groupArr : null;
@@ -25743,7 +26228,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype._isGroupSheet = function() {
-		//проверка на то, есть ли вообще группировка на листе
+		// check whether there is any grouping on the sheet at all
 		var res = false;
 
 		if((this.arrRowGroups && this.arrRowGroups.groupArr) || (this.arrColGroups && this.arrColGroups.groupArr)) {
@@ -25854,11 +26339,11 @@ function isAllowPasteLink(pastedWb) {
 		var sortSettings = null;
 		var t = this;
 
-		//todo добавить локи
+		// todo add locks
 
-		//перед этой функцией необходимо вызвать getSelectionSortInfo - необходимо ли расширять
-		//bExpand - ответ от этой функции, который протаскивается через интерфейс
-		//если мультиселект - дизейбл кнопки sort
+		// before this function, getSelectionSortInfo must be called - whether expansion is needed
+		// bExpand - the answer from this function, which is carried through the interface
+		// if multi-selection - disable the sort button
 		var selection = t.model.selectionRange.getLast();
 
 		//TODO is it need here?
@@ -25884,7 +26369,7 @@ function isAllowPasteLink(pastedWb) {
 		var modelSort, dataHasHeaders, columnSort;
 		var tables = t.model.autoFilters.getTablesIntersectionRange(selection);
 		var lockChangeHeaders, lockChangeOrientation, caseSensitive;
-		//проверяем, возможно находится рядом а/ф
+		// check whether there may be an autofilter nearby
 		var tryExpandRange = t.model.autoFilters.expandRange(selection, true);
 		if(tables && tables.length) {
 			if(tables && tables && tables.length === 1 && tables[0].Ref.containsRange(selection)) {
@@ -25914,8 +26399,8 @@ function isAllowPasteLink(pastedWb) {
 				selection = t.model.autoFilters.checkExpandRangeForSort(selection);
 			}
 
-			//в модели лежит флаг columnSort - если он true значит сортируем по строке(те перемещаем колонки)
-			//в настройках флаг columnSort - означает, что сортируем по колонке
+			// the model holds the columnSort flag - if it is true, it means we sort by row (i.e. we move columns)
+			// in the settings the columnSort flag means that we sort by column
 			modelSort = this.model.sortState;
 			columnSort = modelSort ? !modelSort.ColumnSort : true;
 			caseSensitive = modelSort ? modelSort.CaseSensitive : false;
@@ -25937,12 +26422,12 @@ function isAllowPasteLink(pastedWb) {
 			}
 
 
-			//для columnSort - добавлять с1++
+			// for columnSort - add c1++
 			if (dataHasHeaders) {
 				selection.r1++;
 			}
 
-			//если пустой дипазон, выдаём ошибку
+			// if the range is empty, issue an error
 			if(t.model.autoFilters._isEmptyRange(selection, 0)) {
 				t.workbook.handlers.trigger("asc_onError", c_oAscError.ID.AutoFilterDataRangeError, c_oAscError.Level.NoCritical);
 				return false;
@@ -25958,10 +26443,10 @@ function isAllowPasteLink(pastedWb) {
 		t._drawSelection();
 
 		sortSettings = new Asc.CSortProperties(this);
-		//необходимо ещё сохранять значение старого селекта, чтобы при нажатии пользователя на отмену - откатить
+		// we also need to save the value of the old selection, so that when the user presses cancel - it can be rolled back
 		sortSettings.selection = oldSelection;
 
-		//заголовки
+		// headers
 		sortSettings.hasHeaders = dataHasHeaders;
 		sortSettings.columnSort = columnSort;
 
@@ -25978,8 +26463,8 @@ function isAllowPasteLink(pastedWb) {
 			level.index = index;
 			level.name = name;
 
-			//TODO добавить функцию в CSortPropertiesLevel для получения всех цветов(при открытии соответсвующего меню)
-			//TODO перенести в отдельную константу Descending/Ascending
+			// TODO add a function to CSortPropertiesLevel for getting all the colors (when opening the corresponding menu)
+			// TODO move to a separate Descending/Ascending constant
 			level.descending = sortCondition.ConditionDescending ? Asc.c_oAscSortOptions.Descending : Asc.c_oAscSortOptions.Ascending;
 			level.sortBy = sortCondition.ConditionSortBy;
 
@@ -26029,9 +26514,9 @@ function isAllowPasteLink(pastedWb) {
 		};
 
 
-		//столбцы/строки с настройками
+		// columns/rows with settings
 		if(modelSort) {
-			//заполняем только в случае пересечения
+			// fill only in case of an intersection
 			if(selection.intersection(modelSort.Ref)) {
 				for(var i = 0; i < modelSort.SortConditions.length; i++) {
 					if(modelSort.SortConditions[i].Ref.intersection(selection)) {
@@ -26082,7 +26567,7 @@ function isAllowPasteLink(pastedWb) {
 			t._drawSelection();
 		};
 
-		//TODO selection не сохраняется при применении сортировки, поскольку создаётся новый CSortProperties в интерфейсе
+		// TODO the selection is not saved when the sort is applied, since a new CSortProperties is created in the interface
 		if(bCancel && props && props.selection) {
 			revertSelection();
 			return;
@@ -26098,7 +26583,7 @@ function isAllowPasteLink(pastedWb) {
 			return;
 		}
 
-		//TODO отдельная обработка для таблиц
+		// TODO separate handling for tables
 		var callback = function(obj) {
 			t.model.setCustomSort(props, obj, doNotSortRange, t.cellCommentator);
 
@@ -26206,8 +26691,8 @@ function isAllowPasteLink(pastedWb) {
 		var settings = null;
 		var t = this;
 
-		//bExpand - ответ от этой функции, который протаскивается через интерфейс
-		//если мультиселект - дизейбл кнопки
+		// bExpand - the answer from this function, which is carried through the interface
+		// if multi-selection - disable the button
 		var selection = t.model.selectionRange.getLast();
 		var activeCell = t.model.selectionRange.activeCell.clone();
 		var oldSelection = selection.clone();
@@ -26216,7 +26701,7 @@ function isAllowPasteLink(pastedWb) {
 		var dataHasHeaders;
 		var tables = t.model.autoFilters.getTablesIntersectionRange(selection);
 		var lockChangeHeaders, lockChangeOrientation, caseSensitive;
-		//проверяем, возможно находится рядом а/ф
+		// check whether there may be an autofilter nearby
 		var tryExpandRange = t.model.autoFilters.expandRange(selection, true);
 		if(tables && tables.length) {
 			if(tables && tables && tables.length === 1 && tables[0].Ref.containsRange(selection)) {
@@ -26240,12 +26725,12 @@ function isAllowPasteLink(pastedWb) {
 
 			dataHasHeaders = window['AscCommonExcel'].ignoreFirstRowSort(t.model, selection);
 
-			//для columnSort - добавлять с1++
+			// for columnSort - add c1++
 			if (dataHasHeaders) {
 				selection.r1++;
 			}
 
-			//если пустой дипазон, выдаём ошибку
+			// if the range is empty, issue an error
 			if(t.model.autoFilters._isEmptyRange(selection, 0) || selection.r1 === selection.r2) {
 				t.workbook.handlers.trigger("asc_onError", c_oAscError.ID.AutoFilterDataRangeError, c_oAscError.Level.NoCritical);
 				return false;
@@ -26260,13 +26745,13 @@ function isAllowPasteLink(pastedWb) {
 		}
 		t._drawSelection();
 
-		//в плане взаимодействия с интерефесом очень много общего с кастомной сортировкой
-		//из-за того, что из сортировки здесь требуется несколько полей + чтобы не было путанницы
-		// передаваемый объект создаю другой
+		// in terms of interaction with the interface there is a lot in common with custom sort
+		// since several fields from the sort are required here + to avoid confusion
+		// a different object is created to pass
 		settings = new Asc.CRemoveDuplicatesProps(this);
-		//необходимо ещё сохранять значение старого селекта, чтобы при нажатии пользователя на отмену - откатить
+		// we also need to save the value of the old selection, so that when the user presses cancel - it can be rolled back
 		settings.selection = oldSelection;
-		//заголовки
+		// headers
 		settings.hasHeaders = dataHasHeaders;
 		settings._newSelection = selection;
 		settings.generateColumnList();
@@ -26412,7 +26897,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 
 			if (deleteIndexes.length) {
-				//удаляем
+				// delete
 				for (var j = 0; j < deleteIndexes.length; j++) {
 					var deleteRange = t.model.getRange3(deleteIndexes[j], selection.c1, deleteIndexes[j], selection.c2);
 					deleteRange.cleanAll();
@@ -26421,7 +26906,7 @@ function isAllowPasteLink(pastedWb) {
 					t.cellCommentator.deleteCommentsRange(deleteRange.bbox);
 				}
 
-				//сортируем
+				// sort
 				if (aSortData.length) {
 					var sortRange = t.model.getRange3(selection.r1, selection.c1, selection.r2, selection.c2);
 					var oUndoRedoBBox = new AscCommonExcel.UndoRedoData_BBox({r1: selection.r1, c1: selection.c1, r2: selection.r2, c2: selection.c2});
@@ -26520,27 +27005,27 @@ function isAllowPasteLink(pastedWb) {
 
 		return new AscFormat.CGraphicBounds(l - this.getRightToLeftOffset(), t, r, b);
     };
-	//интерфейс
-	/*отдаём массив данных для интерефейса - beforeInsertSlicer
-	добавляем срезы от интерфейса - insertSlicers
+	// interface
+	/*we give an array of data for the interface - beforeInsertSlicer
+	add slicers from the interface - insertSlicers
 
-	//данные для отображения
-	генерируем данные для отображения в шейпа по имени - getFilterValuesBySlicerName
+	// data for display
+	generate data for displaying in the shape by name - getFilterValuesBySlicerName
 
 
-	//обновление view
-	после применения автофильтра изменяем отображения на основне данных модели по имени ф/т - updateSlicerViewAfterTableChange
+	// view update
+	after applying the autofilter we change the display based on the model data by formatted table name - updateSlicerViewAfterTableChange
 
-	//обновляем модель среза
-	принимаем данные от шейпа для того чтобы изменить ф/т - setFilterValuesFromSlicer
+	// update the slicer model
+	we accept data from the shape in order to change the formatted table - setFilterValuesFromSlicer
 
-	изменяется имя колонки ф/т - changeSlicerAfterSetTableColName
-	изменяется имя ф/т - setSlicerTableName
-	удаляем срез - deleteSlicer
+	the formatted table column name changes - changeSlicerAfterSetTableColName
+	the formatted table name changes - setSlicerTableName
+	delete the slicer - deleteSlicer
 	*/
 
 	WorksheetView.prototype.beforeInsertSlicer = function () {
-		//чтобы лишний раз не проверять - может быть взять информацию из cellinfo?
+		// so as not to check unnecessarily - maybe take the information from cellinfo?
 		const tableInfo = this.model.autoFilters.getTableByActiveCell();
 		if (tableInfo) {
 			const table = tableInfo.table;
@@ -26574,7 +27059,7 @@ function isAllowPasteLink(pastedWb) {
 				return;
 			}
 
-			//добавляем в структуру
+			// add to the structure
 			for (var i = 0; i < arr.length; i++) {
 				var slicer = t.model.insertSlicer(arr[i], name, type, pivotTable);
 				arr[i] = slicer.name;
@@ -26586,7 +27071,7 @@ function isAllowPasteLink(pastedWb) {
 		History.Create_NewPoint();
 		History.StartTransaction();
 
-		//чтобы лишний раз не проверять - может быть взять информацию из cellinfo?
+		// so as not to check unnecessarily - maybe take the information from cellinfo?
 		const tableInfo = this.model.autoFilters.getTableByActiveCell();
 		var lockRanges = [], colRange, needAddFilter, pivotLockInfos = [];
 		if (tableInfo) {
@@ -26618,7 +27103,7 @@ function isAllowPasteLink(pastedWb) {
 					History.EndTransaction();
 					return;
 				}
-				//TODO перепроверить лок
+				// TODO double-check the lock
 				t._isLockedDefNames(callback);
 			});
 		} else {
@@ -26627,7 +27112,7 @@ function isAllowPasteLink(pastedWb) {
 					History.EndTransaction();
 					return;
 				}
-				//TODO перепроверить лок
+				// TODO double-check the lock
 				if (pivotLockInfos.length > 0) {
 					t.collaborativeEditing.lock(pivotLockInfos, function(success){
 						if (!success) {
@@ -26757,10 +27242,10 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype.getFilterValuesBySlicerName = function (name) {
-		//получаем данные для отображения в шейпе
-		//в связанном шейпе хранится имя cSlicer
-		//чтобы получить скрытые/открытые значения используем slicerCache
-		//внутри получаем имя форматированной(сводной) таблицы и имя колонки
+		// get the data for display in the shape
+		// the linked shape stores the cSlicer name
+		// to get the hidden/open values we use slicerCache
+		// inside we get the name of the formatted (pivot) table and the column name
 		var slicerCache = this.model.getSlicerCachesBySourceName(name);
 		return slicerCache ? slicerCache.getFilterValues() : null;
 	};
@@ -26779,7 +27264,7 @@ function isAllowPasteLink(pastedWb) {
 		for (var i = 0; i < slicers.length; i++) {
 			switch (type) {
 				case window['AscCommonExcel'].insertSlicerType.table: {
-					//TODO сформировать объект autoFiltersObject
+					// TODO build the autoFiltersObject object
 					this.applyAutoFilter();
 					break;
 				}
@@ -26844,11 +27329,11 @@ function isAllowPasteLink(pastedWb) {
 			for (var i = 0; i < arr.length; i++) {
 				var slicer = arr[i].clone(t.model);
 				slicer.name = slicer.generateName(slicer.name);
-				//клонируем, перегенерируем имя, имя кэша и проверяем sourceName у кэша
+				// clone, regenerate the name, the cache name and check sourceName of the cache
 				if (modelCaches[i]) {
 					slicer.cacheDefinition = modelCaches[i];
 				} else {
-					//тут необходимо ещё проверить, соответсвует ли внутренняя структура
+					// here we also need to check whether the internal structure matches
 					var _type = slicer.cacheDefinition.getType();
 					if (_type === window['AscCommonExcel'].insertSlicerType.table) {
 						var table = slicer.cacheDefinition.getTableSlicerCache();
@@ -26904,7 +27389,7 @@ function isAllowPasteLink(pastedWb) {
 		this._isLockedCells(lockRanges, null, function(success) {
 			if (success) {
 				if (isLockDefNames) {
-					//TODO перепроверить лок
+					// TODO double-check the lock
 					t._isLockedDefNames(function(isLockedDefNames) {
 						if (isLockedDefNames) {
 							if (pivotLockInfos.length > 0) {
@@ -26930,7 +27415,7 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	WorksheetView.prototype._updateSlicers = function (range) {
-		//пока только для таблиц
+		// only for tables for now
 		var tables = this.model.autoFilters.getTablesIntersectionRange(range);
 		if (tables) {
 			for (var i = 0; i < tables.length; i++) {
@@ -26983,7 +27468,7 @@ function isAllowPasteLink(pastedWb) {
 			History.EndTransaction();
 		};
 
-		//TODO необходимо ли лочить каждый объект data validate?
+		// TODO is it necessary to lock each data validate object?
 		var lockRanges = this.model.dataValidations ? this.model.dataValidations.expandRanges(_selection) : _selection;
 		this._isLockedCells(lockRanges, /*subType*/null, callback);
 	};
@@ -27000,10 +27485,10 @@ function isAllowPasteLink(pastedWb) {
 			return _ranges;
 		};
 
-		//здесь не будем проверять лок
-		//если какая-то ячейка окажется залочена, то дальнейшего применения не произойдёт
+		// we will not check the lock here
+		// if some cell turns out to be locked, no further application will occur
 		if (val) {
-			//поскольку объект может быть измененным, использую тот, который лежит в модели
+			// since the object may be changed, the one that is in the model is used
 			var modelDataValidation = this.model.dataValidations.getById(props.Id);
 			if (modelDataValidation && modelDataValidation.data) {
 				modelDataValidation = modelDataValidation.data;
@@ -27065,7 +27550,7 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 
-			//TODO возможно здесь необходимо пересчитать формулы
+			// TODO perhaps the formulas need to be recalculated here
 			t.draw();
 			History.EndTransaction();
 		};
@@ -27082,7 +27567,7 @@ function isAllowPasteLink(pastedWb) {
 
 				if (_rule.priority === null) {
 					_rule.priority = 1;
-					//двигаем приоритет у всех остальных и добавляем их в список измененных
+					// shift the priority of all the others and add them to the list of changed ones
 					if (t.model.isConditionalFormattingRules()) {
 						t.model.forEachConditionalFormattingRules(function (val) {
 							var _id = val.id;
@@ -27143,12 +27628,12 @@ function isAllowPasteLink(pastedWb) {
 
 			var updateRanges = [];
 			for (var i = 0; i < arr.length; i++) {
-				//TODO для мультиселекта - передать массив!
+				// TODO for multi-selection - pass an array!
 				updateRanges = updateRanges.concat(arr[i].ranges);
 				t.model.tryClearCFRule(arr[i], _ranges);
 			}
 
-			//TODO возможно здесь необходимо пересчитать формулы
+			// TODO perhaps the formulas need to be recalculated here
 			if (updateRanges) {
 				for (i = 0; i < updateRanges.length; i++) {
 					t._updateRange(updateRanges[i]);
@@ -27286,7 +27771,7 @@ function isAllowPasteLink(pastedWb) {
 			unitedArr = unitedArr.concat(deleteIdArr);
 		}
 
-		//TODO протащить всё для локов, аналогично CF
+		// TODO carry everything through for locks, similarly to CF
 		this._isLockedProtectedRange(callback, unitedArr);
 	};
 
@@ -27297,17 +27782,17 @@ function isAllowPasteLink(pastedWb) {
 			var canSelectLockedCells = !sheetProtection.getSelectLockedCells();
 			var canSelectUnLockedCells = !sheetProtection.getSelectUnlockedCells();
 			if (!canSelectLockedCells && canSelectUnLockedCells) {
-				//если стоим на заблокированной ячейке, то меняем селект на незаблокированный
+				// if we are standing on a locked cell, then we change the selection to an unlocked one
 				var isUnlocked = this.model.getUnlockedCellInRange(this.model.selectionRange.getLast());
 				if (!isUnlocked) {
 					isUnlocked = this.model.getUnlockedCellInRange();
 				}
 
-				//меняем селект
+				// change the selection
 				if (isUnlocked) {
 					this.setSelection(new Asc.Range(isUnlocked.nCol, isUnlocked.nRow, isUnlocked.nCol, isUnlocked.nRow));
 				} else {
-					//нужно сделать так, чтобы селект вообще не отображался
+					// need to make it so that the selection is not displayed at all
 				}
 			}
 		}
@@ -27337,7 +27822,7 @@ function isAllowPasteLink(pastedWb) {
 			return;
 		}
 
-		//если выделить ничего нельзя, то и редактировать возможности нет
+		// if nothing can be selected, there is no possibility to edit either
 		if (wsModel.getSheetProtection(Asc.c_oAscSheetProtectType.selectLockedCells) && wsModel.getSheetProtection(Asc.c_oAscSheetProtectType.selectUnlockedCells)) {
 			return;
 		}
@@ -27388,15 +27873,15 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//в сдучае, допустим, мультиселекта, когда попадаем в несколько диапазонов с паролем, выдаём ошибку
-		//в дальнейшем можно использовать Promise.all
+		// in the case of, say, a multi-selection, when we land in several password-protected ranges, we issue an error
+		// in the future Promise.all can be used
 		if (aCheckPasswordRanges.length > 1) {
 			textAreaBlurFunc && textAreaBlurFunc();
 			this.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.ChangeOnProtectedSheet, c_oAscError.Level.NoCritical);
 			callback(false);
 		} else if (aCheckPasswordRanges.length === 1) {
 			textAreaBlurFunc && textAreaBlurFunc();
-			//внутри asc_onConfirmAction дёргаем checkProtectedRangesPassword
+			// inside asc_onConfirmAction we call checkProtectedRangesPassword
 			this.model.workbook.handlers.trigger("asc_onConfirmAction", Asc.c_oAscConfirm.ConfirmChangeProtectRange, function (can, isCancel) {
 				if (!can && !isCancel) {
 					t.model.workbook.handlers.trigger("asc_onError", c_oAscError.ID.PasswordIsNotCorrect, c_oAscError.Level.NoCritical);
@@ -27479,7 +27964,7 @@ function isAllowPasteLink(pastedWb) {
 		maxCol = Math.max(maxCol, maxCell.col);
 		maxRow = Math.max(maxRow, maxCell.row);
 
-		// Получаем максимальную колонку/строку для изображений/чатов
+		// Get the maximum column/row for images/charts
 		maxCell = this.objectRender && this.objectRender.getMaxColRow();
 		sources.drawings = {col: maxCell ? maxCell.col : -1, row: maxCell ? maxCell.row : -1};
 		if (maxCell) {
@@ -28632,7 +29117,7 @@ function isAllowPasteLink(pastedWb) {
 					} else {
 						oImageMap = pasteContent.props.oImageMap;
 						if (window["NATIVE_EDITOR_ENJINE"]) {
-							//TODO для мобильных приложений  - не рабочий код!
+							// TODO for mobile applications - non-working code!
 							AscCommon.ResetNewUrls(pasteContent.props.data, oObjectsForDownload.aUrls, oObjectsForDownload.aBuilderImagesByUrl, oImageMap);
 							selectData = t._pasteData(isLargeRange, fromBinaryExcel, pasteContent, bIsUpdate, _pasteToRange, null, val);
 							AscCommonExcel.g_clipboardExcel.pasteProcessor._insertImagesFromBinaryWord(ws, pasteContent, oImageMap);
@@ -28689,31 +29174,31 @@ function isAllowPasteLink(pastedWb) {
 			ws.handlers.trigger("slowOperation", true);
 		}
 
-		//если вставка производится внутрь ф/т, расширяем её вниз
+		// if the paste is made inside a formatted table, we expand it downward
 		var activeTable = ws.model.autoFilters.getTableContainActiveCell(ws.model.selectionRange.activeCell);
 		var newRange;
 		if (pasteToRange && activeTable && specialPasteProps.formatTable) {
 			var delta = pasteToRange.r2 - activeTable.Ref.r2;
 			if (delta > 0) {
-				//TODO пересмотреть!
-				//пока сделал при вставке в ф/т расширяем только в случае, если внизу есть пустые строки, сдвиг не делаем
-				//потому что в случае совместного редактирования необходимо лочить весь лист(из-за сдвига)
-				//и так же необходимо заранее расширить область обновления, чтобы данные внизу ф/т перерисовались
-				//и ещё excel ругается, когда область вставки затрагивает несколько таблиц - причём не во всех случаях - просмотреть!
-				//так же рассмотреть ситуацию, когда вставляется ниже последней строки ф/т заполненные текстом даные(если хоть 1 ячека содержит текст) - баг 26402
+				// TODO reconsider!
+				// for now, when pasting into a formatted table, it expands only if there are empty rows below, no shift is done
+				// because in the case of co-editing the whole sheet must be locked (because of the shift)
+				// and also the update area must be expanded in advance so that the data below the formatted table is redrawn
+				// and also excel complains when the paste area touches several tables - and not in all cases - review!
+				// also consider the situation when data filled with text is pasted below the last row of the formatted table (if at least 1 cell contains text) - bug 26402
 				if (false && !ws.model.autoFilters._isPartTablePartsUnderRange(activeTable.Ref)) {
-					//сдвигаем и расширяем
+					// shift and expand
 					ws.model.getRange3(activeTable.Ref.r2 + 1, activeTable.Ref.c1, activeTable.Ref.r2 + delta,
 						activeTable.Ref.c2).addCellsShiftBottom();
 					newRange =
 						new Asc.Range(activeTable.Ref.c1, activeTable.Ref.r1, activeTable.Ref.c2, activeTable.Ref.r2 +
 							delta);
 				} else {
-					//в противном случае используем ячейки внизу таблицы без сдвига, перед этим проверяем на предмет наличия пустых строк под таблицей
+					// otherwise we use the cells at the bottom of the table without a shift, first checking for the presence of empty rows under the table
 					var tempRange = new Asc.Range(activeTable.Ref.c1, activeTable.Ref.r2 +
 						1, activeTable.Ref.c2, activeTable.Ref.r2 + delta);
 					if (ws.model.autoFilters._isEmptyRange(tempRange, 0)) {
-						//расширяем таблицу вниз
+						// expand the table downward
 						newRange =
 							new Asc.Range(activeTable.Ref.c1, activeTable.Ref.r1, activeTable.Ref.c2, activeTable.Ref.r2 +
 								delta);
@@ -28755,8 +29240,8 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//для бага 26402 - добавляю возможность продолжения ф/т если вставляем фрагмент по ширине такой же как и ф/т
-		//и имеет хоть одну ячейку с данными
+		// for bug 26402 - adding the ability to continue the formatted table if we paste a fragment of the same width as the formatted table
+		// and with at least one cell with data
 		if (specialPasteProps.formatTable && window['AscCommonExcel'].g_IncludeNewRowColInTable) {
 			var tableIndexAboveRange = ws.model.autoFilters.searchRangeInTableParts(
 				new Asc.Range(pasteToRange.c1, pasteToRange.r1 - 1, pasteToRange.c1, pasteToRange.r1 - 1));
@@ -28764,14 +29249,14 @@ function isAllowPasteLink(pastedWb) {
 
 			if (tableAboveRange && tableAboveRange.Ref && !tableAboveRange.isTotalsRow() &&
 				tableAboveRange.Ref.c1 === pasteToRange.c1 && tableAboveRange.Ref.c2 === pasteToRange.c2) {
-				//далее проверяем наличие ф/т в области вставки
+				// next we check for the presence of a formatted table in the paste area
 				if (-1 === ws.model.autoFilters.searchRangeInTableParts(pasteToRange)) {
-					//проверям на наличие хотя бы одной значимой ячейки в диапазоне, который вставляем
+					// check for the presence of at least one significant cell in the range that we are pasting
 					if (activeCellsPasteFragment && fromBinary &&
 						!val.autoFilters._isEmptyRange(activeCellsPasteFragment, 0)) {
 						newRange =
 							new Asc.Range(tableAboveRange.Ref.c1, tableAboveRange.Ref.r1, pasteToRange.c2, pasteToRange.r2);
-						//продлеваем ф/т
+						// extend the formatted table
 						ws.model.autoFilters.changeTableRange(tableAboveRange.DisplayName, newRange);
 					}
 				}
@@ -28779,7 +29264,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 
-		//добавляем форматированные таблицы
+		// add formatted tables
 		var i;
 		var arnToRange = pasteToRange ? pasteToRange : ws.model.selectionRange.getLast();
 		var tablesMap = null, intersectionRangeWithTableParts;
@@ -28795,12 +29280,12 @@ function isAllowPasteLink(pastedWb) {
 				range = ws.model.getRange3(diffRow, diffCol, diffRow + (tablePartRange.r2 - tablePartRange.r1),
 					diffCol + (tablePartRange.c2 - tablePartRange.c1));
 
-				//если в активную область при записи попала лишь часть таблицы
+				// if only part of a table fell into the active area on write
 				if (activeCellsPasteFragment && !activeCellsPasteFragment.containsRange(tablePartRange)) {
 					continue;
 				}
 
-				//если область вставки содержит форматированную таблицу, которая пересекается с вставляемой форматированной таблицей
+				// if the paste area contains a formatted table that intersects with the pasted formatted table
 				intersectionRangeWithTableParts = ws.model.autoFilters._intersectionRangeWithTableParts(range.bbox);
 				if (intersectionRangeWithTableParts) {
 					continue;
@@ -28810,7 +29295,7 @@ function isAllowPasteLink(pastedWb) {
 					range.cleanFormat();
 				}
 
-				//TODO использовать bWithoutFilter из tablePart
+				// TODO use bWithoutFilter from tablePart
 				var bWithoutFilter = false;
 				if (!curTable.AutoFilter) {
 					bWithoutFilter = true;
@@ -28884,10 +29369,10 @@ function isAllowPasteLink(pastedWb) {
 								var formulaOffset = new AscCommon.CellBase(pasteToRange.r1 - refInsertBinary.r1, pasteToRange.c1 - refInsertBinary.c1);
 								dataValidation._init(ws.model, true);
 								//TODO
-								//MS сдвигает немного иначе - при отрицательных значениях сдвига вычитает из максимальной строки/столбца
-								//мы делаем аналогично формулам
-								//для того, чтобы сделать как в ms необходимо переделать сдвиг диапазонов для формул
-								//и нужно ли это? кто ожидает в случае такого копирования подобный результат?
+								// MS shifts slightly differently - with negative shift values it subtracts from the maximum row/column
+								// we do the same as with formulas
+								// to do it as in ms, the range shift for formulas must be reworked
+								// and is it needed? who expects such a result in the case of such copying?
 								dataValidation.setOffset(formulaOffset);
 								//dataValidation._buildDependencies();
 							}
@@ -28917,7 +29402,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 
-		//делаем unmerge ф/т
+		// unmerge the formatted table
 		intersectionRangeWithTableParts = ws.model.autoFilters._intersectionRangeWithTableParts(arnToRange);
 		if (intersectionRangeWithTableParts && intersectionRangeWithTableParts.length) {
 			var tablePart;
@@ -29011,7 +29496,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		ws.model.workbook.dependencyFormulas.unlockRecal();
-		//добавил для случая, когда вставка формулы проиходит в заголовок таблицы
+		// added for the case when a formula is pasted into the table header
 		if (arrFormula && arrFormula.length) {
 			ws.model.checkChangeTablesContent(ws.model.selectionRange.getLast());
 		}
@@ -29040,7 +29525,7 @@ function isAllowPasteLink(pastedWb) {
 						allowedSpecialPasteProps.push(sProps.transpose);
 					}
 				} else {
-					//matchDestinationFormatting - пока не добавляю, так как работает как и values
+					// matchDestinationFormatting - not adding for now, since it works the same as values
 					if (bText) {
 						allowedSpecialPasteProps = [sProps.keepTextOnly, sProps.useTextImport];
 					} else {
@@ -29091,7 +29576,7 @@ function isAllowPasteLink(pastedWb) {
 		var rangeUnMerge = ws.model.getRange3(arn.r1, arn.c1, rMax - 1, cMax - 1);
 		var isOneMerge = false;
 
-		//если вставляем в мерженную ячейку, диапазон которой больше или равен
+		// if pasting into a merged cell whose range is greater than or equal
 		var fPasteCell = pasteContent.content[0] && pasteContent.content[0][0];
 		var colSpanCompare = fPasteCell && cMax - arn.c1 === fPasteCell.colSpan;
 		var rowSpanCompare = fPasteCell && rMax - arn.r1 === fPasteCell.rowSpan;
@@ -29102,14 +29587,14 @@ function isAllowPasteLink(pastedWb) {
 			}
 			isOneMerge = true;
 		} else {
-			//проверка на наличие части объединённой ячейки в области куда осуществляем вставку
+			// check for the presence of part of a merged cell in the area where we paste
 			for (var rFirst = arn.r1; rFirst < rMax; ++rFirst) {
 				for (var cFirst = arn.c1; cFirst < cMax; ++cFirst) {
 					var range = ws.model.getRange3(rFirst, cFirst, rFirst, cFirst);
 					var merged = range.hasMerged();
 					if (merged) {
 						if (merged.r1 < arn.r1 || merged.r2 > rMax - 1 || merged.c1 < arn.c1 || merged.c2 > cMax - 1) {
-							//ошибка в случае если вставка происходит в часть объедененной ячейки
+							// error in case the paste is made into part of a merged cell
 							if (isCheckSelection) {
 								return arn;
 							} else {
@@ -29136,7 +29621,7 @@ function isAllowPasteLink(pastedWb) {
 			return newArr;
 		}
 
-		//если не возникает конфликт, делаем unmerge
+		// if no conflict arises, we unmerge
 		if (specialPasteProps.format) {
 			rangeUnMerge.unmerge();
 			//ws.cellCommentator.deleteCommentsRange(rangeUnMerge.bbox);
@@ -29343,8 +29828,8 @@ function isAllowPasteLink(pastedWb) {
 		var res;
 		if (isCheckSelection) {
 			for (i = 0; i < selectRanges.length; i++) {
-				//если всталвляем ссылки, то в случае если изначально была выделена только 1 ячейка - подбираем диапазон вставки, в случае нескольких -
-				//оставляем первоначальный диапазон
+				// if pasting links, then if initially only 1 cell was selected - we fit the paste range, in the case of several -
+				// we leave the original range
 				var _selection;
 				if (specialPasteProp === Asc.c_oSpecialPasteProps.link) {
 					if (!selectRanges[i].isOneCell()) {
@@ -29451,11 +29936,11 @@ function isAllowPasteLink(pastedWb) {
 
 		if (!isMergedFirstCell) {
 			if (arn.c1 === arn.c2 && arn.r2 > arn.r1 && countPasteCol > 1 && countPasteRow === 1) {
-				//если всталяем одну строку в одну колонку
+				// if pasting one row into one column
 				arn.c2 = arn.c1 + countPasteCol - 1;
 				trueActiveRange.c2 = arn.c2;
 			} else if (arn.r1 === arn.r2 && arn.c2 > arn.c1 && countPasteRow > 1 && countPasteCol === 1) {
-				//если всталяем одну колонку в одну строку
+				// if pasting one column into one row
 				arn.r2 = arn.r1 + countPasteRow - 1;
 				trueActiveRange.r2 = arn.r2;
 			}
@@ -29464,21 +29949,21 @@ function isAllowPasteLink(pastedWb) {
 		var rowDiff = arn.r1 - activeCellsPasteFragment.r1;
 		var colDiff = arn.c1 - activeCellsPasteFragment.c1;
 		var newPasteRange = new Asc.Range(arn.c1 - colDiff, arn.r1 - rowDiff, arn.c2 - colDiff, arn.r2 - rowDiff);
-		//если вставляем в мерженную ячейку, диапазон которой больше или меньше, но не равен выделенной области
+		// if pasting into a merged cell whose range is greater or smaller, but not equal to the selected area
 		if (isMergedFirstCell && isMergedFirstCell.isEqual(arn) && cMax - arn.c1 === (firstValuesCol + 1) && rMax - arn.r1 === (firstValuesRow + 1) &&
 			!newPasteRange.isEqual(activeCellsPasteFragment)) {
 			isOneMerge = true;
 			rMax = arn.r2 + 1;
 			cMax = arn.c2 + 1;
 		} else if (arn.c2 >= cMax - 1 && arn.r2 >= rMax - 1) {
-			//если область кратная куску вставки
+			// if the area is a multiple of the paste piece
 			var widthArea = arn.c2 - arn.c1 + 1;
 			var heightArea = getOpenRowsCount(arn);
 			var widthPasteFr = cMax - arn.c1;
 			var heightPasteFr = rMax - arn.r1;
-			//если кратны, то обрабатываем
+			// if they are multiples, we handle it
 			if (widthArea % widthPasteFr === 0 && heightArea % heightPasteFr === 0) {
-				//Для случая, когда выделен весь диапазон, запрещаю множественную вставку
+				// For the case when the whole range is selected, multiple paste is forbidden
 				if (arn.getType() !== window["Asc"].c_oAscSelectionType.RangeMax && arn.getType() !== window["Asc"].c_oAscSelectionType.RangeCol && arn.getType() !==
 					window["Asc"].c_oAscSelectionType.RangeRow) {
 					isMultiple = true;
@@ -29489,7 +29974,7 @@ function isAllowPasteLink(pastedWb) {
 						w: widthArea, h: heightArea, pasteW: widthPasteFr, pasteH: heightPasteFr, pasteInRange: pasteInRange
 					});
 				}
-			} else if (firstCell.hasMerged() !== null)//в противном случае ошибка
+			} else if (firstCell.hasMerged() !== null)// otherwise an error
 			{
 				if (isCheckSelection) {
 					return arn;
@@ -29499,14 +29984,14 @@ function isAllowPasteLink(pastedWb) {
 				}
 			}
 		} else {
-			//проверка на наличие части объединённой ячейки в области куда осуществляем вставку
+			// check for the presence of part of a merged cell in the area where we paste
 			for (var rFirst = arn.r1; rFirst < rMax; ++rFirst) {
 				for (var cFirst = arn.c1; cFirst < cMax; ++cFirst) {
 					var range = ws.model.getRange3(rFirst, cFirst, rFirst, cFirst);
 					var merged = range.hasMerged();
 					if (merged) {
 						if (merged.r1 < arn.r1 || merged.r2 > rMax - 1 || merged.c1 < arn.c1 || merged.c2 > cMax - 1) {
-							//ошибка в случае если вставка происходит в часть объедененной ячейки
+							// error in case the paste is made into part of a merged cell
 							if (isCheckSelection) {
 								return arn;
 							} else {
@@ -29539,7 +30024,7 @@ function isAllowPasteLink(pastedWb) {
 		var bboxUnMerge = getLockRange();
 		var rangeUnMerge = ws.model.getRange3(bboxUnMerge.r1, bboxUnMerge.c1, bboxUnMerge.r2, bboxUnMerge.c2);
 
-		//если не возникает конфликт, делаем unmerge
+		// if no conflict arises, we unmerge
 		if (specialPasteProps.format) {
 			rangeUnMerge.unmerge();
 			ws.cellCommentator.deleteCommentsRange(rangeUnMerge.bbox);
@@ -29550,7 +30035,7 @@ function isAllowPasteLink(pastedWb) {
 		}
 
 		var maxARow = 1, maxACol = 1, plRow = 0, plCol = 0;
-		if (isMultiple)//случай автозаполнения сложных форм
+		if (isMultiple)// case of autofilling complex shapes
 		{
 			if (specialPasteProps.format) {
 				ws.model.getRange3(trueActiveRange.r1, trueActiveRange.c1, trueActiveRange.r2, trueActiveRange.c2)
@@ -29565,8 +30050,8 @@ function isAllowPasteLink(pastedWb) {
 			trueActiveRange.c2 = arn.c2;
 		}
 
-		//необходимо проверить, пересекаемся ли мы с фоматированной таблицей
-		//если да, то подхватывать dxf при вставке не нужно
+		// need to check whether we intersect with a formatted table
+		// if yes, then dxf does not need to be picked up on paste
 		var intersectionAllRangeWithTables = ws.model.autoFilters._intersectionRangeWithTableParts(trueActiveRange);
 
 
@@ -29697,14 +30182,14 @@ function isAllowPasteLink(pastedWb) {
 				if (linkInfo.type === -1) {
 					pasteLinkIndex = linkInfo.index;
 					pasteSheetLinkName = linkInfo.sheet;
-					//необходимо положить нужные данные в SheetDataSet
+					// need to put the necessary data into SheetDataSet
 					var modelExternalReference = ws.model.workbook.externalReferences[pasteLinkIndex - 1];
 					if (modelExternalReference) {
 						modelExternalReference.updateSheetData(pasteSheetLinkName, pastedWb.aWorksheets[0], [activeCellsPasteFragment]);
 						ws.model.workbook.changeExternalReference(pasteLinkIndex, modelExternalReference);
 					}
 				} else if (linkInfo.type === -2) {
-					//добавляем
+					// add
 					var referenceData;
 					var name = pastedWb.Core.title;
 					if (window["AscDesktopEditor"] && window["AscDesktopEditor"]["IsLocalFile"]()) {
@@ -29723,9 +30208,9 @@ function isAllowPasteLink(pastedWb) {
 					newExternalReference.Id = name;
 					//newExternalReference.addSheetName(pastedSheetName, true);
 
-					//необходимо взять данные с листа. если лист ещё не создан, то взять этот лист и положить в ExternalReferences
-					//+ положить нужные данные в SheetDataSet
-					//вставляемый фрагмент - ориентируюсь на activeCellsPasteFragment
+					// need to take the data from the sheet. if the sheet has not been created yet, then take this sheet and put it into ExternalReferences
+					// + put the necessary data into SheetDataSet
+					// the pasted fragment - going by activeCellsPasteFragment
 					newExternalReference.addSheet(pastedWb.aWorksheets[0], [activeCellsPasteFragment]);
 
 					ws.model.workbook.addExternalReferences([newExternalReference]);
@@ -29760,7 +30245,7 @@ function isAllowPasteLink(pastedWb) {
 				return;
 			}
 
-			//range может далее изменится в связи с наличием мерженных ячеек, firstRange - не меняется(ему делаем setValue, как первой ячейке в диапазоне мерженных)
+			// range may change later due to the presence of merged cells, firstRange does not change (we do setValue on it, as on the first cell in the range of merged ones)
 			var firstRange = range.clone();
 
 			//****paste comments****
@@ -29803,13 +30288,13 @@ function isAllowPasteLink(pastedWb) {
 				//borders
 				var fullBorders;
 				if (specialPasteProps.transpose) {
-					//TODO сделано для правильного отображения бордеров при транспонирования. возможно стоит использовать эту функцию во всех ситуациях. проверить!
+					// TODO done for correct display of borders when transposing. perhaps this function should be used in all situations. check!
 					fullBorders = newVal.getBorder(newVal.bbox.r1, newVal.bbox.c1).clone();
 				} else {
 					fullBorders = newVal.getBorderFull();
 				}
 				if (pastedRangeProps.offsetLast && pastedRangeProps.offsetLast.col > 0 && curMerge && fullBorders) {
-					//для мерженных ячеек, правая границу
+					// for merged cells, the right border
 					var endMergeCell = val.getCell3(fromRow, curMerge.c2);
 					var fullBordersEndMergeCell = endMergeCell.getBorderFull();
 					if (fullBordersEndMergeCell && fullBordersEndMergeCell.r) {
@@ -29860,9 +30345,9 @@ function isAllowPasteLink(pastedWb) {
 				fromCell = cell;
 				var _formulaArrayRef = cell.formulaParsed && cell.formulaParsed.getArrayFormulaRef();
 				if (_formulaArrayRef) {
-					//для ситуаций, когда нужно при вставке преобразовать формулу массива в набор формул
-					//это случается, когда при специальной вставке выбираешь арифметическую операцию, а во
-					//фрагменте вставке находится формула массива
+					// for situations when on paste an array formula needs to be converted into a set of formulas
+					// this happens when in paste special you choose an arithmetic operation, and the
+					// pasted fragment contains an array formula
 					pastedFormulaArray.push({ref: _formulaArrayRef, newVal: newVal});
 				}
 			});
@@ -29886,13 +30371,13 @@ function isAllowPasteLink(pastedWb) {
 			t._setPastedDataByCurrentRange(range, pastedRangeProps, formulaProps, specialPasteProps);
 		};
 
-		//случай, когда при копировании был выделен целый стобец/строка
+		// case when an entire column/row was selected on copy
 		var fromSelectionRange = val.selectionRange.getLast();
 		var fromSelectionRangeType = fromSelectionRange.getType();
-		//MS для случая копирования полностью выделенных столбцов/строк по-разному осуществляет вставку
-		//в этот же документ вставляется вся строка/столбец, затирая все данные в строке/столбце
-		//в другой документ вставляется лишь фрагмент с данными
-		//сделал как 2 вариант в ms - стоит пересмотреть
+		// MS pastes in different ways in the case of copying fully selected columns/rows
+		// into the same document the whole row/column is pasted, overwriting all the data in the row/column
+		// into another document only the fragment with data is pasted
+		// done as option 2 in ms - worth reconsidering
 		if (Asc.c_oAscSelectionType.RangeCol === fromSelectionRangeType || Asc.c_oAscSelectionType.RangeRow === fromSelectionRangeType || Asc.c_oAscSelectionType.RangeMax === fromSelectionRangeType) {
 			maxARow = 1;
 			maxACol = 1;
@@ -29961,7 +30446,7 @@ function isAllowPasteLink(pastedWb) {
 							putInsertedCellIntoRange(nRow, nCol, pasteRow, pasteCol, autoR * plRow, autoC * plCol,
 								range, newVal, curMerge, transposeRange);
 
-							//если замержили range
+							// if the range was merged
 							c = range.bbox.c2 - autoC * plCol - arn.c1;
 							if (c === cMax) {
 								r = range.bbox.r2 - autoC * plCol - arn.r1;
@@ -29986,7 +30471,7 @@ function isAllowPasteLink(pastedWb) {
 
 		var firstRange, arrFormula, tablesMap, newVal, isOneMerge, val, activeCellsPasteFragment, transposeRange;
 		if (formulaProps) {
-			//TODO firstRange возможно стоит убрать(добавлено было для правки бага 27745)
+			// TODO firstRange perhaps should be removed (it was added to fix bug 27745)
 			firstRange = formulaProps.firstRange;
 			arrFormula = formulaProps.arrFormula;
 			tablesMap = formulaProps.tablesMap;
@@ -30193,7 +30678,7 @@ function isAllowPasteLink(pastedWb) {
 					let cmIndex = arrayFormulaRef ? formulaProps.cell.formulaParsed.cm : null;
 					var cellAddress = new AscCommon.CellAddress(sId);
 					if (specialPasteProps.transpose && transposeRange) {
-						//для transpose необходимо брать offset перевернутого range
+						// for transpose the offset of the flipped range must be taken
 						if (arrayFormulaRef) {
 							offset = new AscCommon.CellBase(transposeRange.bbox.r1 - cellAddress.row + 1, transposeRange.bbox.c1 - cellAddress.col + 1);
 							arrayOffset = new AscCommon.CellBase(transposeRange.bbox.r1 - cellAddress.row + 1, transposeRange.bbox.c1 - cellAddress.col + 1);
@@ -30236,7 +30721,7 @@ function isAllowPasteLink(pastedWb) {
 							}
 						}
 						if (specialPasteProps.transpose) {
-							//для transpose необходимо перевернуть все дипазоны в формулах
+							// for transpose all the ranges in the formulas must be flipped
 							_p_.transpose(activeCellsPasteFragment);
 						}
 
@@ -30358,7 +30843,7 @@ function isAllowPasteLink(pastedWb) {
 
 		//cellStyle
 		if (rangeStyle.cellStyle && specialPasteProps.cellStyle) {
-			//сделал для того, чтобы не перетерались старые бордеры бордерами стиля в случае, если специальная вставка без бордеров
+			// did it so that the old borders are not overwritten by the style borders in the case when paste special is without borders
 			var oldBorders = null;
 			if (!specialPasteProps.borders) {
 				oldBorders = range.getBorderFull();
@@ -30375,7 +30860,7 @@ function isAllowPasteLink(pastedWb) {
 			}
 		}
 
-		//если не вставляем форматированную таблицу, но формат необходимо вставить
+		// if we are not pasting a formatted table, but the format needs to be pasted
 		if (specialPasteProps.format && !specialPasteProps.formatTable && rangeStyle.tableDxf) {
 			range.getLeftTopCell(function (firstCell) {
 				if (firstCell) {
@@ -30393,7 +30878,7 @@ function isAllowPasteLink(pastedWb) {
 		//font
 		if (rangeStyle.font && specialPasteProps.font) {
 			var font = rangeStyle.font;
-			//если вставляем форматированную таблицу с параметров values + all formating
+			// if pasting a formatted table with the parameters values + all formatting
 			if (specialPasteProps.format && !specialPasteProps.formatTable && rangeStyle.tableDxf && rangeStyle.tableDxf.font) {
 				font = rangeStyle.tableDxf.font.merge(rangeStyle.font);
 			}
@@ -30406,11 +30891,11 @@ function isAllowPasteLink(pastedWb) {
 		var pasteOnlyText = propPaste === Asc.c_oSpecialPasteProps.valueNumberFormat || propPaste === Asc.c_oSpecialPasteProps.pasteOnlyValues;
 
 		//***value***
-		//если формула - добавляем в массив и обрабатываем уже в _pasteData
+		// if it is a formula - add it to the array and handle it later in _pasteData
 		if (rangeStyle.formula && specialPasteProps.formula) {
 			arrFormula.push(rangeStyle.formula);
 		} else if (specialPasteProps.formula && searchRangeIntoFormulaArrays(arrFormula, range)) {
-			//если ячейка является частью формулы массива-> в этом случае не нужно делать setValueData
+			// if the cell is part of an array formula -> in this case setValueData does not need to be done
 		} else if (rangeStyle.cellValueData2 && specialPasteProps.font && specialPasteProps.val) {
 			ws.model._getCell(rangeStyle.cellValueData2.row, rangeStyle.cellValueData2.col, function (cell) {
 				cell.setValueData(rangeStyle.cellValueData2.valueData);
@@ -30428,7 +30913,7 @@ function isAllowPasteLink(pastedWb) {
 				range.setValueData(rangeStyle.cellValueData);
 			}
 		} else if (null != rangeStyle.val && specialPasteProps.val) {
-			//TODO возможно стоит всегда вызывать setValueData и тип выставлять в зависимости от val
+			// TODO perhaps setValueData should always be called and the type set depending on val
 			if (rangeStyle.val[0] === "'") {
 				range.setValueData(new AscCommonExcel.UndoRedoData_CellValueData(null, new AscCommonExcel.CCellValue({
 					text: rangeStyle.val, type: CellValueType.String
@@ -30549,7 +31034,7 @@ function isAllowPasteLink(pastedWb) {
 		if (pasteLink != null) {
 			sFromula = "[" + pasteLink + "]" + sheetName + "!" + formulaRange.getName();
 		} else {
-			//вставляем в этот же документ
+			// pasting into the same document
 			if (sheetName) {
 				sFromula = sheetName + "!" + formulaRange.getName();
 			} else {
@@ -30563,10 +31048,10 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	CCellPasteHelper.prototype.getPastedLinkInfo = function (pastedWb, pastedWs) {
-		//0 - вставляем в эту же книгу и в этот же лист
-		//1 - вставляем в эту же книгу и на другой лист
-		//-1 - вставляем в другую книгу и сслыка на неё уже есть
-		//-2 - вставляем в другую книгу и ссылки на неё ешё нет
+		// 0 - pasting into the same workbook and the same sheet
+		// 1 - pasting into the same workbook and onto another sheet
+		// -1 - pasting into another workbook and a link to it already exists
+		// -2 - pasting into another workbook and there is no link to it yet
 
 		var ws = this.ws;
 
@@ -30575,11 +31060,11 @@ function isAllowPasteLink(pastedWb) {
 		let sheet = null;
 		let relativePath;
 		if (pastedWb) {
-			//вставляем в этот же документ. но исходный лист уже мог измениться/удалиться и тп
-			//TODO просмотреть все эти случаи, ms desktop и online ведут себя по-разному
-			//сейчас сравниваю по имени
+			// pasting into the same document. but the source sheet may have already changed/been deleted, etc.
+			// TODO review all these cases, ms desktop and online behave differently
+			// currently comparing by name
 
-			//TODO обработать: при вставке из одного и того же документа(открытого разными юзерами) с листа, который ещё не был добавлен другим юзером в режиме строго совместного редактирования
+			// TODO handle: when pasting from the same document (opened by different users) from a sheet that has not yet been added by another user in strict co-editing mode
 			let sameDoc = AscCommonExcel.g_clipboardExcel && AscCommonExcel.g_clipboardExcel.pasteProcessor && AscCommonExcel.g_clipboardExcel.pasteProcessor._checkPastedInOriginalDoc(pastedWb, true);
 			let sameSheet = sameDoc && pastedWs.sName === ws.model.sName;
 			let externalSheetSameWb;
@@ -30618,7 +31103,7 @@ function isAllowPasteLink(pastedWb) {
 					externalReferenceIndex = referenceData && ws.model.workbook.getExternalReferenceByReferenceData(referenceData, true);
 
 					if (null == externalReferenceIndex) {
-						//потом пробуем по имени найти
+						// then we try to find by name
 						let tempER = pastedWb && pastedWb.Core && ws.model.workbook.getExternalLinkIndexByName(pastedWb.Core.title);
 						if (tempER && !referenceData) {
 							// if there is no data, but an existing link with the same name is found, we refer to the existing data without updating
@@ -30659,7 +31144,7 @@ function isAllowPasteLink(pastedWb) {
 		var allowedPasteTables = !specialPasteProps || specialPasteProps.formatTable;
 		var pasteContent = val.data;
 
-		//отдельный лок для этого не делаю, а лочу всё перед вставкой новой ссылки
+		// no separate lock is made for this, everything is locked before pasting the new link
 		if (specialPasteProps && specialPasteProps.property === Asc.c_oSpecialPasteProps.link) {
 			const workbook = pasteContent.workbook;
 			var linkInfo = this.getPastedLinkInfo(workbook, workbook && workbook.aWorksheets[0]);
@@ -30688,12 +31173,12 @@ function isAllowPasteLink(pastedWb) {
 				range = ws.model.getRange3(diffRow, diffCol, diffRow + (tablePartRange.r2 - tablePartRange.r1),
 					diffCol + (tablePartRange.c2 - tablePartRange.c1));
 
-				//если в активную область при записи попала лишь часть таблицы
+				// if only part of a table fell into the active area on write
 				if (activeCellsPasteFragment && !activeCellsPasteFragment.containsRange(tablePartRange)) {
 					continue;
 				}
 
-				//если область вставки содержит форматированную таблицу, которая пересекается с вставляемой форматированной таблицей
+				// if the paste area contains a formatted table that intersects with the pasted formatted table
 				if (ws.model.autoFilters._intersectionRangeWithTableParts(range.bbox)) {
 					continue;
 				}
@@ -30727,7 +31212,7 @@ function isAllowPasteLink(pastedWb) {
 
 			window['AscCommon'].g_specialPasteHelper.isPasteOptions = isPasteOptions;
 
-			//для того, чтобы была возможность делать несколько математических операций подряд
+			// so that it is possible to do several mathematical operations in a row
 			var doUndo = isPasteOptions ? false : true;
 			if (window['Asc'].c_oSpecialPasteOperation.none !== props.operation && null !== props.operation) {
 				if (window['AscCommon'].g_specialPasteHelper.isAppliedOperation) {
@@ -30739,7 +31224,7 @@ function isAllowPasteLink(pastedWb) {
 				window['AscCommon'].g_specialPasteHelper.isAppliedOperation = false;
 			}
 
-			//тут нужно откатить селект
+			// here the selection needs to be rolled back
 			if (doUndo) {
 				api.asc_Undo();
 			}
@@ -30754,13 +31239,13 @@ function isAllowPasteLink(pastedWb) {
 				if (!isSuccess) {
 					return;
 				}
-				//транзакция закроется в end_paste
+				// the transaction will be closed in end_paste
 				History.Create_NewPoint();
 				History.StartTransaction();
 
-				//далее специальная вставка
+				// next is paste special
 				specialPasteHelper.specialPasteProps = props;
-				//TODO пока для закрытия транзации выставляю флаг. пересмотреть!
+				// TODO for now a flag is set to close the transaction. reconsider!
 				window['AscCommon'].g_specialPasteHelper.bIsEndTransaction = true;
 				AscCommonExcel.g_clipboardExcel.pasteData(ws, _format != null ? _format : specialPasteData._format, pastingData1, pastingData2, specialPasteData.text_data, true);
 
@@ -30883,7 +31368,7 @@ function isAllowPasteLink(pastedWb) {
 		};
 
 		var ws = this.ws;
-		//TODO пересмотреть когда иконка вылезает за пределы области видимости
+		// TODO reconsider when the icon extends beyond the visible area
 		var cellCoord = ws.getCellCoord(range.c2, range.r2);
 		if (window['AscCommon'].g_specialPasteHelper.buttonInfo.shapeId) {
 			disableCoords();

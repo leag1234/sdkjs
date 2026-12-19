@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -28,7 +43,7 @@
 (function(window)
 {
 	/**
-	 * Класс представляющий нумерацию в документе
+	 * Class representing the numbering in a document
 	 * @constructor
 	 */
 	function CNumbering()
@@ -106,7 +121,7 @@
 	};
 
 	/**
-	 * Копируем все нумерации и абстрактные нумерации. Возвращаем новые объекты с мапом из старых Id в новые
+	 * Copy all numberings and abstract numberings. Return the new objects with a map from old Ids to new ones
 	 * @param oNumbering {CNumbering}
 	 * @returns {{AbstractNum: {}, AbstractMap: {}, Num: {}, NumMap: {}}}
 	 */
@@ -182,7 +197,7 @@
 		};
 	};
 	/**
-	 * Удаляем все нумерации
+	 * Delete all numberings
 	 */
 	CNumbering.prototype.Clear = function()
 	{
@@ -191,7 +206,7 @@
 		this.AbstractNumByNsid = {};
 	};
 	/**
-	 * Добавляем к текущим абстрактным нумерациям новые
+	 * Add the new ones to the current abstract numberings
 	 * @param {AscWord.CAbstractNum[]} abstractNums
 	 */
 	CNumbering.prototype.AppendAbstractNums = function(abstractNums)
@@ -203,7 +218,7 @@
 		}
 	};
 	/**
-	 * Добавляем к текущим нумерациям новые
+	 * Add the new ones to the current numberings
 	 * @param oNums
 	 */
 	CNumbering.prototype.AppendNums = function(oNums)
@@ -215,7 +230,7 @@
 		}
 	};
 	/**
-	 * Создаем новую абстрактную нумерацию
+	 * Create a new abstract numbering
 	 * @returns {AscWord.CAbstractNum}
 	 */
 	CNumbering.prototype.CreateAbstractNum = function()
@@ -225,9 +240,9 @@
 		return abstractNum;
 	};
 	/**
-	 * Добавляем абстрактную нумерацию
+	 * Add an abstract numbering
 	 * @param abstractNum {CAbstractNum}
-	 * @returns {string} идентификатор нумерации
+	 * @returns {string} numbering identifier
 	 */
 	CNumbering.prototype.AddAbstractNum = function(abstractNum)
 	{
@@ -239,9 +254,9 @@
 		return numId;
 	};
 	/**
-	 * Добавляем абстрактную нумерацию
+	 * Add an abstract numbering
 	 * @param oNum {CNum}
-	 * @returns {string} идентификатор нумерации
+	 * @returns {string} numbering identifier
 	 */
 	CNumbering.prototype.AddNum = function(oNum)
 	{
@@ -254,7 +269,7 @@
 		return sNumId;
 	};
 	/**
-	 * Доступ к абстрактной нумерации по Id
+	 * Access to the abstract numbering by Id
 	 * @param sId
 	 * @returns {CAbstractNum}
 	 */
@@ -286,7 +301,7 @@
 		return abstractNum;
 	};
 	/**
-	 * Создаем новую нумерацию
+	 * Create a new numbering
 	 * @returns {CNum}
 	 */
 	CNumbering.prototype.CreateNum = function()
@@ -311,7 +326,7 @@
 		return null;
 	};
 	/**
-	 * Получаем настройки параграфа для заданного уровня заданной нумерации
+	 * Get the paragraph settings for the given level of the given numbering
 	 * @param sNumId {string}
 	 * @param nLvl {number} 0..8
 	 * @returns {CParaPr}
@@ -325,7 +340,7 @@
 		return new CParaPr();
 	};
 	/**
-	 * Получаем формат заданного уровня заданной нумерации
+	 * Get the format of the given level of the given numbering
 	 * @param sNumId
 	 * @param nLvl
 	 * @returns {Asc.c_oAscNumberingFormat}
@@ -343,7 +358,7 @@
 		return oLvl.Format;
 	};
 	/**
-	 * Проверяем по типам Numbered и Bullet
+	 * Check by the Numbered and Bullet types
 	 * @param numId {string}
 	 * @param iLvl {number}
 	 * @param format {Asc.c_oAscNumberingFormat}
@@ -367,7 +382,7 @@
 		return oNum.Measure(oContext, nLvl, oNumInfo, oTextPr, oTheme);
 	};
 	/**
-	 * Получаем список всех символов используемых в заданном уровне заданной нумерации
+	 * Get the list of all characters used in the given level of the given numbering
 	 * @param oFontCharMap
 	 * @param oNumTextPr
 	 * @param oNumPr
@@ -379,7 +394,7 @@
 		oNum.CreateFontCharMap(oFontCharMap, oNumPr.Lvl, oNumInfo, oNumTextPr);
 	};
 	/**
-	 * Получаем список всех используемых шрифтов
+	 * Get the list of all used fonts
 	 * @param arrAllFonts {array}
 	 */
 	CNumbering.prototype.GetAllFontNames = function(arrAllFonts)
@@ -395,7 +410,7 @@
 		arrAllFonts["Wingdings"]   = true;
 	};
 	/**
-	 * Получаем текст нумерации для заданного уровня
+	 * Get the numbering text for the given level
 	 * @param sNumId {string}
 	 * @param nLvl {number} 0..8
 	 * @param oNumInfo
@@ -409,7 +424,7 @@
 		return oNum.GetText(nLvl, oNumInfo, bWithoutLastLvlText, oLang);
 	};
 	/**
-	 * Проверяем, есть ли обьекты на которые можно ссылаться
+	 * Check whether there are objects that can be referenced
 	 * @returns {boolean}
 	 */
 	CNumbering.prototype.IsEmpty = function()
@@ -417,7 +432,7 @@
 		return 0 === Object.keys(this.Num).length;
 	};
 	/**
-	 * Получаем список идентификаторов всех нумераций, который основаны на заданной абстрактной
+	 * Get the list of identifiers of all numberings that are based on the given abstract one
 	 * @param abstractNum {AscWord.CAbstractNum}
 	 * @returns {AscWord.CNum[]}
 	 */

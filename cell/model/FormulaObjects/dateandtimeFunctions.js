@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -52,7 +67,7 @@ function (window, undefined) {
 
 	var GetDiffDate360 = AscCommonExcel.GetDiffDate360;
 
-	var cExcelDateTimeDigits = 8; //количество цифр после запятой в числах отвечающих за время специализация $18.17.4.2
+	var cExcelDateTimeDigits = 8; // number of digits after the decimal point in numbers responsible for time, specification $18.17.4.2
 
 	var DayCountBasis = {
 		// US 30/360
@@ -312,7 +327,7 @@ function (window, undefined) {
 		if (val) {
 			if (cElementType.number === val.type) {
 				//0 - SUNDAY, 1 - MONDAY, 2 - TUESDAY, 3 - WEDNESDAY, 4 - THURSDAY, 5 - FRIDAY, 6 - SATURDAY
-				var numberVal = val.getValue();
+				var numberVal = Math.floor(val.getValue());
 				switch (numberVal) {
 					case 1 :
 						res[6] = true;
@@ -398,11 +413,22 @@ function (window, undefined) {
 		return res;
 	}
 
+	const MAX_EXCEL_DATE = 2958465; // 31 Dec 9999
+
+	function isOutOfDates(value) {
+		return value < 0 || value >= MAX_EXCEL_DATE + 1;
+	}
+
 	function getHolidays(val) {
 		var holidays = [];
 		if (val) {
-			if (val instanceof cRef) {
+			if (val instanceof cRef || val instanceof cRef3D) {
 				var a = val.getValue();
+				if (a instanceof cError) {
+					return a;
+				} else if (a instanceof cString && a.tocNumber() instanceof cError) {
+					return new cError(cErrorType.wrong_value_type);
+				}
 				if (a instanceof cNumber && a.getValue() >= 0) {
 					holidays.push(a);
 				}
@@ -451,8 +477,13 @@ function (window, undefined) {
 			} else {
 				val = val.tocNumber();
 				if (val instanceof cError) {
-					return bIsError = new cError(val);
+					return val;
+				} else if (val instanceof cString) {
+					return new cError(cErrorType.wrong_value_type);
 				} else if (val instanceof cNumber) {
+					if (isOutOfDates(val.getValue())) {
+						return new cError(cErrorType.not_numeric);
+					}
 					holidays.push(val);
 				}
 			}
@@ -494,7 +525,7 @@ function (window, undefined) {
 		dt.setUTCHours(0, 0, 0);
 		var utcFullYear = dt.getUTCFullYear();
 		if (type) {
-			//если это исключение не обработать, то будет бесконечная рекурсия
+			// if this exception is not handled, there will be infinite recursion
 			utcFullYear = Date.prototype.getUTCFullYear.call(dt);
 		}
 		var startOfYear = new cDate(Date.UTC(utcFullYear, 0, 1));
@@ -505,11 +536,11 @@ function (window, undefined) {
 		if (type) {
 			switch (wk) {
 				case 0:
-					// Возвращаем номер недели от 31 декабря предыдущего года
+					// Return the week number counted from December 31 of the previous year
 					startOfYear.setUTCDate(0);
 					return weekNumber(startOfYear, iso, type);
 				case 53:
-					// Если 31 декабря выпадает до четверга 1 недели следующего года
+					// If December 31 falls before the Thursday of week 1 of the next year
 					if (endOfYear.getUTCDay() < 4) {
 						return new cNumber(1);
 					} else {
@@ -687,7 +718,7 @@ function (window, undefined) {
 			return new cError(cErrorType.not_numeric);
 		}
 
-		// TODO при передаче в аргументы числовых значений в единственном числе, итоговая дата различается с той что в ms на 1 день, из-за этого результаты могут различатся
+		// TODO when numeric values are passed as a single number in the arguments, the resulting date differs from the one in ms by 1 day, because of this the results may differ
 		val0 = cDate.prototype.getDateFromExcel(val0);
 		val1 = cDate.prototype.getDateFromExcel(val1);
 
@@ -968,7 +999,7 @@ function (window, undefined) {
 				return start_date;
 			}
 
-			if (end_date < 0 || start_date < 0) {
+			if (isOutOfDates(end_date) || isOutOfDates(start_date)) {
 				return new cError(cErrorType.not_numeric);
 			} else {
 				let endInteger = Math.floor(end_date);
@@ -1031,6 +1062,10 @@ function (window, undefined) {
 			return arg2;
 		}
 
+		if (!(arg2 instanceof cBool)) {
+			return new cError(cErrorType.wrong_value_type);
+		}
+
 		if (arg0.getValue() < 0) {
 			return new cError(cErrorType.not_numeric);
 		}
@@ -1041,7 +1076,9 @@ function (window, undefined) {
 		var date1 = cDate.prototype.getDateFromExcel(arg0.getValue()),
 			date2 = cDate.prototype.getDateFromExcel(arg1.getValue());
 
-		return new cNumber(days360(date1, date2, arg2.toBool()));
+		let res = days360(date1, date2, arg2.toBool());
+		// the European method swaps the dates: the result keeps the order of the arguments
+		return new cNumber(arg2.toBool() && date2 < date1 && res > 0 ? -res : res);
 
 	};
 
@@ -1061,6 +1098,7 @@ function (window, undefined) {
 	cEDATE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cEDATE.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cEDATE.prototype.argumentsType = [argType.any, argType.any];
+	cEDATE.prototype.enabledToSingle = {"0": true, "1": true};
 	cEDATE.prototype.Calculate = function (arg) {
 		let arg0 = arg[0], arg1 = arg[1];
 
@@ -1113,6 +1151,12 @@ function (window, undefined) {
 			return new cError(cErrorType.not_numeric);
 		} else if (addedMonths === 0) {
 			return arg0;
+		} else if (!AscCommon.bDate1904 && val === 0) {
+			// Excel serial 0 is 1900-01-00: EDATE(0,n) is the last day of month n-1 (EDATE(0,1) = 31).
+			if (addedMonths < 0) {
+				return new cError(cErrorType.not_numeric);
+			}
+			return new cNumber(Math.round(getLastDayInMonth(0, addedMonths - 1).getExcelDateWithTime()));
 		} else if (!AscCommon.bDate1904) {
 			if (val < 60) {
 				val = new cDate((Math.floor(val) - AscCommonExcel.c_DateCorrectConst) * c_msPerDay);
@@ -1184,6 +1228,7 @@ function (window, undefined) {
 	cEOMONTH.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cEOMONTH.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cEOMONTH.prototype.argumentsType = [argType.any, argType.any];
+	cEOMONTH.prototype.enabledToSingle = {"0": true, "1": true};
 	cEOMONTH.prototype.Calculate = function (arg) {
 		let arg0 = arg[0], arg1 = arg[1];
 		if (cElementType.cellsRange === arg0.type || cElementType.cellsRange3D === arg0.type) {
@@ -1222,6 +1267,9 @@ function (window, undefined) {
 		let val = arg0.getValue();
 		val = parseInt(val);
 		if (val < 0) {
+			return new cError(cErrorType.not_numeric);
+		}
+		if (!AscCommon.bDate1904 && val === 0 && arg1.getValue() < 0) {
 			return new cError(cErrorType.not_numeric);
 		}
 		val = getLastDayInMonth(val, arg1.getValue());
@@ -1265,10 +1313,14 @@ function (window, undefined) {
 				val = curArg.getValue();
 				if (val instanceof cError) {
 					return val;
-				} else if (val instanceof cNumber || val instanceof cBool || curArg instanceof cEmpty) {
-					val = curArg.tocNumber().getValue();
+				} else if (val instanceof cEmpty) {
+					val = 0;
 				} else {
-					return new cError(cErrorType.wrong_value_type);
+					val = val.tocNumber();
+					if (val instanceof cError) {
+						return new cError(cErrorType.wrong_value_type);
+					}
+					val = val.getValue();
 				}
 			} else if (curArg instanceof cString) {
 				val = curArg.tocNumber();
@@ -1287,7 +1339,7 @@ function (window, undefined) {
 					val = curArg.tocNumber().getValue();
 				}
 			}
-			if (val < 0) {
+			if (isOutOfDates(val)) {
 				return new cError(cErrorType.not_numeric);
 			} else                             //1		 2 3 4					   4	3		 	 					2 1
 			{
@@ -1383,10 +1435,14 @@ function (window, undefined) {
 				val = curArg.getValue();
 				if (val instanceof cError) {
 					return val;
-				} else if (val instanceof cNumber || val instanceof cBool || curArg instanceof cEmpty) {
-					val = curArg.tocNumber().getValue();
+				} else if (val instanceof cEmpty) {
+					val = 0;
 				} else {
-					return new cError(cErrorType.wrong_value_type);
+					val = val.tocNumber();
+					if (val instanceof cError) {
+						return new cError(cErrorType.wrong_value_type);
+					}
+					val = val.getValue();
 				}
 			} else if (curArg instanceof cString) {
 				val = curArg.tocNumber();
@@ -1405,10 +1461,10 @@ function (window, undefined) {
 					val = curArg.tocNumber().getValue();
 				}
 			}
-			if (val < 0) {
+			if (isOutOfDates(val)) {
 				return new cError(cErrorType.not_numeric);
 			} else {
-				//TODO исплользую функцию parseDate. по идее необходима только первая часть этой функции
+				// TODO the parseDate function is used. in theory only the first part of this function is needed
 				d = AscCommon.NumFormat.prototype.parseDate(val);
 				val = d.min;
 
@@ -1521,6 +1577,7 @@ function (window, undefined) {
 	cNETWORKDAYS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cNETWORKDAYS.prototype.arrayIndexes = {2: 1};
 	cNETWORKDAYS.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cNETWORKDAYS.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cNETWORKDAYS.prototype.Calculate = function (arg) {
 		let oArguments = this._prepareArguments([arg[0], arg[1]], arguments[1]);
 		let argClone = oArguments.args;
@@ -1580,7 +1637,7 @@ function (window, undefined) {
 
 		let val0 = Math.trunc(arg0.getValue()), val1 = Math.trunc(arg1.getValue());
 
-		if (val0 < 0 || val1 < 0) {
+		if (isOutOfDates(val0) || isOutOfDates(val1)) {
 			return new cError(cErrorType.not_numeric);
 		} else if (val0 === 0 && val1 === 0) {
 			return new cNumber(0);
@@ -1597,7 +1654,7 @@ function (window, undefined) {
 
 		//Holidays
 		let holidays = getHolidays(arg2);
-		if (holidays.type === cElementType.error) {
+		if (holidays instanceof cError) {
 			return holidays;
 		}
 
@@ -1644,10 +1701,16 @@ function (window, undefined) {
 	cNETWORKDAYS_INTL.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cNETWORKDAYS_INTL.prototype.arrayIndexes = {2: 1, 3: 1};
 	cNETWORKDAYS_INTL.prototype.argumentsType = [argType.any, argType.any, argType.number, argType.any];
-	//TODO в данном случае есть различия с ms. при 3 и 4 аргументах - замена результата на ошибку не происходит.
+	// TODO in this case there are differences with ms. with 3 and 4 arguments - the result is not replaced with an error.
 	cNETWORKDAYS_INTL.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
+	cNETWORKDAYS_INTL.prototype.enabledToSingle = {"0": true, "1": true, "3": true};
 	cNETWORKDAYS_INTL.prototype.Calculate = function (arg) {
-		var tempArgs = arg[2] ? [arg[0], arg[1], arg[2]] : [arg[0], arg[1]];
+		// an omitted weekend is 1, TRUE too
+		var weekendArg = arg[2] && cElementType.empty !== arg[2].type ? arg[2] : null;
+		if (weekendArg && cElementType.bool === weekendArg.type) {
+			weekendArg = weekendArg.tocNumber();
+		}
+		var tempArgs = weekendArg ? [arg[0], arg[1], weekendArg] : [arg[0], arg[1]];
 		var oArguments = this._prepareArguments(tempArgs, arguments[1]);
 		var argClone = oArguments.args;
 
@@ -1662,10 +1725,10 @@ function (window, undefined) {
 		var arg0 = argClone[0], arg1 = argClone[1], arg2 = argClone[2], arg3 = arg[3];
 		var val0 = arg0.getValue(), val1 = arg1.getValue();
 
-		if (val0 < 0) {
+		if (isOutOfDates(val0)) {
 			return new cError(cErrorType.not_numeric);
 		}
-		if (val1 < 0) {
+		if (isOutOfDates(val1)) {
 			return new cError(cErrorType.not_numeric);
 		}
 
@@ -1777,10 +1840,14 @@ function (window, undefined) {
 				val = curArg.getValue();
 				if (val instanceof cError) {
 					return val;
-				} else if (val instanceof cNumber || val instanceof cBool || curArg instanceof cEmpty) {
-					val = curArg.tocNumber().getValue();
+				} else if (val instanceof cEmpty) {
+					val = 0;
 				} else {
-					return new cError(cErrorType.wrong_value_type);
+					val = val.tocNumber();
+					if (val instanceof cError) {
+						return new cError(cErrorType.wrong_value_type);
+					}
+					val = val.getValue();
 				}
 			} else if (curArg instanceof cString) {
 				val = curArg.tocNumber();
@@ -1800,7 +1867,7 @@ function (window, undefined) {
 					val = curArg.tocNumber().getValue();
 				}
 			}
-			if (val < 0) {
+			if (isOutOfDates(val)) {
 				return new cError(cErrorType.not_numeric);
 			} else {
 				//val = parseInt((( val * 24 * 60 - Math.floor(val * 24 * 60) ) * 60).toFixed(cExcelDateTimeDigits)) % 60;
@@ -1872,10 +1939,14 @@ function (window, undefined) {
 			return second;
 		}
 
-		//LO - не округляет. ms - округляет.
+		// LO - does not round. ms - rounds.
 		hour = parseInt(hour.getValue());
 		minute = parseInt(minute.getValue());
 		second = parseInt(second.getValue());
+
+		if (hour > 32767 || minute > 32767 || second > 32767) {
+			return new cError(cErrorType.not_numeric);
+		}
 
 		var v = (hour * 60 * 60 + minute * 60 + second) / c_sPerDay;
 		if (v < 0) {
@@ -1989,7 +2060,7 @@ function (window, undefined) {
 
 		var weekday;
 
-		switch (arg1.getValue()) {
+		switch (Math.floor(arg1.getValue())) {
 			case 1: /* 1 (Sunday) through 7 (Saturday)  */
 			case 17:/* 1 (Sunday) through 7 (Saturday) */
 				weekday = [1, 2, 3, 4, 5, 6, 7];
@@ -2043,6 +2114,7 @@ function (window, undefined) {
 	cWEEKNUM.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cWEEKNUM.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cWEEKNUM.prototype.argumentsType = [argType.any, argType.any];
+	cWEEKNUM.prototype.enabledToSingle = {"0": true, "1": true};
 	cWEEKNUM.prototype.Calculate = function (arg) {
 		var arg0 = arg[0], arg1 = arg[1] ? arg[1] : new cNumber(1), type = 0;
 
@@ -2073,9 +2145,13 @@ function (window, undefined) {
 			return new cError(cErrorType.not_numeric);
 		}
 
+		if (!AscCommon.bDate1904 && arg0.getValue() === 0 && arg1.getValue() === 2) {
+			return new cNumber(1);
+		}
+
 		var weekdayStartDay;
 
-		switch (arg1.getValue()) {
+		switch (Math.floor(arg1.getValue())) {
 			case 1: /* 1 (Sunday) through 7 (Saturday)  */
 			case 17:/* 1 (Sunday) through 7 (Saturday) */
 				weekdayStartDay = [0, 1, 2, 3, 4, 5, 6];
@@ -2129,6 +2205,7 @@ function (window, undefined) {
 	cWORKDAY.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cWORKDAY.prototype.arrayIndexes = {2: 1};
 	cWORKDAY.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cWORKDAY.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cWORKDAY.prototype.Calculate = function (arg) {
 		var t = this;
 		var oArguments = this._prepareArguments([arg[0], arg[1]], arguments[1], true);
@@ -2145,7 +2222,7 @@ function (window, undefined) {
 		var arg0 = argClone[0], arg1 = argClone[1], arg2 = arg[2];
 
 		var val0 = arg0.getValue();
-		if (val0 < 0) {
+		if (isOutOfDates(val0) || Math.abs(arg1.getValue()) > MAX_EXCEL_DATE) {
 			return new cError(cErrorType.not_numeric);
 		}
 		val0 = getCorrectDate(val0);
@@ -2165,7 +2242,7 @@ function (window, undefined) {
 			while (daysCounter !== workdaysCount) {
 				currentDate = new cDate(currentDate.getTime() + diff * c_msPerDay);
 
-				//TODO поверить когда переходим через argVal0 = 60
+				// TODO check when we pass through argVal0 = 60
 				var dayOfWeek;
 				var argVal0 = argClone && argClone[0] ? argClone[0].getValue() : null;
 				if (argVal0 !== null && argVal0 < 60) {
@@ -2212,12 +2289,18 @@ function (window, undefined) {
 	cWORKDAY_INTL.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cWORKDAY_INTL.prototype.arrayIndexes = {0: AscCommonExcel.arrayIndexesType.range, 1: AscCommonExcel.arrayIndexesType.range, 3: 1};
 	cWORKDAY_INTL.prototype.argumentsType = [argType.any, argType.any, argType.number, argType.any];
-	//TODO в данном случае есть различия с ms. при 3 и 4 аргументах - замена результата на ошибку не происходит.
+	// TODO in this case there are differences with ms. with 3 and 4 arguments - the result is not replaced with an error.
 	// cWORKDAY_INTL.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
+	cWORKDAY_INTL.prototype.enabledToSingle = {"0": true, "1": true, "3": true};
 	cWORKDAY_INTL.prototype.Calculate = function (arg) {
-		//TODO проблема с формулами следующего типа - WORKDAY.INTL(8,60,"0000000")
+		// TODO problem with formulas of the following type - WORKDAY.INTL(8,60,"0000000")
 		let t = this;
-		let tempArgs = arg[2] ? [arg[0], arg[1], arg[2]] : [arg[0], arg[1]];
+		// an omitted weekend is 1, TRUE too
+		let weekendArg = arg[2] && cElementType.empty !== arg[2].type ? arg[2] : null;
+		if (weekendArg && cElementType.bool === weekendArg.type) {
+			weekendArg = weekendArg.tocNumber();
+		}
+		let tempArgs = weekendArg ? [arg[0], arg[1], weekendArg] : [arg[0], arg[1]];
 		let oArguments = this._prepareArguments(tempArgs, arguments[1]);
 		let argClone = oArguments.args;
 
@@ -2237,7 +2320,7 @@ function (window, undefined) {
 		let arg0 = argClone[0], arg1 = argClone[1], arg2 = argClone[2], arg3 = arg[3];
 
 		let val0 = arg0.getValue();
-		if (val0 < 0) {
+		if (isOutOfDates(val0) || Math.abs(arg1.getValue()) > MAX_EXCEL_DATE) {
 			return new cError(cErrorType.not_numeric);
 		}
 		val0 = val0 < 61 ? new cDate((val0 - (AscCommonExcel.c_DateCorrectConst + (AscCommon.bDate1904 ? 0 : 1))) * c_msPerDay) : getCorrectDate(val0);
@@ -2258,7 +2341,7 @@ function (window, undefined) {
 		}
 
 		const calcDate = function () {
-			let dif = arg1.getValue(), count = 0, dif1 = dif > 0 ? 1 : dif < 0 ? -1 : 0, val, date = val0,
+			let dif = Math.trunc(arg1.getValue()), count = 0, dif1 = dif > 0 ? 1 : dif < 0 ? -1 : 0, val, date = val0,
 				isEndOfCycle = false;
 			while (Math.abs(dif) > count) {
 				date = new cDate(val0.getTime() + dif1 * c_msPerDay);
@@ -2384,6 +2467,7 @@ function (window, undefined) {
 	cYEARFRAC.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cYEARFRAC.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cYEARFRAC.prototype.argumentsType = [argType.any, argType.any, argType.any];
+	cYEARFRAC.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cYEARFRAC.prototype.Calculate = function (arg) {
 		var arg0 = arg[0], arg1 = arg[1], arg2 = arg[2] ? arg[2] : new cNumber(0);
 		if (arg0 instanceof cArea || arg0 instanceof cArea3D) {
@@ -2427,7 +2511,7 @@ function (window, undefined) {
 		val0 = cDate.prototype.getDateFromExcel(val0);
 		val1 = cDate.prototype.getDateFromExcel(val1);
 
-		return yearFrac(val0, val1, arg2.getValue());
+		return yearFrac(val0, val1, Math.floor(arg2.getValue()));
 //    return diffDate2( val0, val1, arg2.getValue() );
 
 	};

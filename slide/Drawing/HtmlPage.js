@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -148,7 +163,7 @@
 		this.m_oScrollThumb_ = null;
 		this.m_oScrollNotes_ = null;
 		this.m_oScrollAnim_ = null;
-		this.m_nVerticalSlideChangeOnScrollInterval = 300; // как часто можно менять слайды при вертикальном скролле
+		this.m_nVerticalSlideChangeOnScrollInterval = 300; // how often slides can be changed during vertical scroll
 		this.m_nVerticalSlideChangeOnScrollLast = -1;
 		this.m_nVerticalSlideChangeOnScrollEnabled = false;
 
@@ -236,12 +251,11 @@
 		this.bIsEventPaste = false;
 		this.ZoomFreePageNum = -1;
 		this.MainScrollsEnabledFlag = 0;
-		this.m_bIsIE = AscCommon.AscBrowser.isIE;
 
 		// thumbnails
 		this.Thumbnails = new CThumbnailsManager(this);
 
-		// сплиттеры (для табнейлов и для заметок)
+		// splitters (for thumbnails and for notes)
 		this.splitters;
 
 		this.SplitterDiv = null;
@@ -252,7 +266,7 @@
 		this.SlideScrollMIN = 0;
 		this.SlideScrollMAX = 0;
 
-		// поддерживает ли браузер нецелые пикселы
+		// whether the browser supports non-integer pixels
 		this.bIsDoublePx = AscCommon.isSupportDoublePx();
 
 		this.m_nCurrentTimeClearCache = 0;
@@ -769,9 +783,12 @@
 			}.bind(this);
 
 			let isMenuHovered = false;
-			const drawColorsMenuTrigger = jQuery("#dem_id_draw_color_menu_trigger");
-			drawColorsMenuTrigger.on('mouseenter', function (e) {
-				if (!isMenuHovered) {
+			const drawColorsMenuTrigger = document.getElementById("dem_id_draw_color_menu_trigger");
+			const isEnterOrLeave = function (e) {
+				return !e.relatedTarget || !drawColorsMenuTrigger.contains(e.relatedTarget);
+			};
+			drawColorsMenuTrigger.addEventListener('mouseover', function (e) {
+				if (!isMenuHovered && isEnterOrLeave(e)) {
 					const offset = AscCommon.UI.getBoundingClientRect(e.target);
 					const menuWidth = 174;
 					let leftPosition = offset.left + offset.width;
@@ -779,25 +796,22 @@
 						leftPosition = offset.left - menuWidth;
 					}
 
-					this.elementReporterDrawColorsMenu.css({
-						display: "block",
-						top: offset.top + "px",
-						left: leftPosition + "px"
-					});
+					const menuStyle = this.elementReporterDrawColorsMenu.style;
+					menuStyle.display = "block";
+					menuStyle.top = offset.top + "px";
+					menuStyle.left = leftPosition + "px";
 				}
 			}.bind(this));
 
-			drawColorsMenuTrigger.on('mouseleave', function () {
-				if (!isMenuHovered) {
-					this.elementReporterDrawColorsMenu.css("display", "none");
+			drawColorsMenuTrigger.addEventListener('mouseout', function (e) {
+				if (!isMenuHovered && isEnterOrLeave(e)) {
+					this.elementReporterDrawColorsMenu.style.display = "none";
 				}
 			}.bind(this));
 
-			this.elementReporterDrawColorsMenu = jQuery("#dem_id_draw_color_menu");
-			this.elementReporterDrawColorsMenu.css({
-				"z-index": 2,
-				"padding": "5px"
-			});
+			this.elementReporterDrawColorsMenu = document.getElementById("dem_id_draw_color_menu");
+			this.elementReporterDrawColorsMenu.style.zIndex = "2";
+			this.elementReporterDrawColorsMenu.style.padding = "5px";
 
 			this.toggleElementReporterDrawMenuButton = function(state, icon) {
 				icon = undefined !== icon ? icon : "btn-pen";
@@ -826,7 +840,7 @@
 				btnIcon.classList.add(state ? icon + "-active" : icon);
 			}.bind(this);
 
-			this.elementReporterDrawColorsMenu.on('click', function (e) {
+			this.elementReporterDrawColorsMenu.addEventListener('click', function (e) {
 				const checkedMenuItem = this.elementReporterDrawMenu.querySelector("a[data-checked]");
 				this.currentDrawColor = e.target.getAttribute("data-value");
 				showCurrentColor();
@@ -972,10 +986,7 @@
 			window.onkeyup = this.onKeyUp;
 
 			if (!window["AscDesktopEditor"]) {
-				if (window.attachEvent)
-					window.attachEvent('onmessage', this.m_oApi.DemonstrationToReporterMessages);
-				else
-					window.addEventListener('message', this.m_oApi.DemonstrationToReporterMessages, false);
+				window.addEventListener('message', this.m_oApi.DemonstrationToReporterMessages, false);
 			}
 
 			document.oncontextmenu = function (e) {
@@ -1035,21 +1046,6 @@
 
 		if (this.m_oApi.isReporterMode)
 			this.m_oApi.StartDemonstration(this.Name, 0);
-
-		if (AscCommon.AscBrowser.isIE && !AscCommon.AscBrowser.isIeEdge) {
-			var ie_hack = [
-				this.m_oThumbnailsBack,
-				this.m_oThumbnails,
-				this.m_oMainContent,
-				this.m_oEditor,
-				this.m_oOverlay
-			];
-
-			for (var elem in ie_hack) {
-				if (ie_hack[elem] && ie_hack[elem].HtmlElement)
-					ie_hack[elem].HtmlElement.style.zIndex = 0;
-			}
-		}
 	};
 	CEditorPage.prototype.initThumbnails = function () {
 
@@ -1135,7 +1131,7 @@
 		this.m_oMainView = CreateControlContainer("id_main_view");
 		this.m_oMainContent.AddControl(this.m_oMainView);
 
-		// проблема с фокусом fixed-позиционированного элемента внутри (bug 63194)
+		// problem with focus of a fixed-positioned element inside (bug 63194)
 		this.m_oMainView.HtmlElement.onscroll = function () {
 			this.scrollTop = 0;
 		};
@@ -1926,14 +1922,12 @@
 
 		document.getElementById('id_target_cursor').style.pointerEvents = "none";
 
-		this.m_oMainContent.HtmlElement.onmousewheel = this.onMouseWhell;
-		if (this.m_oMainContent.HtmlElement.addEventListener)
-			this.m_oMainContent.HtmlElement.addEventListener("DOMMouseScroll", this.onMouseWhell, false);
+		this.m_oMainContent.HtmlElement.addEventListener("wheel", this.onMouseWhell, false);
 
-		this.m_oBody.HtmlElement.onmousewheel = function (e) {
+		this.m_oBody.HtmlElement.addEventListener("wheel", function (e) {
 			e.preventDefault();
 			return false;
-		};
+		}, false);
 
 		AscCommon.addMouseEvent(this.m_oTopRuler_horRuler.HtmlElement, "down", this.horRulerMouseDown);
 		AscCommon.addMouseEvent(this.m_oTopRuler_horRuler.HtmlElement, "move", this.horRulerMouseMove);
@@ -1953,7 +1947,7 @@
 			AscCommon.addMouseEvent(this.m_oBody.HtmlElement, "up", this.onBodyMouseUp);
 		}
 
-		// в мобильной версии - при транзишне - не обновляется позиция/размер
+		// in the mobile version - during a transition - the position/size is not updated
 		if (this.m_oApi.isMobileVersion) {
 			var _t = this;
 			document.addEventListener && document.addEventListener("transitionend", function () { _t.OnResize(false); }, false);
@@ -2452,7 +2446,7 @@
 
 		this.m_nZoomType = type;
 
-		// нужно проверить режим и сбросить кеш грамотно (ie version)
+		// need to check the mode and reset the cache properly (ie version)
 		AscCommon.g_fontManager.ClearRasterMemory();
 
 		var oWordControl = oThis;
@@ -2793,7 +2787,7 @@
 		this.SlideScrollMIN = size.SlideScrollMIN;
 		this.SlideScrollMAX = size.SlideScrollMAX;
 
-		// теперь проверим необходимость перезуммирования
+		// now check whether re-zooming is needed
 		if (1 == this.m_nZoomType) {
 			if (true === this.zoom_FitToWidth())
 				return;
@@ -2895,7 +2889,7 @@
 		var _x = -this.m_dScrollX + _centerX - _centerSlideX - _hor_width_left;
 		var _y = -(this.m_dScrollY - this.SlideScrollMIN) + _centerY - _centerSlideY - _ver_height_top;
 
-		// теперь расчитаем какие нужны позиции, чтобы слайд находился по центру
+		// now calculate which positions are needed so that the slide is centered
 		var _x_c = _centerX - _centerSlideX;
 		var _y_c = _centerY - _centerSlideY;
 		this.m_dScrollX_Central = _centerX - _centerSlideX - _hor_width_left - _x_c;
@@ -2950,7 +2944,7 @@
 			return true;
 		}
 
-		// защита от внутренних скроллах. мы превентим ТОЛЬКО самый верхний из onMouseWheel
+		// protection against inner scrolls. we prevent ONLY the topmost of onMouseWheel
 		this.m_nVerticalSlideChangeOnScrollEnabled = false;
 
 		var newTime = new Date().getTime();
@@ -2993,7 +2987,7 @@
 				return;
 			}
 
-			var lNumSlide = ((scrollPositionY / this.m_dDocumentPageHeight) + 0.01) >> 0; // 0.01 - ошибка округления!!
+			var lNumSlide = ((scrollPositionY / this.m_dDocumentPageHeight) + 0.01) >> 0; // 0.01 - rounding error!!
 			var _can_change_slide = true;
 			if (-1 != this.ZoomFreePageNum && this.ZoomFreePageNum == this.m_oDrawingDocument.SlideCurrent)
 				_can_change_slide = false;
@@ -3575,15 +3569,13 @@
 		if (oWordControl.m_oDrawingDocument.TransitionSlide.IsPlaying())
 			oWordControl.m_oDrawingDocument.TransitionSlide.End(true);
 
-		// после fullscreen возможно изменение X, Y после вызова Resize.
+		// after fullscreen X, Y may change after the Resize call.
 		oWordControl.checkBodyOffset();
 
-		if (!oThis.m_bIsIE) {
-			if (e.preventDefault)
-				e.preventDefault();
-			else
-				e.returnValue = false;
-		}
+		if (e.preventDefault)
+			e.preventDefault();
+		else
+			e.returnValue = false;
 
 		if (AscCommon.g_inputContext && AscCommon.g_inputContext.externalChangeFocus())
 			return;
@@ -4085,7 +4077,7 @@
 
 		if (oWordControl.Thumbnails.FocusObjType == FOCUS_OBJECT_THUMBNAILS) {
 			if (0 == oWordControl.splitters[0].position) {
-				// табнейлы не видны. Чего же тогда обрабатывать им клавиатуру
+				// thumbnails are not visible. So why handle the keyboard for them
 				e.preventDefault();
 				return false;
 			}
@@ -4114,7 +4106,7 @@
 		oWordControl.bIsUseKeyPress = ((_ret_mouseDown & keydownresult_PreventKeyPress) != 0) ? false : true;
 
 		if ((_ret_mouseDown & keydownresult_PreventDefault) != 0) {
-			// убираем превент с альтом. Уж больно итальянцы недовольны.
+			// remove the prevent with alt
 			e.preventDefault();
 		}
 
@@ -4153,7 +4145,7 @@
 		oWordControl.EndUpdateOverlay();
 
 		if ((_ret_mouseDown & keydownresult_PreventDefault) != 0) {
-			// убираем превент с альтом. Уж больно итальянцы недовольны.
+			// remove the prevent with alt. The Italians are too unhappy about it.
 			e.preventDefault();
 			return false;
 		}
@@ -4169,10 +4161,6 @@
 		var oWordControl = oThis;
 		if (false === oWordControl.m_oApi.bInit_word_control || oWordControl.IsFocus === false || oWordControl.m_oApi.isLongAction() || oWordControl.m_bIsMouseLock === true)
 			return;
-
-		if (window.opera && !oWordControl.IsKeyDownButNoPress) {
-			oWordControl.onKeyDown(e);
-		}
 
 		oWordControl.IsKeyDownButNoPress = false;
 
@@ -4482,10 +4470,12 @@
 
 		if (this.splitters[0].position > 0.1 && !isDesktopVersion) {
 			const maxSplitterThMax = Math.min(g_dKoef_pix_to_mm * this.Width / 3, 80);
-			this.splitters[0].setLimits(maxSplitterThMax >> 2, maxSplitterThMax >> 0);
+			if (this.Width > 0) {
+				this.splitters[0].setLimits(maxSplitterThMax >> 2, maxSplitterThMax >> 0);
 
-			const considerLimits = true;
-			this.splitters[0].setPosition(this.splitters[0].initialPosition, considerLimits);
+				const considerLimits = true;
+				this.splitters[0].setPosition(this.splitters[0].initialPosition, considerLimits);
+			}
 
 			this.onSplitterResize(true);
 		}
@@ -4525,7 +4515,7 @@
 			return;
 		}
 
-		// теперь проверим необходимость перезуммирования
+		// now check whether re-zooming is needed
 		if (1 == this.m_nZoomType && 0 != this.m_dDocumentPageWidth && 0 != this.m_dDocumentPageHeight) {
 			if (true === this.zoom_FitToWidth()) {
 				this.m_oBoundsController.ClearNoAttack();
@@ -4586,7 +4576,7 @@
 			return;
 		}
 
-		// теперь проверим необходимость перезуммирования
+		// now check whether re-zooming is needed
 		if (1 == this.m_nZoomType) {
 			if (true === this.zoom_FitToWidth()) {
 				this.m_oBoundsController.ClearNoAttack();
@@ -4761,7 +4751,7 @@
 		var drDoc = this.m_oDrawingDocument;
 
 		if (!this.m_oScrollVerApi) {
-			// сборка файлов
+			// assembly of files
 			return;
 		}
 		if (this.m_oApi.isEyedropperStarted() && drDoc.SlideCurrent !== lPageNum) {
@@ -4810,7 +4800,7 @@
 			}
 		}
 
-		// теперь пошлем все шаблоны первой темы
+		// now send all the templates of the first theme
 		this.CheckLayouts();
 
 		this.SlideDrawer.CheckSlide(drDoc.SlideCurrent);
@@ -4879,7 +4869,7 @@
 	CEditorPage.prototype.CheckFontCache = function () {
 		var _c = oThis;
 		_c.m_nCurrentTimeClearCache++;
-		if (_c.m_nCurrentTimeClearCache > 750) // 30 секунд. корректировать при смене интервала главного таймера!!!
+		if (_c.m_nCurrentTimeClearCache > 750) // 30 seconds. adjust when the interval of the main timer changes!!!
 		{
 			_c.m_nCurrentTimeClearCache = 0;
 			_c.m_oDrawingDocument.CheckFontCache();

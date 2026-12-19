@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -29,7 +44,7 @@
 var global_MatrixTransformer = AscCommon.global_MatrixTransformer;
 
 //----------------------------------------------------------------------------------------------------------------------
-// Класс CTableCell
+// CTableCell class
 //----------------------------------------------------------------------------------------------------------------------
 function CTableCell(Row, ColW)
 {
@@ -44,9 +59,9 @@ function CTableCell(Row, ColW)
 
     this.CompiledPr =
     {
-        Pr         : null, // настройки ячейки
-        TextPr     : null, // настройки текста
-        ParaPr     : null, // настройки параграфа
+        Pr         : null, // cell settings
+        TextPr     : null, // text settings
+        ParaPr     : null, // paragraph settings
         NeedRecalc : true
     };
     this.Pr = new CTableCellPr();
@@ -54,21 +69,21 @@ function CTableCell(Row, ColW)
     if ( undefined != ColW )
         this.Pr.TableCellW = new CTableMeasurement(tblwidth_Mm, ColW);
 
-    // Массивы с рассчитанными стилями для границ данной ячейки.
-    // В каждом элементе лежит массив стилей.
+    // Arrays with the calculated styles for the borders of this cell.
+    // Each element holds an array of styles.
     this.BorderInfo = {
 		Top                : null,
 		Left               : null,
 		Right              : null,
-		Bottom             : null,  // Используется для последней строки таблицы,
-		TopHeader          : null,  // Используется для первой строки таблицы с заголовком на странице
-		Bottom_BeforeCount : -1,    // когда Spacing = null(у последней строки) или когда в следущей строке
-		Bottom_AfterCount  : -1,    // GridBefore и/или GridAfter отлично от 0.
+		Bottom             : null,  // Used for the last row of the table,
+		TopHeader          : null,  // Used for the first row of the table with a header on the page
+		Bottom_BeforeCount : -1,    // when Spacing = null (for the last row) or when in the next row
+		Bottom_AfterCount  : -1,    // GridBefore and/or GridAfter is different from 0.
 		MaxLeft            : 0,
 		MaxRight           : 0
 	};
 
-    // Метрики данной ячейки(они все относительные, а не абсолютные). Абсолютные хранятся в строке
+    // Metrics of this cell (they are all relative, not absolute). The absolute ones are stored in the row
     this.Metrics =
     {
         StartGridCol    : 0,
@@ -100,7 +115,7 @@ function CTableCell(Row, ColW)
 		ClipTop : 0,
 		ClipBottom : 0,
 
-        Y_VAlign_offset : [] // Сдвиг, который нужно сделать из-за VAlign (массив по страницам)
+        Y_VAlign_offset : [] // Shift that must be made because of VAlign (array by pages)
     };
 
     this.CachedMinMax = {
@@ -110,7 +125,7 @@ function CTableCell(Row, ColW)
 
     this.Index = 0;
 
-    // Добавляем данный класс в таблицу Id (обязательно в конце конструктора)
+    // Add this class to the Id table (must be at the end of the constructor)
     AscCommon.g_oTableId.Add( this, this.Id );
 }
 
@@ -147,13 +162,13 @@ CTableCell.prototype =
     {
         var Cell = new CTableCell(Row);
 
-        // Копируем настройки ячейки
+        // Copy the cell settings
         Cell.Copy_Pr( this.Pr.Copy(), false );
 
-        // Копируем содержимое ячейки
+        // Copy the cell content
 		Cell.Content.Copy2(this.Content, oPr);
 
-        // Скопируем BorderInfo и метрики, чтобы при копировании строки целиком не надо было их пересчитывать
+        // Copy BorderInfo and the metrics so that when copying the whole row they do not need to be recalculated
         Cell.BorderInfo.Top                = this.BorderInfo.Top;
         Cell.BorderInfo.Left               = this.BorderInfo.Left;
         Cell.BorderInfo.Right              = this.BorderInfo.Right;
@@ -217,14 +232,14 @@ CTableCell.prototype =
             Top    : null,
             Left   : null,
             Right  : null,
-            Bottom : null,            // Используется для последней строки таблицы,
-            Bottom_BeforeCount : -1,  // когда Spacing = null(у последней строки) или когда в следущей строке
-            Bottom_AfterCount  : -1,  // GridBefore и/или GridAfter отлично от 0.
+            Bottom : null,            // Used for the last row of the table,
+            Bottom_BeforeCount : -1,  // when Spacing = null (for the last row) or when in the next row
+            Bottom_AfterCount  : -1,  // GridBefore and/or GridAfter is different from 0.
             MaxLeft  : 0,
             MaxRight : 0
         };
 
-        // Метрики данной ячейки(они все относительные, а не абсолютные). Абсолютные хранятся в строке
+        // Metrics of this cell (they are all relative, not absolute). The absolute ones are stored in the row
         this.Metrics =
         {
             StartGridCol    : 0,
@@ -240,13 +255,13 @@ CTableCell.prototype =
         {
             Y       : 0,
             CurPage : 0,
-            Y_VAlign_offset : [] // Сдвиг, который нужно сделать из-за VAlign (массив по страницам)
+            Y_VAlign_offset : [] // Shift that must be made because of VAlign (array by pages)
         };
 
         this.Content.PrepareRecalculateObject();
     },
     //-----------------------------------------------------------------------------------
-    // Работаем с стилем ячейки
+    // Working with the cell style
     //-----------------------------------------------------------------------------------
     Recalc_CompiledPr : function()
     {
@@ -258,7 +273,7 @@ CTableCell.prototype =
 			oTable.RecalcInfo.RecalcBorders();
 	},
 
-    // Формируем конечные свойства параграфа на основе стиля и прямых настроек.
+    // Build the final paragraph properties based on the style and direct settings.
     Get_CompiledPr : function(bCopy)
     {
 		let forceCompile = false;
@@ -282,7 +297,7 @@ CTableCell.prototype =
             }
             else
             {
-                // TODO: Возможно стоит разделить рассчет стиля для ячейки и для текста
+                // TODO: Perhaps the calculation of the style for the cell and for the text should be separated
                 var FullPr                 = this.Internal_Compile_Pr();
                 this.CompiledPr.Pr         = FullPr.CellPr;
                 this.CompiledPr.ParaPr     = FullPr.ParaPr;
@@ -294,7 +309,7 @@ CTableCell.prototype =
         if ( false === bCopy )
             return this.CompiledPr.Pr;
         else
-            return this.CompiledPr.Pr.Copy(); // Отдаем копию объекта, чтобы никто не поменял извне настройки стиля
+            return this.CompiledPr.Pr.Copy(); // Return a copy of the object so that nobody changes the style settings from outside
     },
 
     Internal_Compile_Pr : function()
@@ -305,7 +320,7 @@ CTableCell.prototype =
         var CellIndex = this.Index;
         var RowIndex  = this.Row.Index;
 
-        // Сначала возьмем настройки по умолчанию для всей таблицы
+        // First take the default settings for the whole table
         var CellPr = TablePr.TableCellPr.Copy();
         var ParaPr = TablePr.ParaPr.Copy();
         var TextPr;
@@ -318,7 +333,7 @@ CTableCell.prototype =
             TextPr = TablePr.TableWholeTable.TextPr.Copy();
         }
 
-        // Совместим настройки с настройками для групп строк. Сначала группы строк, потом группы колонок.
+        // Combine the settings with the settings for row groups. First the row groups, then the column groups.
         if ( true === TableLook.IsBandHor() )
         {
             var RowBandSize = TablePr.TablePr.TableStyleRowBandSize;
@@ -335,9 +350,9 @@ CTableCell.prototype =
             ParaPr.Merge( TableBandStyle.ParaPr );
         }
 
-		// Совместим с настройками для групп колонок
-		// Согласно спецификации DOCX, совмещать надо всегда. Word проверяет наличие первой колонки не только
-		// через флаг TableLook.IsFirstCol(), но и самим наличием непустого стиля для первой колонки.
+		// Combine with the settings for column groups
+		// According to the DOCX specification, combining must always be done. Word checks for the presence of the first column not only
+		// via the TableLook.IsFirstCol() flag, but also by the very presence of a non-empty style for the first column.
 		if (true === TableLook.IsBandVer())
 		{
 			var bFirstCol = false;
@@ -372,7 +387,7 @@ CTableCell.prototype =
 		}
 
 
-        // Совместим настройки с настройками для последней колонки
+        // Combine the settings with the settings for the last column
         if ( true === TableLook.IsLastCol() && this.Row.Get_CellsCount() - 1 === CellIndex )
         {
             CellPr.Merge( TablePr.TableLastCol.TableCellPr );
@@ -380,7 +395,7 @@ CTableCell.prototype =
             ParaPr.Merge( TablePr.TableLastCol.ParaPr );
         }
 
-        // Совместим настройки с настройками для первой колонки
+        // Combine the settings with the settings for the first column
         if ( true === TableLook.IsFirstCol() && 0 === CellIndex )
         {
             CellPr.Merge( TablePr.TableFirstCol.TableCellPr );
@@ -388,7 +403,7 @@ CTableCell.prototype =
             ParaPr.Merge( TablePr.TableFirstCol.ParaPr );
         }
 
-        // Совместим настройки с настройками для последней строки
+        // Combine the settings with the settings for the last row
         if ( true === TableLook.IsLastRow() && Table.Content.length - 1 === RowIndex )
         {
             CellPr.Merge( TablePr.TableLastRow.TableCellPr );
@@ -396,7 +411,7 @@ CTableCell.prototype =
             ParaPr.Merge( TablePr.TableLastRow.ParaPr );
         }
 
-        // Совместим настройки с настройками для первой строки
+        // Combine the settings with the settings for the first row
         if ( true === TableLook.IsFirstRow() && ( 0 === RowIndex || true === this.Row.Pr.TableHeader )  )
         {
             CellPr.Merge( TablePr.TableFirstRow.TableCellPr );
@@ -404,7 +419,7 @@ CTableCell.prototype =
             ParaPr.Merge( TablePr.TableFirstRow.ParaPr );
         }
 
-        // Совместим настройки с настройками для правой нижней ячейки
+        // Combine the settings with the settings for the bottom-right cell
         if ( this.Row.Get_CellsCount() - 1 === CellIndex && Table.Content.length - 1 === RowIndex && (!Table.bPresentation || true === TableLook.IsLastRow() && true === TableLook.IsLastCol()))
         {
             CellPr.Merge( TablePr.TableBRCell.TableCellPr );
@@ -412,7 +427,7 @@ CTableCell.prototype =
             ParaPr.Merge( TablePr.TableBRCell.ParaPr );
         }
 
-        // Совместим настройки с настройками для левой нижней ячейки
+        // Combine the settings with the settings for the bottom-left cell
         if ( 0 === CellIndex && Table.Content.length - 1 === RowIndex && (!Table.bPresentation || true === TableLook.IsLastRow() && true === TableLook.IsFirstCol()))
         {
             CellPr.Merge( TablePr.TableBLCell.TableCellPr );
@@ -420,7 +435,7 @@ CTableCell.prototype =
             ParaPr.Merge( TablePr.TableBLCell.ParaPr );
         }
 
-        // Совместим настройки с настройками для правой верхней ячейки
+        // Combine the settings with the settings for the top-right cell
         if ( this.Row.Get_CellsCount() - 1 === CellIndex && 0 === RowIndex && (!Table.bPresentation || true === TableLook.IsFirstRow() && true === TableLook.IsLastCol()) )
         {
             CellPr.Merge( TablePr.TableTRCell.TableCellPr );
@@ -428,7 +443,7 @@ CTableCell.prototype =
             ParaPr.Merge( TablePr.TableTRCell.ParaPr );
         }
 
-        // Совместим настройки с настройками для левой верхней ячейки
+        // Combine the settings with the settings for the top-left cell
         if ( 0 === CellIndex && 0 === RowIndex && (!Table.bPresentation || true === TableLook.IsFirstRow() && true === TableLook.IsFirstCol()))
         {
             CellPr.Merge( TablePr.TableTLCell.TableCellPr );
@@ -439,10 +454,10 @@ CTableCell.prototype =
         if ( null === CellPr.TableCellMar && undefined != this.Pr.TableCellMar && null != this.Pr.TableCellMar )
             CellPr.TableCellMar = {};
 		
-		// Направление текста берем ТОЛЬКО из прямых настроек, MSWord делает также
+		// The text direction is taken ONLY from the direct settings, MSWord does the same
 		CellPr.TextDirection = textdirection_LRTB;
 		
-        // Полученные настройки совместим с прямыми настройками ячейки
+        // Combine the resulting settings with the direct settings of the cell
         CellPr.Merge( this.Pr );
 
         if(Table.bPresentation)
@@ -454,7 +469,7 @@ CTableCell.prototype =
     },
 
     //-----------------------------------------------------------------------------------
-    // Функции, к которым идет обращение из контента
+    // Functions that are accessed from the content
     //-----------------------------------------------------------------------------------
     OnContentReDraw : function(StartPage, EndPage)
     {
@@ -489,7 +504,7 @@ CTableCell.prototype =
 
     Get_TextBackGroundColor : function()
     {
-        // Сначала проверим заливку данной ячейки, если ее нет, тогда спрашиваем у таблицы
+        // First check the shading of this cell, if there is none, then ask the table
         var Shd = this.Get_Shd();
 
         if (Shd && !Shd.IsNil())
@@ -647,7 +662,7 @@ CTableCell.prototype =
 			return false;
 	},
     //-----------------------------------------------------------------------------------
-    // Функции для работы с номерами страниц
+    // Functions for working with page numbers
     //-----------------------------------------------------------------------------------
 	GetAbsoluteStartPage : function()
 	{
@@ -662,7 +677,7 @@ CTableCell.prototype =
 	},
 
 	/**
-	 * Получаем абсолютный номер страницы по относительному номеру страницы (относительно таблицы, а не ячейки!)
+	 * Get the absolute page number by the relative page number (relative to the table, not the cell!)
 	 * @param CurPage
 	 * @returns {number}
 	 */
@@ -672,7 +687,7 @@ CTableCell.prototype =
 		return table ? table.GetAbsolutePage(CurPage) : 0;
 	},
 	/**
-	 * Получаем абсолютный номер колонки по относительному номеру страницы (относительно таблицы, а не ячейки!)
+	 * Get the absolute column number by the relative page number (relative to the table, not the cell!)
 	 * @param CurPage
 	 * @returns {number}
 	 */
@@ -687,7 +702,7 @@ CTableCell.prototype =
 		return table ? table.GetAbsoluteSection(curPage) : 0;
 	},
     //-----------------------------------------------------------------------------------
-    // Работаем с содержимым ячейки
+    // Work with the cell content
     //-----------------------------------------------------------------------------------
 
     Get_ParentTextTransform: function()
@@ -993,7 +1008,7 @@ CTableCell.prototype =
 		{
 			oResult = this.Content.RecalculateMinMaxContentWidth(isRotated);
 
-			// В MSWord у ячейки минимальная ширина 0.1мм
+			// In MSWord the minimum cell width is 0.1mm
 			if (oResult.Min < 0.1)
 				oResult.Min = 0.1;
 
@@ -1097,8 +1112,8 @@ CTableCell.prototype =
 
 	ShiftCell : function(CurPage, dX, dY)
     {
-		// TODO: По логике нужно тут двигать this.Temp.ClipTop/ClipBottom, но при пересчете мы их проставляем заново,
-		//       возможно сделать через флаг
+		// TODO: Logically this.Temp.ClipTop/ClipBottom should be moved here, but during recalculation we set them again,
+		//       perhaps do it via a flag
 		
         if (true === this.IsVerticalText())
         {
@@ -1197,11 +1212,11 @@ CTableCell.prototype =
         this.Content.MoveCursorToEndPos();
     },
     //-----------------------------------------------------------------------------------
-    // Работаем с настройками ячейки
+    // Work with the cell settings
     //-----------------------------------------------------------------------------------
     Clear_DirectFormatting : function(bClearMerge)
     {
-        // Очищаем все строки и всех ее ячеек
+        // Clear all rows and all its cells
 
         this.Set_Shd( undefined );
         this.Set_Margins( undefined );
@@ -1254,7 +1269,7 @@ CTableCell.prototype =
 		}
 		else
 		{
-			// TODO: переделать здесь на нармальное выставление настроек
+			// TODO: rework here into proper setting of the settings
 			this.Set_Shd({
 				Value    : OtherPr.Shd.Value,
 				Color    : OtherPr.Shd.Color ? {r : OtherPr.Shd.Color.r, g : OtherPr.Shd.Color.g, b : OtherPr.Shd.Color.b} : undefined,
@@ -1432,7 +1447,7 @@ CTableCell.prototype =
 				nR = oCellMargins.Right;
 		}
 
-		// Делаем как MSWord, верхний отступ считаем общим для всей строки
+		// We do it like MSWord, the top margin is considered common for the whole row
 		if (true !== isDirectTop && !this.Row.Table.bPresentation)
 			nT = new CTableMeasurement(tblwidth_Mm, this.private_GetRowTopMargin());
 
@@ -1677,7 +1692,7 @@ CTableCell.prototype =
     {
         var isVerticalText = (textdirection_BTLR === TextDirection || textdirection_TBRL === TextDirection) ? true : false;
 
-        // Во время изменения направления текста меняем высоту строки, если надо и отступы и параграфов внутри ячейки.
+        // When the text direction changes, we change the row height, if needed, and the margins and those of the paragraphs inside the cell.
         var OldTextDirection = this.Get_TextDirection();
         this.Set_TextDirection(TextDirection);
 
@@ -1964,7 +1979,7 @@ CTableCell.prototype =
 	},
 
     //-----------------------------------------------------------------------------------
-    // Undo/Redo функции
+    // Undo/Redo functions
     //-----------------------------------------------------------------------------------
     Get_ParentObject_or_DocumentPos : function()
     {
@@ -2000,7 +2015,7 @@ CTableCell.prototype =
             }
             case AscDFH.historyitem_TableCell_Shd:
             {
-                // Пересчитывать этот элемент не надо при таких изменениях
+                // This element does not need to be recalculated for such changes
                 break;
             }
         }
@@ -2019,8 +2034,8 @@ CTableCell.prototype =
 
     	oTable.RecalcInfo.Add_Cell(this);
 
-        // Изменения в текущей ячейке могут вызвать изменения в следующей или предыдущей ячейках.
-		// Например, когда у нас сквозная есть нумерация внутри ячеек
+        // Changes in the current cell can cause changes in the next or previous cells.
+		// For example, when we have continuous numbering across cells
 		var nCurCell    = this.GetIndex();
 		var nCellsCount = oRow.GetCellsCount();
 		if (nCurCell > 0 && nCellsCount > 0)
@@ -2042,8 +2057,8 @@ CTableCell.prototype =
         {
             if (oTable.Parent && oTable.Parent.Pages.length > 0)
             {
-                // Если изменение внутри ячейки влечет за собой изменение сетки таблицы, тогда
-                // пересчитывать таблицу надо с самого начала.
+                // If a change inside a cell entails a change of the table grid, then
+                // the table must be recalculated from the very beginning.
                 AscCommon.History.Add_RecalcTableGrid(oTable.Get_Id());
             }
             else
@@ -2055,13 +2070,13 @@ CTableCell.prototype =
         oRow.Refresh_RecalcData2(nCurCell, Page_Rel);
     },
     //-----------------------------------------------------------------------------------
-    // Функции для работы с совместным редактирования
+    // Functions for working with co-editing
     //-----------------------------------------------------------------------------------
     Write_ToBinary2 : function(Writer)
     {
         Writer.WriteLong( AscDFH.historyitem_type_TableCell );
 
-        // String   : Id ячейки
+        // String   : Id of the cell
         // Variable : TableCell.Pr
         // String   : Id DocumentContent
 
@@ -2072,7 +2087,7 @@ CTableCell.prototype =
 
     Read_FromBinary2 : function(Reader)
 	{
-		// String   : Id ячейки
+		// String   : Id of the cell
 		// Variable : TableCell.Pr
 		// String   : Id DocumentContent
 
@@ -2089,7 +2104,7 @@ CTableCell.prototype =
 };
 CTableCell.prototype.constructor = CTableCell;
 /**
- * Доступ к содержимому ячейки
+ * Access to the cell content
  * @returns {CDocumentContent}
  */
 CTableCell.prototype.GetContent = function()
@@ -2097,7 +2112,7 @@ CTableCell.prototype.GetContent = function()
 	return this.Content;
 };
 /**
- * Функция для выставления класса содержимого ячейки (используется в совместке)
+ * Function for setting the class of the cell content (used in co-editing)
  * @param {CDocumentContent} oDocumentContent
  */
 CTableCell.prototype.SetDocumentContent = function(oDocumentContent)
@@ -2106,7 +2121,7 @@ CTableCell.prototype.SetDocumentContent = function(oDocumentContent)
 	oDocumentContent.SetParent(this);
 };
 /**
- * Доступ к родительской строке
+ * Access to the parent row
  * @returns {null | CTableRow}
  */
 CTableCell.prototype.GetRow = function()
@@ -2114,7 +2129,7 @@ CTableCell.prototype.GetRow = function()
 	return this.Row;
 };
 /**
- * Доступ к родительской таблице
+ * Access to the parent table
  * @returns {null | CTable}
  */
 CTableCell.prototype.GetTable = function()
@@ -2126,7 +2141,7 @@ CTableCell.prototype.GetTable = function()
 	return oRow.GetTable();
 };
 /**
- * Доступ к главному классу документа
+ * Access to the main document class
  * @returns {CDocument|null}
  */
 CTableCell.prototype.GetLogicDocument = function()
@@ -2138,7 +2153,7 @@ CTableCell.prototype.GetLogicDocument = function()
 	return null;
 };
 /**
- * Доступ к родительскому классу для родительской таблицы
+ * Access to the parent class of the parent table
  * @returns {null|*}
  */
 CTableCell.prototype.GetTableParent = function()
@@ -2150,7 +2165,7 @@ CTableCell.prototype.GetTableParent = function()
     return oTable.GetParent();
 };
 /**
- * Получаем номер данной ячейки в родительской строке
+ * Get the index of this cell in the parent row
  * @returns {number}
  */
 CTableCell.prototype.GetIndex = function()
@@ -2158,7 +2173,7 @@ CTableCell.prototype.GetIndex = function()
 	return this.Index;
 };
 /**
- * Выставляем номер данной ячейки в родительской строке
+ * Set the index of this cell in the parent row
  * @param {number} nIndex
  */
 CTableCell.prototype.SetIndex = function(nIndex)
@@ -2171,7 +2186,7 @@ CTableCell.prototype.SetIndex = function(nIndex)
 };
 CTableCell.prototype.private_TransformXY = function(X, Y)
 {
-	// TODO: Везде, где идет такой код заменить на данную функцию
+	// TODO: Everywhere that such code appears, replace it with this function
 
 	var _X = X, _Y = Y;
 	var Transform = this.private_GetTextDirectionTransform();
@@ -2247,7 +2262,7 @@ CTableCell.prototype.GetTopDocumentContent = function(isOneLevel)
     return null;
 };
 /**
- * Специальная вставка таблицы в таблицу. Данная функция вызывается из CDocumentContent
+ * Special paste of a table into a table. This function is called from CDocumentContent
  * @param oTable
  */
 CTableCell.prototype.InsertTableContent = function(oTable)
@@ -2258,7 +2273,7 @@ CTableCell.prototype.InsertTableContent = function(oTable)
 	this.Row.Table.InsertTableContent(this.Index, this.Row.Index, oTable);
 };
 /**
- * Получаем ширину ячейки исходя из таблицы TableGrid
+ * Get the cell width based on the TableGrid table
  * @returns {number}
  */
 CTableCell.prototype.GetCalculatedW = function()
@@ -2273,10 +2288,10 @@ CTableCell.prototype.GetCalculatedW = function()
 	if (table.TableSumGrid.length > nCurGridEnd)
 		return table.TableSumGrid[nCurGridEnd] - table.TableSumGrid[nCurGridStart - 1];
 
-	return 3.8; // 1.9 + 1.9 стандартные отступы справа и слева
+	return 3.8; // 1.9 + 1.9 standard margins on the right and left
 };
 /**
- * Получаем количество промежутков, которое занимает данная ячейка
+ * Get the number of gaps that this cell occupies
  * @returns {number}
  */
 CTableCell.prototype.GetGridSpan = function()
@@ -2284,7 +2299,7 @@ CTableCell.prototype.GetGridSpan = function()
 	return this.Get_GridSpan();
 };
 /**
- * Выставляем количество промежутков, которое занимает данная ячейка
+ * Set the number of gaps that this cell occupies
  * @param nGridSpan
  */
 CTableCell.prototype.SetGridSpan = function(nGridSpan)
@@ -2292,7 +2307,7 @@ CTableCell.prototype.SetGridSpan = function(nGridSpan)
 	return this.Set_GridSpan(nGridSpan);
 };
 /**
- * Получаем информацию о границе ячейки
+ * Get information about the cell border
  * @param {number} nType - 0 - Top, 1 - Right, 2- Bottom, 3- Left
  */
 CTableCell.prototype.GetBorder = function(nType)
@@ -2300,7 +2315,7 @@ CTableCell.prototype.GetBorder = function(nType)
 	return this.Get_Border(nType);
 };
 /**
- * Выставляем заданную границу
+ * Set the given border
  * @poram {CDocumentBorder} oBorder
  * @param {number} nType - 0 - Top, 1 - Right, 2- Bottom, 3- Left
  */
@@ -2309,7 +2324,7 @@ CTableCell.prototype.SetBorder = function(oBorder, nType)
 	return this.Set_Border(oBorder, nType);
 };
 /**
- * Проверяем, является ли данная ячейка последней в строке
+ * Check whether this cell is the last one in the row
  * @returns {boolean}
  */
 CTableCell.prototype.IsLastTableCellInRow = function(isSelection)
@@ -2337,7 +2352,7 @@ CTableCell.prototype.IsLastTableCellInRow = function(isSelection)
 	return true;
 };
 /**
- * Проверяем пустая ли заданная граница, если надо удаляем ее
+ * Check whether the given border is empty, and if needed delete it
  * @param {number} nType - 0 - Top, 1 - Right, 2- Bottom, 3- Left
  */
 CTableCell.prototype.CheckEmptyBorder = function(nType)
@@ -2351,7 +2366,7 @@ CTableCell.prototype.CheckEmptyBorder = function(nType)
 	}
 	else if (nType === 1 || nType === 3)
 	{
-		// Удаляем границы для всех ячеейк, учавствующих в вертикальном объединении
+		// Delete the borders for all cells participating in the vertical merge
 		var oTable        = this.GetTable();
 		var oRow          = this.GetRow();
 		var nVMergeCount  = oTable.GetVMergeCount(this.GetIndex(), oRow.GetIndex());
@@ -2384,7 +2399,7 @@ CTableCell.prototype.CheckEmptyBorder = function(nType)
 	}
 };
 /**
- * Проверяем заданную границу, и если надо делаем ее не пустой
+ * Check the given border, and if needed make it non-empty
  * @param {number} nType - 0 - Top, 1 - Right, 2- Bottom, 3- Left
  */
 CTableCell.prototype.CheckNonEmptyBorder = function(nType)
@@ -2419,7 +2434,7 @@ CTableCell.prototype.CheckNonEmptyBorder = function(nType)
 	}
 };
 /**
- * Получаем скомпилированную настройку ширины ячейки
+ * Get the compiled setting of the cell width
  * @returns {?CTableMeasurement}
  */
 CTableCell.prototype.GetW = function()
@@ -2427,7 +2442,7 @@ CTableCell.prototype.GetW = function()
 	return this.Get_W();
 };
 /**
- * Задаем предпочитаемую ширину ячейки
+ * Set the preferred cell width
  * @param {CTableMeasurement} oCellW
  */
 CTableCell.prototype.SetW = function(oCellW)
@@ -2435,7 +2450,7 @@ CTableCell.prototype.SetW = function(oCellW)
 	return this.Set_W(oCellW);
 };
 /**
- * Участвует ли в вертикальном объединении данная ячейка
+ * Whether this cell participates in a vertical merge
  * @returns {vmerge_Restart | vmerge_Continue}
  */
 CTableCell.prototype.GetVMerge = function()
@@ -2443,7 +2458,7 @@ CTableCell.prototype.GetVMerge = function()
 	return this.Get_CompiledPr(false).VMerge;
 };
 /**
- * Задаем настройку участия данной ячейки в вертикальном объединении
+ * Set the setting for whether this cell participates in a vertical merge
  * @param {vmerge_Restart | vmerge_Continue} nType
  */
 CTableCell.prototype.SetVMerge = function(nType)
@@ -2457,8 +2472,8 @@ CTableCell.prototype.SetVMerge = function(nType)
 	this.Recalc_CompiledPr();
 };
 /**
- * Проверяем находится ли данная ячейка в заголовке таблицы
- * @param {boolean} [isDeep=false] Если данная ячейка не в заголовке своей таблицы, то смотрим ли у родительского класса таблицы
+ * Check whether this cell is in the table header
+ * @param {boolean} [isDeep=false] If this cell is not in the header of its table, whether to look at the parent class of the table
  * @returns {boolean}
  */
 CTableCell.prototype.IsInHeader = function(isDeep)
@@ -2477,7 +2492,7 @@ CTableCell.prototype.IsInHeader = function(isDeep)
 	return false;
 };
 /**
- * Получаем последний элемент в предыдущей ячейке данной строки
+ * Get the last element in the previous cell of this row
  * @returns {?CDocumentContentElementBase}
  */
 CTableCell.prototype.GetLastElementInPrevCell = function()
@@ -2488,7 +2503,7 @@ CTableCell.prototype.GetLastElementInPrevCell = function()
 	if (!oRow)
 		return null;
 
-	// TODO: Разобраться, что делать в данном случае
+	// TODO: Figure out what to do in this case
 	if (0 === nCurCell)
 	{
 		var oTable = this.GetTable();
@@ -2508,7 +2523,7 @@ CTableCell.prototype.GetLastElementInPrevCell = function()
 	return oCellContent.GetElement(nCount - 1);
 };
 /**
- * Получаем первый элемент в следующей ячейке
+ * Get the first element in the next cell
  * @returns {?CDocumentContentElementBase}
  */
 CTableCell.prototype.GetFirstElementInNextCell = function()
@@ -2519,7 +2534,7 @@ CTableCell.prototype.GetFirstElementInNextCell = function()
 	if (!oRow)
 		return null;
 
-	// TODO: Разобраться, что делать в данном случае
+	// TODO: Figure out what to do in this case
 	if (nCurCell >= oRow.GetCellsCount() - 1)
 		return null;
 
@@ -2531,7 +2546,7 @@ CTableCell.prototype.GetFirstElementInNextCell = function()
 	return oCellContent.GetElement(0);
 };
 /**
- * Получаем предыдущий параграф
+ * Get the previous paragraph
  * @returns {?Paragraph}
  */
 CTableCell.prototype.GetPrevParagraph = function()
@@ -2570,7 +2585,7 @@ CTableCell.prototype.GetPrevParagraph = function()
 	}
 };
 /**
- * Участвует ли в вертикальном объединении данная ячейка
+ * Whether this cell participates in a vertical merge
  * @returns {vmerge_Restart | vmerge_Continue}
  */
 CTableCell.prototype.GetHMerge = function()
@@ -2578,7 +2593,7 @@ CTableCell.prototype.GetHMerge = function()
 	return this.Get_CompiledPr(false).HMerge;
 };
 /**
- * Задаем настройку участия данной ячейки в вертикальном объединении
+ * Set the setting for whether this cell participates in a vertical merge
  * @param {vmerge_Restart | vmerge_Continue} nType
  */
 CTableCell.prototype.SetHMerge = function(nType)
@@ -2592,7 +2607,7 @@ CTableCell.prototype.SetHMerge = function(nType)
 	this.Recalc_CompiledPr();
 };
 /**
- * По заданной абсолютной странице получаем массив относительных страниц (относительно таблицы)
+ * By the given absolute page get the array of relative pages (relative to the table)
  * @param nPageAbs
  * @returns {Array}
  */
@@ -2620,8 +2635,8 @@ CTableCell.prototype.GetCurPageByAbsolutePage = function(nPageAbs)
 	return arrPages;
 };
 /**
- * Получаем границы ячейки
- * @param nCurPage Номер страницы относительно таблицы
+ * Get the cell borders
+ * @param nCurPage Page number relative to the table
  * @returns {CDocumentBounds}
  */
 CTableCell.prototype.GetPageBounds = function(nCurPage)
@@ -2654,7 +2669,7 @@ CTableCell.prototype.GetPageBounds = function(nCurPage)
 	return new CDocumentBounds(nL, nT, nR, nB);
 };
 /**
- * Получаем колонку в виде массива ячеек
+ * Get a column as an array of cells
  * @returns {[CTableCell]}
  */
 CTableCell.prototype.GetColumn = function()
@@ -2733,7 +2748,7 @@ CTableCell.prototype.RejectPrChange = function()
 	}
 };
 /**
- * Проверяем является ли данная ячейка частью смерженной ячейки
+ * Check whether this cell is part of a merged cell
  * @returns {boolean}
  */
 CTableCell.prototype.IsMergedCell = function()
@@ -2746,7 +2761,7 @@ CTableCell.prototype.IsMergedCell = function()
 	return false;
 };
 /**
- * Получаем границы данной ячейки
+ * Get the borders of this cell
  * @returns {{Top: *, Right: *, Bottom: *, Left: *}}
  */
 CTableCell.prototype.GetBorders = function()
@@ -2771,7 +2786,7 @@ CTableCell.prototype.GetBottomBorder = function()
 	return this.GetBorder(2);
 };
 /**
- * Запрашиваем пересчет сетки таблицы
+ * Request a recalculation of the table grid
  */
 CTableCell.prototype.private_UpdateTableGrid = function()
 {
@@ -2780,12 +2795,12 @@ CTableCell.prototype.private_UpdateTableGrid = function()
 		oTable.private_UpdateTableGrid();
 };
 /**
- * Копируем настройки текста и параграфа из заданной ячейки
+ * Copy the text and paragraph settings from the given cell
  * @param {CTableCell} oCell
  */
 CTableCell.prototype.CopyParaPrAndTextPr = function(oCell)
 {
-	// Копируем также текстовые настройки и настройки параграфа
+	// Also copy the text settings and paragraph settings
 	var oFirstPara = oCell.GetContent().GetFirstParagraph();
 	if (oFirstPara)
 	{

@@ -1,26 +1,41 @@
 /*
- * (c) Copyright Ascensio System SIA 2010-2024
+ * Copyright (C) Ascensio System SIA, 2009-2026
  *
  * This program is a free software product. You can redistribute it and/or
  * modify it under the terms of the GNU Affero General Public License (AGPL)
- * version 3 as published by the Free Software Foundation. In accordance with
- * Section 7(a) of the GNU AGPL its Section 15 shall be amended to the effect
- * that Ascensio System SIA expressly excludes the warranty of non-infringement
- * of any third-party rights.
+ * version 3 as published by the Free Software Foundation, together with the
+ * additional terms provided in the LICENSE file.
  *
  * This program is distributed WITHOUT ANY WARRANTY; without even the implied
- * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR  PURPOSE. For
- * details, see the GNU AGPL at: http://www.gnu.org/licenses/agpl-3.0.html
+ * warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. For
+ * details, see the GNU AGPL at: https://www.gnu.org/licenses/agpl-3.0.html
  *
- * The  interactive user interfaces in modified source and object code versions
- * of the Program must display Appropriate Legal Notices, as required under
+ * You can contact Ascensio System SIA by email at info@onlyoffice.com
+ * or by postal mail at 20A-6 Ernesta Birznieka-Upisha Street, Riga,
+ * LV-1050, Latvia, European Union.
+ *
+ * The interactive user interfaces in modified versions of the Program
+ * are required to display Appropriate Legal Notices in accordance with
  * Section 5 of the GNU AGPL version 3.
  *
- * All the Product's GUI elements, including illustrations and icon sets, as
- * well as technical writing content are licensed under the terms of the
- * Creative Commons Attribution-ShareAlike 4.0 International. See the License
- * terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
+ * No trademark rights are granted under this License.
  *
+ * All non-code elements of the Product, including illustrations,
+ * icon sets, and technical writing content, are licensed under the
+ * Creative Commons Attribution-ShareAlike 4.0 International License:
+ * https://creativecommons.org/licenses/by-sa/4.0/legalcode
+ *
+ * This license applies only to such non-code elements and does not
+ * modify or replace the licensing terms applicable to the Program's
+ * source code, which remains licensed under the GNU Affero General
+ * Public License v3.
+ *
+ * SPDX-License-Identifier: AGPL-3.0-only
+ */
+
+/*
+ * SPDX-FileCopyrightText: Euro-Office contributors
+ * Modified by Euro-Office contributors, see MODIFICATIONS.txt
  */
 
 "use strict";
@@ -61,12 +76,12 @@ function (window, undefined) {
 	var _func = AscCommonExcel._func;
 
 	cFormulaFunctionGroup['LookupAndReference'] = cFormulaFunctionGroup['LookupAndReference'] || [];
-	cFormulaFunctionGroup['LookupAndReference'].push(cADDRESS, cAREAS, cCHOOSE, cCHOOSECOLS, cCHOOSEROWS, cCOLUMN, cCOLUMNS, cDROP, cEXPAND, cFILTER, cFORMULATEXT,
+	cFormulaFunctionGroup['LookupAndReference'].push(cADDRESS, cANCHORARRAY, cAREAS, cCHOOSE, cCHOOSECOLS, cCHOOSEROWS, cCOLUMN, cCOLUMNS, cDROP, cEXPAND, cFILTER, cFORMULATEXT,
 		cGETPIVOTDATA, cHLOOKUP, cHYPERLINK, cINDEX, cINDIRECT, cLOOKUP, cMATCH, cOFFSET, cROW, cROWS, cSORT, cSORTBY, cRTD, cTRANSPOSE, cTAKE,
 		cUNIQUE, cVLOOKUP, cXLOOKUP, cVSTACK, cHSTACK, cTOROW, cTOCOL, cWRAPROWS, cWRAPCOLS, cXMATCH);
 
 	cFormulaFunctionGroup['NotRealised'] = cFormulaFunctionGroup['NotRealised'] || [];
-	cFormulaFunctionGroup['NotRealised'].push(cRTD);
+	cFormulaFunctionGroup['NotRealised'].push(cRTD, cANCHORARRAY);
 
 	function searchRegExp(str, flags) {
 		var vFS = str
@@ -91,137 +106,64 @@ function (window, undefined) {
 		return new RegExp(vFS + "$", flags ? flags : "i");
 	}
 
-	// TODO переделать поиск: добиться такого же результата как в ms
-	function XBinarySearch (target, array, match_mode, isReverse) {
-		let mid, item;
-		let index = -1;
-		let leftPointer = 0,
-			rightPointer = array.length - 1;
+	/**
+	 * Binary search of XMATCH (search modes 2 and -2).
+	 * @param {number|string|boolean} target
+	 * @param {Array} array - sorted values
+	 * @param {number} match_mode - 0: exact, -1: exact or next smaller, 1: exact or next larger
+	 * @param {boolean} isReverse - the array is sorted in descending order
+	 * @param {number} targetType - cElementType of the target
+	 * @returns {number} index, -1 if nothing is found
+	 */
+	function XBinarySearch (target, array, match_mode, isReverse, targetType) {
+		// Excel order: numbers, text, logical values, errors, empty cells
+		const getRank = function (type) {
+			switch (type) {
+				case cElementType.number: return 0;
+				case cElementType.string: return 1;
+				case cElementType.bool: return 2;
+				case cElementType.error: return 3;
+				default: return 4;
+			}
+		};
+		const targetRank = getRank(targetType);
+		const compare = function (index) {
+			const item = undefined !== array[index].v ? array[index].v : array[index];
+			const rank = getRank(item.type);
+			if (rank !== targetRank) {
+				return rank - targetRank;
+			}
+			switch (rank) {
+				case 0: return item.getValue() - target;
+				case 1: return AscCommonExcel.compareText(item.getValue(), target);
+				case 2: return (item.toBool() ? 1 : 0) - (target ? 1 : 0);
+				default: return 0;
+			}
+		};
 
-		function bidirectionalSearch (secondIteration, isDescending) {
-			while(leftPointer <= rightPointer) {
-				mid = Math.floor((leftPointer + rightPointer) / 2);
-				item = undefined !== array[mid].v ? array[mid].v : array[mid];
-				if(-1 === match_mode || 0 === match_mode || 1 === match_mode) {
-					if (leftPointer === 0 && rightPointer === array.length - 1 && !secondIteration) {
-						if ((isDescending && target >= item) || (!isDescending && target <= item)) {
-							rightPointer = mid - 1;
-						} else {
-							leftPointer = mid + 1;
-						}
-					} else if(!secondIteration) {
-						if (target == item) {
-							index = mid;
-							break;
-						} else if ((isDescending && target > item) || (!isDescending && target < item)) {
-							rightPointer = mid - 1;
-						} else {
-							leftPointer = mid + 1;
-						}
-					}
-
-					if(secondIteration) {
-						// exact
-						if (0 === match_mode) {
-							if(item == target) {
-								index = mid;
-								break;
-							} else if(item < target) {
-								if (isDescending) {
-									rightPointer = mid - 1;
-								} else {
-									leftPointer = mid + 1;
-								}
-							} else {
-								if (isDescending) {
-									leftPointer = mid + 1
-								} else {
-									rightPointer = mid - 1;
-								}
-							}
-						}
-
-						// exact or larger
-						if (1 === match_mode) {
-							if (leftPointer === 0 && rightPointer === array.length - 1) {
-								if (item == target) {
-									index = mid;
-									break;
-								} else if (item < target) {
-									if (isDescending) {
-										rightPointer = mid - 1;
-									} else {
-										leftPointer = mid + 1;
-									}
-								} else {
-									if (isDescending) {
-										leftPointer = mid + 1;
-									} else {
-										rightPointer = mid - 1;
-									}
-								}
-							} else {
-								if (item > target || item == target) {
-									index = mid;
-									break;
-								} else {
-									if (isDescending) {
-										rightPointer = mid - 1;
-									} else {
-										leftPointer = mid + 1;
-									}
-								}
-							}
-						}
-
-						// exact or smaller
-						if (-1 === match_mode) {
-							if (leftPointer === 0 && rightPointer === array.length - 1) {
-								if(item == target) {
-									index = mid;
-									break;
-								} else if (item < target) {
-									if (isDescending) {
-										rightPointer = mid - 1;
-									} else {
-										leftPointer = mid + 1;
-									}
-								} else {
-									if (isDescending) {
-										leftPointer = mid + 1;
-									} else {
-										rightPointer = mid - 1;
-									}
-								}
-							} else {
-								if (item < target || item == target) {
-									index = mid;
-									break;
-								} else {
-									if (isDescending) {
-										leftPointer = mid + 1;
-									} else {
-										rightPointer = mid - 1;
-									}
-								}
-							}
-						}
-					}
-				}
+		// equal values: the first one in ascending order, the last one in descending order
+		let left = 0, right = array.length - 1, found = -1;
+		while (left <= right) {
+			const mid = Math.floor((left + right) / 2);
+			const order = isReverse ? -compare(mid) : compare(mid);
+			if (0 === order) {
+				found = mid;
+			}
+			if (order < 0 || (0 === order && isReverse)) {
+				left = mid + 1;
+			} else {
+				right = mid - 1;
 			}
 		}
-
-		bidirectionalSearch(false, isReverse)
-
-		// second iteration
-		if(index === -1 && (1 === match_mode || -1 === match_mode || 0 === match_mode)) {
-			leftPointer = 0;
-			rightPointer = array.length - 1;
-			bidirectionalSearch(true, isReverse);
+		if (-1 !== found || 0 === match_mode) {
+			return found;
 		}
-
-		return index;
+		// the value would be between left - 1 and left
+		const index = (1 === match_mode) === !isReverse ? left : left - 1;
+		return index < array.length ? index : -1;
 	}
+
+
 
 	// these functions are made and used specifically for SORT & SORTBY functions
 	function sortWithIndices (arr, sortOrder, isByCol) {
@@ -238,7 +180,7 @@ function (window, undefined) {
 
 			let res = 0;
 			if (cElementType.string === itemA.type && cElementType.string === itemB.type) {
-				res = AscCommonExcel.stringCompare(itemA.value, itemB.value) * sortOrder;
+				res = AscCommonExcel.compareText(itemA.value, itemB.value) * sortOrder;
 			} else if (cElementType.number === itemA.type && cElementType.number === itemB.type) {
 				res = (itemA.value - itemB.value) * sortOrder;
 			} else if (cElementType.string === itemA.type) {
@@ -371,7 +313,7 @@ function (window, undefined) {
 					itemB = _b.item ? _b.item : _b;
 
 				if (cElementType.string === itemA.type && cElementType.string === itemB.type) {
-					res = AscCommonExcel.stringCompare(itemA.value, itemB.value) * _sortOrder;
+					res = AscCommonExcel.compareText(itemA.value, itemB.value) * _sortOrder;
 				} else if (cElementType.number === itemA.type && cElementType.number === itemB.type) {
 					res = (itemA.value - itemB.value) * _sortOrder;
 				} else if (cElementType.string === itemA.type) {
@@ -534,6 +476,7 @@ function (window, undefined) {
 
 		rowNumber = parseInt(rowNumber);
 		colNumber = parseInt(colNumber);
+		refType = parseInt(refType);
 
 		if (refType > 4 || refType < 1 || rowNumber < 1 || rowNumber > AscCommon.gc_nMaxRow || colNumber < 1 ||
 			colNumber > AscCommon.gc_nMaxCol) {
@@ -597,6 +540,7 @@ function (window, undefined) {
 	cAREAS.prototype.argumentsMax = 1;
 	cAREAS.prototype.argumentsType = [argType.reference];
 	cAREAS.prototype.arrayIndexes = {0: 1};
+	cAREAS.prototype.enabledToSingle = {"0": true};
 	cAREAS.prototype.Calculate = function (arg) {
 		let arg0 = arg[0];
 		if (arg0.type !== AscCommonExcel.cElementType.cell && arg0.type !== AscCommonExcel.cElementType.cell3D && 
@@ -625,6 +569,7 @@ function (window, undefined) {
 	// todo add arrayIndex to all n-arguments (in array)
 	cCHOOSE.prototype.arrayIndexes = {0: 1, 1: 1, 2: 1, 3: 1, 4: 1};
 	cCHOOSE.prototype.argumentsType = [argType.number, [argType.any]];
+	cCHOOSE.prototype.enabledToSingle = {"allFrom": 1};
 	cCHOOSE.prototype.Calculate = function (arg) {
 		const args = arguments;
 		let arg0 = arg[0];
@@ -861,6 +806,7 @@ function (window, undefined) {
 	cCHOOSECOLS.prototype.argumentsType = [argType.reference, [argType.number]];
 	cCHOOSECOLS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cCHOOSECOLS.prototype.isXLFN = true;
+	cCHOOSECOLS.prototype.enabledToSingle = {"0": true};
 	cCHOOSECOLS.prototype.Calculate = function (arg) {
 		return chooseRowsCols(arg, arguments[1], true);
 	};
@@ -881,6 +827,7 @@ function (window, undefined) {
 	cCHOOSEROWS.prototype.argumentsType = [argType.reference, [argType.number]];
 	cCHOOSEROWS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cCHOOSEROWS.prototype.isXLFN = true;
+	cCHOOSEROWS.prototype.enabledToSingle = {"0": true};
 	cCHOOSEROWS.prototype.Calculate = function (arg) {
 		return chooseRowsCols(arg, arguments[1]);
 	};
@@ -899,6 +846,7 @@ function (window, undefined) {
 	cCOLUMN.prototype.argumentsMax = 1;
 	cCOLUMN.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.setArrayRefAsArg;
 	cCOLUMN.prototype.argumentsType = [argType.reference];
+	cCOLUMN.prototype.enabledToSingle = {"0": true};
 	cCOLUMN.prototype.Calculate = function (arg) {
 		var bbox;
 		var res;
@@ -946,9 +894,16 @@ function (window, undefined) {
 	cCOLUMNS.prototype.argumentsMax = 1;
 	cCOLUMNS.prototype.arrayIndexes = {0: 1};
 	cCOLUMNS.prototype.argumentsType = [argType.reference];
+	cCOLUMNS.prototype.enabledToSingle = {"0": true};
 	cCOLUMNS.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		var range;
+		if (cElementType.error === arg0.type) {
+			return arg0;
+		}
+		if (cElementType.number === arg0.type || cElementType.string === arg0.type || cElementType.bool === arg0.type) {
+			return new cNumber(1);
+		}
 		if (cElementType.array === arg0.type) {
 			return new cNumber(arg0.getCountElementInRow());
 		} else if (cElementType.cellsRange === arg0.type || cElementType.cell === arg0.type ||
@@ -975,6 +930,7 @@ function (window, undefined) {
 	cEXPAND.prototype.argumentsMax = 4;
 	cEXPAND.prototype.arrayIndexes = {0: 1, 3: 1};
 	cEXPAND.prototype.argumentsType = [argType.reference, argType.number, argType.number, argType.any];
+	cEXPAND.prototype.enabledToSingle = {"0": true};
 	cEXPAND.prototype.Calculate = function (arg) {
 		const MAX_ARRAY_SIZE = 1048576;
 		let array,
@@ -1028,7 +984,7 @@ function (window, undefined) {
 		} else if(cElementType.array === rows.type) {
 			rows = rows.getElementRowCol(0, 0);
 		} else if(cElementType.cellsRange === rows.type || cElementType.cellsRange3D === rows.type) {
-			// TODO не получилось точно выяснить поведение функции при передаче в нее cellsRange вторым или третьим аргументом, поэтому пока возвращаем ошибку 
+			// TODO could not figure out exactly the behavior of the function when cellsRange is passed to it as the second or third argument, so for now we return an error 
 			rows = new cError(cErrorType.wrong_value_type);
 		};
 		rows = rows.tocNumber();
@@ -1045,7 +1001,7 @@ function (window, undefined) {
 		} else if(cElementType.array === columns.type) {
 			columns = columns.getElementRowCol(0, 0);
 		} else if(cElementType.cellsRange === columns.type || cElementType.cellsRange3D === columns.type) {
-			// TODO не получилось точно выяснить поведение функции при передаче в нее cellsRange вторым или третьим аргументом, поэтому пока возвращаем ошибку
+			// TODO could not figure out exactly the behavior of the function when cellsRange is passed to it as the second or third argument, so for now we return an error
 			columns = new cError(cErrorType.wrong_value_type);
 		}
 		columns = columns.tocNumber();
@@ -1090,6 +1046,7 @@ function (window, undefined) {
 	cFILTER.prototype.isXLWS = true;
 	cFILTER.prototype.arrayIndexes = {0: 1, 1: 1};
 	cFILTER.prototype.argumentsType = [argType.reference, argType.reference, argType.any];
+	cFILTER.prototype.enabledToSingle = {"0": true, "1": true};
 	cFILTER.prototype.Calculate = function (arg) {
 		function rangeModeLoop (rows, columns, isColumnMode) {
 			let resArr = new cArray();
@@ -1179,7 +1136,7 @@ function (window, undefined) {
 			if (resultArr.type === cElementType.error) {
 				return resultArr;
 			} else {
-				resultArr = (resultArr.countElement > 0 || resultArr.rowCount > 0) ? resultArr : ((cElementType.empty !== arg2.type) ? arg2 : new cError(cErrorType.wrong_value_type));
+				resultArr = (resultArr.countElement > 0 || resultArr.rowCount > 0) ? resultArr : ((cElementType.empty !== arg2.type) ? arg2 : new cError(cErrorType.array_not_calc));
 			}
 		} else if (baseMode) {
 			arg1 = arg1.tocBool();
@@ -1194,7 +1151,7 @@ function (window, undefined) {
 				resultArr = arg0;
 			} else {
 				// should be #CALC!
-				resultArr = (cElementType.empty !== arg2.type) ? arg2 : new cError(cErrorType.wrong_value_type);
+				resultArr = (cElementType.empty !== arg2.type) ? arg2 : new cError(cErrorType.array_not_calc);
 			}
 		}
 
@@ -1222,6 +1179,7 @@ function (window, undefined) {
 	cFORMULATEXT.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.area_to_ref;
 	cFORMULATEXT.prototype.argumentsType = [argType.reference];
 	cFORMULATEXT.prototype.arrayIndexes = {0: 1};
+	cFORMULATEXT.prototype.enabledToSingle = {"0": true};
 	cFORMULATEXT.prototype.Calculate = function (arg) {
 
 		var arg0 = arg[0];
@@ -1259,6 +1217,7 @@ function (window, undefined) {
 	cGETPIVOTDATA.prototype.arrayIndexes = {0: 1, 1: 1};
 	cGETPIVOTDATA.prototype.argumentsType = [argType.text, argType.text, [argType.text, argType.any]];
 	cGETPIVOTDATA.prototype.numFormat = AscCommonExcel.cNumFormatNone;
+	cGETPIVOTDATA.prototype.enabledToSingle = {"0": true, "1": true};
 	cGETPIVOTDATA.prototype.Calculate = function (arg) {
 		// arg0 - data_field - pivot table name
 		//The name can be entered exactly like the existing field name or only the root of the name, for example, if you enter "second" in the argument, a field named "Sum of second", "Count of second", etc. will be returned.
@@ -1375,6 +1334,7 @@ function (window, undefined) {
 	cHLOOKUP.prototype.argumentsMax = 4;
 	cHLOOKUP.prototype.arrayIndexes = {0: 1, 1: 1, 2: 1};
 	cHLOOKUP.prototype.argumentsType = [argType.any, argType.number, argType.number, argType.logical];
+	cHLOOKUP.prototype.enabledToSingle = {"1": true};
 	cHLOOKUP.prototype.Calculate = function (arg) {
 		let retArr = new cArray();
 		let error = false;
@@ -1488,6 +1448,7 @@ function (window, undefined) {
 	cINDEX.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cINDEX.prototype.arrayIndexes = {0: 1};
 	cINDEX.prototype.argumentsType = [argType.reference, argType.number, argType.number];
+	cINDEX.prototype.enabledToSingle = {"0": true};
 	cINDEX.prototype.Calculate = function (arg) {
 		let arg0 = arg[0], arg1 = arg[1] && (cElementType.empty !== arg[1].type) ? arg[1] : new cNumber(0),
 			arg2 = arg[2] && (cElementType.empty !== arg[2].type) ? arg[2] : new cNumber(0),
@@ -1516,7 +1477,7 @@ function (window, undefined) {
 			return new cError(cErrorType.wrong_value_type);
 		}
 
-		//TODO в дальнейшем необходимо продумать преобразования аргументов на основе argumentsType!!!
+		// TODO in the future, conversions of arguments based on argumentsType need to be thought through!!!
 		if (cElementType.array === arg1.type) {
 			arg1 = arg1.getElementRowCol(0,0);
 			if (cElementType.error === arg1.type) {
@@ -1534,8 +1495,8 @@ function (window, undefined) {
 			return new cError(cErrorType.bad_reference);
 		}
 
-		arg1 = arg1.getValue();
-		arg2 = arg2.getValue();
+		arg1 = Math.floor(arg1.getValue());
+		arg2 = Math.floor(arg2.getValue());
 
 		if (arg1 < 0 || arg2 < 0) {
 			return new cError(cErrorType.wrong_value_type);
@@ -1673,7 +1634,7 @@ function (window, undefined) {
 	function cINDIRECT() {
 	}
 
-	//TODO есть разница с MS - в тестовом файле E6
+	// TODO there is a difference with MS - in the test file E6
 	//***array-formula***
 	cINDIRECT.prototype = Object.create(cBaseFunction.prototype);
 	cINDIRECT.prototype.constructor = cINDIRECT;
@@ -1687,6 +1648,10 @@ function (window, undefined) {
 			wb = ws.workbook, o = {
 				Formula: "", pCurrPos: 0
 			}, ref, found_operand, ret;
+
+		if (cElementType.error === arg[0].type) {
+			return arg[0];
+		}
 
 		const _getWorksheetByName = function(name) {
 			if(!name) {
@@ -1785,6 +1750,7 @@ function (window, undefined) {
 	cLOOKUP.prototype.argumentsMax = 3;
 	cLOOKUP.prototype.arrayIndexes = {1: 1, 2: 1};
 	cLOOKUP.prototype.argumentsType = [argType.any, argType.reference, argType.reference];
+	cLOOKUP.prototype.enabledToSingle = {"1": true, "2": true};
 	cLOOKUP.prototype.Calculate = function (arg) {
 
 		if (!AscCommonExcel.bIsSupportDynamicArrays && arg[0].type === cElementType.cellsRange || arg[0].type === cElementType.cellsRange3D) {
@@ -1821,6 +1787,7 @@ function (window, undefined) {
 	cMATCH.prototype.argumentsMax = 3;
 	cMATCH.prototype.arrayIndexes = {1: 1};
 	cMATCH.prototype.argumentsType = [argType.any, argType.number, argType.number];
+	cMATCH.prototype.enabledToSingle = {"1": true, "2": true};
 	cMATCH.prototype.Calculate = function (arg) {
 		return g_oMatchCache.calculate(arg, arguments[1]);
 	};
@@ -1841,6 +1808,7 @@ function (window, undefined) {
 	cOFFSET.prototype.ca = true;
 	cOFFSET.prototype.arrayIndexes = {0: 1};
 	cOFFSET.prototype.argumentsType = [argType.reference, argType.number, argType.number, argType.number, argType.number];
+	cOFFSET.prototype.enabledToSingle = {"0": true};
 	cOFFSET.prototype.Calculate = function (arg) {
 
 		function validBBOX(bbox) {
@@ -1857,10 +1825,10 @@ function (window, undefined) {
 			return argError;
 		}
 
-		arg1 = arg1.getValue();
-		arg2 = arg2.getValue();
-		arg3 = arg3.getValue();
-		arg4 = arg4.getValue();
+		arg1 = Math.floor(arg1.getValue());
+		arg2 = Math.floor(arg2.getValue());
+		arg3 = Math.floor(arg3.getValue());
+		arg4 = Math.floor(arg4.getValue());
 
 		if (arg3 == 0 || arg4 == 0) {
 			return new cError(cErrorType.bad_reference);
@@ -1873,9 +1841,9 @@ function (window, undefined) {
 			if (box) {
 				box = box.clone(true);
 
-				//в документации написано, что в отрицательных значений в 4 и 5 аргументах быть не может
-				//но на деле ms рассчитывает такие формулы
-				//сделал аналогично
+				// the documentation says that there can be no negative values in the 4th and 5th arguments
+				// but in practice ms calculates such formulas
+				// the same was done here
 
 				box.c1 = box.c1 + arg2;
 				box.r1 = box.r1 + arg1;
@@ -1955,6 +1923,7 @@ function (window, undefined) {
 	cROW.prototype.argumentsMax = 1;
 	cROW.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.setArrayRefAsArg;
 	cROW.prototype.argumentsType = [argType.reference];
+	cROW.prototype.enabledToSingle = {"0": true};
 	cROW.prototype.Calculate = function (arg) {
 		var bbox;
 		var res;
@@ -2004,9 +1973,16 @@ function (window, undefined) {
 	cROWS.prototype.argumentsMax = 1;
 	cROWS.prototype.arrayIndexes = {0: 1};
 	cROWS.prototype.argumentsType = [argType.reference];
+	cROWS.prototype.enabledToSingle = {"0": true};
 	cROWS.prototype.Calculate = function (arg) {
 		var arg0 = arg[0];
 		var range;
+		if (cElementType.error === arg0.type) {
+			return arg0;
+		}
+		if (cElementType.number === arg0.type || cElementType.string === arg0.type || cElementType.bool === arg0.type) {
+			return new cNumber(1);
+		}
 		if (cElementType.array === arg0.type) {
 			return new cNumber(arg0.getRowCount());
 		} else if (cElementType.cellsRange === arg0.type || cElementType.cell === arg0.type ||
@@ -2045,6 +2021,7 @@ function (window, undefined) {
 	cSORT.prototype.isXLWS = true;
 	cSORT.prototype.arrayIndexes = {0: 1, 1: 1, 2: 1, 3: 1};
 	cSORT.prototype.argumentsType = [argType.reference, argType.number, argType.number, argType.logical];
+	cSORT.prototype.enabledToSingle = {"0": true, "1": true, "2": true};
 	cSORT.prototype.Calculate = function (arg) {
 
 		function arrayHelper (byColArray) {
@@ -2276,6 +2253,7 @@ function (window, undefined) {
 		return 1;
 	};
 	cSORTBY.prototype.argumentsType = [argType.array, argType.array, argType.number, [argType.array, argType.number]];
+	cSORTBY.prototype.enabledToSingle = {"arg0orOdd": true};
 
 	cSORTBY.prototype.Calculate = function (arg) {
 		function arrayHelper (arr, args) {
@@ -2568,7 +2546,7 @@ function (window, undefined) {
 
 		var arg0 = arg[0];
 		if (cElementType.cellsRange === arg0.type) {
-			//TODO возможно стоит на вход функции Calculate в случае применения как формулы массива сразу передавать преобразованный range в array
+			// TODO perhaps, when used as an array formula, the converted range should be passed straight into the Calculate function as an array
 			if(!this.bArrayFormula) {
 				arg0 = arg0.cross(arguments[1]);
 				return arg0;
@@ -2576,7 +2554,7 @@ function (window, undefined) {
 				arg0 = arg0.getMatrix();
 			}
 		} else if(cElementType.cellsRange3D === arg0.type) {
-			//TODO возможно стоит на вход функции в случае применения как формулы массива сразу передавать преобразованный range в array
+			// TODO perhaps, when used as an array formula, the converted range should be passed straight into the function as an array
 			arg0 = arg0.getMatrix()[0];
 		} else if(cElementType.array === arg0.type) {
 			arg0 = arg0.getMatrix();
@@ -2731,6 +2709,7 @@ function (window, undefined) {
 	cTAKE.prototype.isXLFN = true;
 	cTAKE.prototype.argumentsType = [argType.reference, argType.number, argType.number];
 	cTAKE.prototype.arrayIndexes = {0: 1};
+	cTAKE.prototype.enabledToSingle = {"0": true};
 	cTAKE.prototype.Calculate = function (arg) {
 		return takeDrop(arg, arguments[1]);
 	};
@@ -2753,6 +2732,7 @@ function (window, undefined) {
 	cDROP.prototype.isXLFN = true;
 	cDROP.prototype.argumentsType = [argType.reference, argType.number, argType.number];
 	cDROP.prototype.arrayIndexes = {0: 1};
+	cDROP.prototype.enabledToSingle = {"0": true};
 	cDROP.prototype.Calculate = function (arg) {
 		return takeDrop(arg, arguments[1], true);
 	};
@@ -2774,6 +2754,7 @@ function (window, undefined) {
 	cUNIQUE.prototype.arrayIndexes = {0: 1};
 	cUNIQUE.prototype.argumentsType = [argType.reference, argType.logical, argType.logical];
 	cUNIQUE.prototype.isXLFN = true;
+	cUNIQUE.prototype.enabledToSingle = {"0": true};
 	cUNIQUE.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	cUNIQUE.prototype.Calculate = function (arg) {
 
@@ -3222,8 +3203,20 @@ function (window, undefined) {
 
 	VHLOOKUPCache.prototype.calculate = function (arg, argument1) {
 		let arg0 = arg[0], arg1 = arg[1], arg2 = arg[2];
-		let arg3 = arg[3] ? arg[3].tocBool().value : true;
 		let opt_xlookup = arg[4] !== undefined;
+		let arg3 = true;
+		if (arg[3]) {
+			let isApproximate = cElementType.cell === arg[3].type || cElementType.cell3D === arg[3].type ? arg[3].getValue() : arg[3];
+			if (!opt_xlookup && cElementType.error === isApproximate.type) {
+				return isApproximate;
+			}
+			arg3 = isApproximate.tocBool();
+			// text other than TRUE and FALSE
+			if (!opt_xlookup && cElementType.string === arg3.type) {
+				return new cError(cErrorType.wrong_value_type);
+			}
+			arg3 = arg3.value;
+		}
 		let opt_arg4, opt_arg5;
 		if (opt_xlookup) {
 			opt_arg4 = arg[4];
@@ -3244,7 +3237,7 @@ function (window, undefined) {
 				return arg2;
 			}
 
-			number = arg2.getValue() - 1;
+			number = Math.floor(cElementType.bool === arg2.type ? arg2.tocNumber().getValue() : arg2.getValue()) - 1;
 
 			if (isNaN(number)) {
 				return new cError(cErrorType.bad_reference);
@@ -3277,6 +3270,9 @@ function (window, undefined) {
 		if (cElementType.error === arg0Val.type) {
 			return arg0Val;
 		}
+		if (cElementType.error === arg1.type && !opt_xlookup) {
+			return arg1;
+		}
 		if (cElementType.empty === arg0Val.type) {
 			if (!opt_xlookup) {
 				arg0Val = arg0Val.tocNumber();
@@ -3295,9 +3291,10 @@ function (window, undefined) {
 			if (arrayToSearch) {
 				if (arg3) {
 					// approximate(binary) search
-					res = _func.lookupBinarySearch(arg0Val, arrayToSearch, false);
+					res = _func.lookupBinarySearch(arg0Val, arrayToSearch);
 				} else {
 					let searchValue = arg0Val.getValue();
+					const isWildcard = this._isWildcard(arg0Val);
 					if (arg0Val.type === cElementType.string) {
 						searchValue = searchValue.toLowerCase();
 					}
@@ -3313,7 +3310,7 @@ function (window, undefined) {
 							elemValue = elemValue.toLowerCase();
 						}
 	
-						if (elemValue === searchValue) {
+						if (isWildcard ? AscCommonExcel.searchRegExp2(elemValue, searchValue) : elemValue === searchValue) {
 							res = i;
 							break
 						}
@@ -3574,6 +3571,40 @@ function (window, undefined) {
 				}
 			}
 		}
+		return resultIndex;
+	};
+	/**
+	 * @private
+	 * @param {LookUpElement} valueForSearching
+	 * @return {boolean} true when an exact VLOOKUP or HLOOKUP must interpret *, ? and ~
+	 */
+	VHLOOKUPCache.prototype._isWildcard = function (valueForSearching) {
+		return valueForSearching.type === cElementType.string && /[*?~]/.test(valueForSearching.getValue());
+	};
+	/**
+	 * First row or column whose text matches a pattern with *, ? and ~.
+	 * Each different text of the column is tested only once.
+	 * @private
+	 * @param {Map} map
+	 * @param {LookUpElement} valueForSearching
+	 * @param {Worksheet} ws
+	 * @param {number} rowCol
+	 * @param {number} startIndex
+	 * @param {number} endIndex
+	 * @return {number}
+	 */
+	VHLOOKUPCache.prototype._wildcardSearch = function (map, valueForSearching, ws, rowCol, startIndex, endIndex) {
+		const t = this;
+		const pattern = valueForSearching.getValue();
+		let resultIndex = -1;
+		map.forEach(function (indexes, text) {
+			if (AscCommonExcel.searchRegExp2(text, pattern)) {
+				const index = t._indexedBinarySearch(map, new cString(text), false, ws, rowCol, startIndex, endIndex);
+				if (-1 !== index && (-1 === resultIndex || index < resultIndex)) {
+					resultIndex = index;
+				}
+			}
+		});
 		return resultIndex;
 	};
 	/**
@@ -3863,7 +3894,7 @@ function (window, undefined) {
 			if (Math.abs(opt_arg5) === 1) {
 				if (opt_array) {
 					res = this._simpleSearch(valueForSearching,  revert, ws, startIndex, endIndex, rowCol,opt_arg4, opt_array);
-				} else if (opt_arg4 === 0) {
+				} else if (opt_arg4 === 0 && cElementType.empty !== valueForSearching.type) {
 					const sorted = this.sortedCache.getData(ws, rowCol, valueForSearching.type, startIndex, endIndex, this.bHor);
 					if (sorted) {
 						res = this._indexedBinarySearch(sorted, valueForSearching, revert, ws, rowCol, startIndex, endIndex);
@@ -3884,7 +3915,9 @@ function (window, undefined) {
 				res = this._simpleSearch(valueForSearching, false, ws, startIndex, endIndex, rowCol,opt_arg4, opt_array);
 			} else {
 				const sorted = this.sortedCache.getData(ws, rowCol, valueForSearching.type, startIndex, endIndex, this.bHor);
-				if (sorted) {
+				if (sorted && this._isWildcard(valueForSearching)) {
+					res = this._wildcardSearch(sorted, valueForSearching, ws, rowCol, startIndex, endIndex);
+				} else if (sorted) {
 					res = this._indexedBinarySearch(sorted, valueForSearching, false, ws, rowCol, startIndex, endIndex);
 				}
 			}
@@ -3942,7 +3975,7 @@ function (window, undefined) {
 		}
 
 		if (cElementType.cellsRange3D === arg0.type || cElementType.cellsRange === arg0.type) {
-			// TODO пересмотреть поведение функции при получении массива первым аргументом
+			// TODO review the behavior of the function when an array is received as the first argument
 			arg0 = isXMatch ? arg0.getFullArray().getElementRowCol(0,0) : arg0.cross(_arg1);
 
 			if (cElementType.empty === arg0.type) {
@@ -3979,6 +4012,10 @@ function (window, undefined) {
 			return a2Value;
 		}
 		a2Value = Math.floor(a2Value.toNumber());
+		// MATCH: only the sign of the match type counts
+		if (!isXMatch) {
+			a2Value = Math.sign(a2Value);
+		}
 		
 		if (!(-1 === a2Value || 0 === a2Value || 1 === a2Value || 2 === a2Value)) {
 			return new cError(cErrorType.wrong_value_type);
@@ -4079,10 +4116,36 @@ function (window, undefined) {
 			}
 			cacheRange.add(range.getBBox0(), cacheElem);
 		}
-		let sInputKey = arg3Value ? (valueForSearching + g_cCharDelimiter + arg2Value + g_cCharDelimiter + arg3Value) : (valueForSearching + g_cCharDelimiter + arg2Value);
+		const searchedElement = cElementType.cell === arg0.type || cElementType.cell3D === arg0.type ? valueForSearching : arg0;
+		// MATCH and XMATCH, the number 5 and the text "5" have different results
+		let sInputKey = [isXMatch ? "X" : "M", searchedElement.type, searchedElement.getValue(), arg2Value, arg3Value].join(g_cCharDelimiter);
 		res = cacheElem.results[sInputKey];
+		if (!res && isXMatch && cElementType.empty === searchedElement.type) {
+			// XMATCH finds the first or the last blank cell; the elements are the other cells
+			const count = bHor ? range.bbox.c2 - range.bbox.c1 + 1 : range.bbox.r2 - range.bbox.r1 + 1;
+			const isReverse = arg3 < 0;
+			const filled = new Set(cacheElem.elements.filter(function (element) {
+				return cElementType.empty !== element.v.type;
+			}).map(function (element) {
+				return element.i;
+			}));
+			let index = isReverse ? count - 1 : 0;
+			while (index >= 0 && index < count && filled.has(index)) {
+				index += isReverse ? -1 : 1;
+			}
+			if (index >= 0 && index < count) {
+				cacheElem.results[sInputKey] = res = new cNumber(index + 1);
+			}
+		}
 		if(!res && isXMatch) {
 			cacheElem.results[sInputKey] = res = this._xMatchCalculate(cacheElem.elements, arg0, arg2, arg3, false);
+		} else if (!res && 1 === arg2) {
+			// the same binary search as VLOOKUP and HLOOKUP
+			const index = (bHor ? g_oHLOOKUPCache : g_oVLOOKUPCache)._get(range,
+				cElementType.empty === searchedElement.type ? new cNumber(0) : searchedElement, true);
+			res = -1 === index ? new cError(cErrorType.not_available) :
+				new cNumber(index - (bHor ? range.bbox.c1 : range.bbox.r1) + 1);
+			cacheElem.results[sInputKey] = res;
 		} else if (!res) {
 			cacheElem.results[sInputKey] = res = this._calculate(cacheElem.elements, arg0, arg2);
 		}
@@ -4102,6 +4165,12 @@ function (window, undefined) {
 			a0Value = a0Value.getValue();
 		}
 
+		const isText = cElementType.string === a0Type;
+		if (1 === a2Value) {
+			const position = _func.lookupBinarySearch(cElementType.cell === a0.type || cElementType.cell3D === a0.type ? a0.getValue() : a0, arr);
+			return -1 === position ? new cError(cErrorType.not_available) : new cNumber(position + 1);
+		}
+
 		let item, index = -1, curIndex;
 		for (let i = 0; i < arr.length; ++i) {
 			item = undefined !== arr[i].v ? arr[i].v : arr[i];
@@ -4119,15 +4188,14 @@ function (window, undefined) {
 							break;
 						}
 					}
-				} else if (1 === a2Value) {
-					if (item <= a0Value) {
-						index = curIndex;
-					} else {
-						break;
-					}
 				} else if (-1 === a2Value) {
-					if (item >= a0Value) {
+					const order = isText ? AscCommonExcel.compareText(item.getValue(), a0Value) : item.getValue() - a0Value;
+					if (order >= 0) {
 						index = curIndex;
+						if (0 === order) {
+							// the first one of equal values
+							break;
+						}
 					} else {
 						break;
 					}
@@ -4179,8 +4247,8 @@ function (window, undefined) {
 
 			// exact search
 			for (let i = 0; i < tempArr.length; ++i) {
-				item = tempArr[i].v ? tempArr[i].v : tempArr[i];
-				curIndex = tempArr[i].i ? tempArr[i].i : i;
+				item = undefined !== tempArr[i].v ? tempArr[i].v : tempArr[i];
+				curIndex = undefined !== tempArr[i].i ? tempArr[i].i : i;
 				if (item.type === a0Type) {
 					if (cElementType.string === a0Type) {
 						if (AscCommonExcel.searchRegExp2(item.toString(), a0Value)) {
@@ -4208,7 +4276,7 @@ function (window, undefined) {
 						}
 					} else if (a0Type === cElementType.string) {
 						if (item.v.type === a0Type) {
-							return item.v.getValue() >= a0Value;
+							return AscCommonExcel.compareText(item.v.getValue(), a0Value) >= 0;
 						} else if (item.v.type === cElementType.bool) {
 							return item.v;
 						}
@@ -4224,7 +4292,7 @@ function (window, undefined) {
 				moreEqualArr.sort(function(a, b) {
 					if (cElementType.number === a0Type) {
 						if (cElementType.string === a.v.type && cElementType.string === b.v.type) {
-							return AscCommonExcel.stringCompare(a.v.getValue(), b.v.getValue());
+							return AscCommonExcel.compareText(a.v.getValue(), b.v.getValue());
 						} else if (cElementType.number === a.v.type && cElementType.number === b.v.type) {
 							return a.v.getValue() - b.v.getValue();
 						} else if (cElementType.error === a.v.type || cElementType.error === b.v.type) {
@@ -4234,9 +4302,9 @@ function (window, undefined) {
 						}
 					} else if (cElementType.string === a0Type) {
 						if (cElementType.string === a.v.type && cElementType.string === b.v.type) {
-							return AscCommonExcel.stringCompare(a.v.getValue(), b.v.getValue());
+							return AscCommonExcel.compareText(a.v.getValue(), b.v.getValue());
 						} else if (cElementType.string === a.v.type || cElementType.string === b.v.type) {
-							return 1;
+							return cElementType.string === a.v.type ? -1 : 1;
 						} else if (cElementType.bool === a.v.type && cElementType.bool === b.v.type) {
 							if (a.v.getValue() !== b.v.getValue()) {
 								return a.v.getValue() > b.v.getValue() ? 1 : -1;
@@ -4311,7 +4379,7 @@ function (window, undefined) {
 							}
 						} else if (a0Type === cElementType.string) {
 							if (item.v.type === a0Type) {
-								return item.v.getValue() <= a0Value;
+								return AscCommonExcel.compareText(item.v.getValue(), a0Value) <= 0;
 							} else if (item.v.type === cElementType.number) {
 								return item.v;
 							}
@@ -4329,9 +4397,9 @@ function (window, undefined) {
 							return b.v.getValue() - a.v.getValue();
 						} else if (cElementType.string === a0Type) {
 							if (cElementType.string === a.v.type && cElementType.string === b.v.type) {
-								return AscCommonExcel.stringCompare(a.v.getValue(), b.v.getValue());
+								return AscCommonExcel.compareText(b.v.getValue(), a.v.getValue());
 							} else if (cElementType.string === a.v.type || cElementType.string === b.v.type) {
-								return 1;
+								return cElementType.string === a.v.type ? -1 : 1;
 							} else if (cElementType.number === a.v.type && cElementType.number === b.v.type) {
 								return a.v.getValue() > b.v.getValue() ? -1 : 1;
 							} else {
@@ -4366,13 +4434,13 @@ function (window, undefined) {
 				// wildcard match(err)
 				return new cError(cErrorType.wrong_value_type);
 			}
-			index = XBinarySearch(a0Value, tempArr, a2Value, false);
+			index = XBinarySearch(a0Value, tempArr, a2Value, false, a0Type);
 		} else if (a3Value === -2) {
 			if (2 === a2Value) {
 				// wildcard match(err)
 				return new cError(cErrorType.wrong_value_type);
 			}
-			index = XBinarySearch(a0Value, tempArr, a2Value, true);
+			index = XBinarySearch(a0Value, tempArr, a2Value, true, a0Type);
 		}
 
 		return (-1 < index) ? new cNumber(index + 1) : new cError(cErrorType.not_available);
@@ -4390,14 +4458,7 @@ function (window, undefined) {
 			if (val1.type !== val2.type) {
 				return false;
 			} else if (val1.type === cElementType.string) {
-				let str1 = val1.toString().toLowerCase();
-				let str2 = val2.toString().toLowerCase();
-
-				if (str1 >= str2) {
-					return true
-				}
-
-				return false;
+				return AscCommonExcel.compareText(val1.toString(), val2.toString()) >= 0;
 			} else if (val1.value >= val2.value) {
 				return true
 			}
@@ -4409,12 +4470,12 @@ function (window, undefined) {
 				// searching in the first column
 				resC = arr.getCountElementInRow() > 1 ? 1 : 0;
 				let arrCol = arr.getCol(0);
-				resR = _func.lookupBinarySearch(arg0, arrCol, false);
+				resR = _func.lookupBinarySearch(arg0, arrCol);
 			} else {
 				// searching in the first row
 				resR = arr.getRowCount() > 1 ? 1 : 0;
 				let arrRow = arr.getRow(0);
-				resC = _func.lookupBinarySearch(arg0, arrRow, false);
+				resC = _func.lookupBinarySearch(arg0, arrRow);
 			}
 		}
 
@@ -4424,11 +4485,11 @@ function (window, undefined) {
 			if (arr.getRowCount() >= arr.getCountElementInRow()) {
 				// searching in the first column and return elem with same position (index) from last column
 				let arrCol = arr.getCol(0);
-				resIndex = _func.lookupBinarySearch(lookingValue, arrCol, false);
+				resIndex = _func.lookupBinarySearch(lookingValue, arrCol);
 			} else {
 				// searching in the first row and return elem with same position (index) from last row
 				let arrRow = arr.getRow(0);
-				resIndex = _func.lookupBinarySearch(lookingValue, arrRow, false);
+				resIndex = _func.lookupBinarySearch(lookingValue, arrRow);
 			}
 
 			return resIndex;
@@ -4517,7 +4578,7 @@ function (window, undefined) {
 			if (res) {
 				return arg2;
 			}
-			return new cError(cErrorType.wrong_value_type);
+			return new cError(cErrorType.not_available);
 		}
 
 		
@@ -4694,6 +4755,7 @@ function (window, undefined) {
 	cVLOOKUP.prototype.numFormat = AscCommonExcel.cNumFormatNone;
 	// cVLOOKUP.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cVLOOKUP.prototype.argumentsType = [argType.any, argType.number, argType.number, argType.logical];
+	cVLOOKUP.prototype.enabledToSingle = {"1": true};
 	cVLOOKUP.prototype.Calculate = function (arg) {
 		let retArr = new cArray();
 		let error = false;
@@ -4752,6 +4814,7 @@ function (window, undefined) {
 	cXLOOKUP.prototype.argumentsType = [argType.any, argType.reference, argType.reference, argType.any, argType.number, argType.number];
 	cXLOOKUP.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.value_replace_area;
 	cXLOOKUP.prototype.isXLFN = true;
+	cXLOOKUP.prototype.enabledToSingle = {"1": true, "2": true, "3": true};
 	cXLOOKUP.prototype.Calculate = function (arg) {
 
 		let arg0 = arg[0], arg1 = arg[1], arg2 = arg[2];
@@ -4784,16 +4847,21 @@ function (window, undefined) {
 			arg3 = new cError(cErrorType.not_available);
 		}
 
-		//arg4/arg5 - только число
+		// arg4/arg5 - number only
 		//[match_mode]
 		//0 - If none found, return #N/A. This is the default.
 		//-1 - If none found, return the next smaller item.
 		//1 - If none found, return the next larger item.
 		//2 - A wildcard match where *, ?, and ~
-		//TODO если аргумент массив/area - результат становится размером с этот массив
-		//TODO либо обрабатывать выше и вызывать эту функцию для каждого элемента массива, либо здесь вычислять этот массив
-		if (!arg4) {
+		// TODO if the argument is an array/area - the result becomes the size of this array
+		// TODO either handle it above and call this function for each element of the array, or compute this array here
+		if (!arg4 || cElementType.empty === arg4.type) {
 			arg4 = new cNumber(0);
+		}
+		if (cElementType.cellsRange === arg4.type || cElementType.cellsRange3D === arg4.type) {
+			arg4 = arg4.cross(arguments[1]);
+		} else if (cElementType.array === arg4.type) {
+			arg4 = arg4.getElementRowCol(0, 0);
 		}
 		arg4 = arg4.tocNumber();
 		if (cElementType.error === arg4.type) {
@@ -4805,27 +4873,32 @@ function (window, undefined) {
 			}
 		}
 
-		//TODO если аргумент массив/area - результат становится размером с этот массив
-		//TODO либо обрабатывать выше и вызывать эту функцию для каждого элемента массива, либо здесь вычислять этот массив
+		// TODO if the argument is an array/area - the result becomes the size of this array
+		// TODO either handle it above and call this function for each element of the array, or compute this array here
 		//[search_mode]
 		//1 - Perform a search starting at the first item. This is the default.
 		//-1 - Perform a reverse search starting at the last item.
 		//2 - Perform a binary search that relies on lookup_array being sorted in ascending order. If not sorted, invalid results will be returned.
 		//-2 - Perform a binary search that relies on lookup_array being sorted in descending order. If not sorted, invalid results will be returned.
-		if (!arg5) {
+		if (!arg5 || cElementType.empty === arg5.type) {
 			arg5 = new cNumber(1);
+		}
+		if (cElementType.cellsRange === arg5.type || cElementType.cellsRange3D === arg5.type) {
+			arg5 = arg5.cross(arguments[1]);
+		} else if (cElementType.array === arg5.type) {
+			arg5 = arg5.getElementRowCol(0, 0);
 		}
 		arg5 = arg5.tocNumber();
 		if (cElementType.error === arg5.type) {
 			return arg5;
 		} else {
 			arg5 = parseInt(arg5.toNumber());
-			if (!(arg5 >= -2 && arg5 <= 2)) {
+			if (arg5 === 0 || !(arg5 >= -2 && arg5 <= 2)) {
 				return new cError(cErrorType.wrong_value_type);
 			}
 		}
 
-		//массив arg1 должен содержать 1 строку или 1 столбец
+		// the array arg1 must contain 1 row or 1 column
 		let dimensions1 = arg1.getDimensions();
 		let dimensions2 = arg2.getDimensions();
 		let bVertical = null;
@@ -4860,7 +4933,7 @@ function (window, undefined) {
 						res += arrayOffset;
 					}
 				}
-				//возвращаем из arg2 строку или столбец
+				// we return a row or column from arg2
 				let _startRange = 0;
 				if (dimensions2.bbox) {
 					_startRange = bVertical ? dimensions2.bbox.r1 : dimensions2.bbox.c1;
@@ -4924,6 +4997,7 @@ function (window, undefined) {
 	cVSTACK.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cVSTACK.prototype.argumentsType = [[argType.reference]];
 	cVSTACK.prototype.isXLFN = true;
+	cVSTACK.prototype.enabledToSingle = {"*": true};
 	cVSTACK.prototype.Calculate = function (arg) {
 		let unionArray;
 		for (let i = 0; i < arg.length; i++) {
@@ -4944,7 +5018,7 @@ function (window, undefined) {
 				matrix = [[arg[i]]];
 			}
 
-			//добавляем по строкам
+			// we add by rows
 			for (let j = 0; j < matrix.length; j++) {
 				if (matrix[j]) {
 					if (!unionArray) {
@@ -4981,6 +5055,7 @@ function (window, undefined) {
 	cHSTACK.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cHSTACK.prototype.argumentsType = [[argType.reference]];
 	cHSTACK.prototype.isXLFN = true;
+	cHSTACK.prototype.enabledToSingle = {"*": true};
 	cHSTACK.prototype.Calculate = function (arg) {
 		let unionArray;
 		let startCol = 0;
@@ -5038,9 +5113,9 @@ function (window, undefined) {
 			return argError;
 		}
 
-		//из документации:
+		// from the documentation:
 		//Excel returns a #VALUE! when an array constant contains one or more numbers that are not a whole number.
-		//не повторил в мс
+		// did not replicate in ms
 
 		let arg1 = arg[0];
 		if (arg1.type === arg1.empty) {
@@ -5147,6 +5222,7 @@ function (window, undefined) {
 	cTOROW.prototype.arrayIndexes = {0: 1};
 	cTOROW.prototype.argumentsType = [argType.reference, argType.number, argType.bool];
 	cTOROW.prototype.isXLFN = true;
+	cTOROW.prototype.enabledToSingle = {"0": true};
 	cTOROW.prototype.Calculate = function (arg) {
 		return toRowCol(arg, arguments[1]);
 	};
@@ -5168,6 +5244,7 @@ function (window, undefined) {
 	cTOCOL.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cTOCOL.prototype.argumentsType = [argType.reference, argType.number, argType.bool];
 	cTOCOL.prototype.isXLFN = true;
+	cTOCOL.prototype.enabledToSingle = {"0": true};
 	cTOCOL.prototype.Calculate = function (arg) {
 		return toRowCol(arg, arguments[1], true);
 	};
@@ -5270,6 +5347,7 @@ function (window, undefined) {
 	cWRAPROWS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cWRAPROWS.prototype.argumentsType = [argType.any/*vector*/, argType.number, argType.any];
 	cWRAPROWS.prototype.isXLFN = true;
+	cWRAPROWS.prototype.enabledToSingle = {"0": true};
 	cWRAPROWS.prototype.Calculate = function (arg) {
 		return wrapRowsCols(arg, arguments[1]);
 	};
@@ -5291,6 +5369,7 @@ function (window, undefined) {
 	cWRAPCOLS.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
 	cWRAPCOLS.prototype.argumentsType = [argType.any/*vector*/, argType.number, argType.any];
 	cWRAPCOLS.prototype.isXLFN = true;
+	cWRAPCOLS.prototype.enabledToSingle = {"0": true};
 	cWRAPCOLS.prototype.Calculate = function (arg) {
 		return wrapRowsCols(arg, arguments[1], true);
 	};
@@ -5311,9 +5390,94 @@ function (window, undefined) {
 	cXMATCH.prototype.arrayIndexes = {1: 1};
 	cXMATCH.prototype.argumentsType = [argType.any, argType.reference, argType.number, argType.number];
 	cXMATCH.prototype.isXLFN = true;
+	cXMATCH.prototype.enabledToSingle = {"1": true};
 	cXMATCH.prototype.Calculate = function (arg) {
 		arg[4] = true;
 		return g_oMatchCache.calculate(arg, arguments[1]);
+	};
+
+	/**
+	 * ANCHORARRAY — internal XLFN used to store the spilled-range operator `#`.
+	 * In UI formula `A1#` is shown; in XLSX it's stored as `_xlfn.ANCHORARRAY(A1)`.
+	 * Hidden from the function wizard via cFormulaFunctionGroup['NotRealised'].
+	 * @constructor
+	 * @extends {AscCommonExcel.cBaseFunction}
+	 */
+	function cANCHORARRAY() {
+	}
+
+	cANCHORARRAY.prototype = Object.create(cBaseFunction.prototype);
+	cANCHORARRAY.prototype.constructor = cANCHORARRAY;
+	cANCHORARRAY.prototype.name = 'ANCHORARRAY';
+	cANCHORARRAY.prototype.argumentsMin = 1;
+	cANCHORARRAY.prototype.argumentsMax = 1;
+	cANCHORARRAY.prototype.argumentsType = [argType.reference];
+	cANCHORARRAY.prototype.arrayIndexes = {0: 1};
+	cANCHORARRAY.prototype.enabledToSingle = {"0": true};
+	cANCHORARRAY.prototype.isXLFN = true;
+	cANCHORARRAY.prototype.returnValueType = AscCommonExcel.cReturnFormulaType.array;
+	cANCHORARRAY.prototype.Calculate = function (arg) {
+		var arg0 = arg[0];
+		var callerWs = arguments[3];
+		var anchorWs = null, anchorCol = -1, anchorRow = -1;
+		var is3D = false;
+
+		if (arg0.type === cElementType.name || arg0.type === cElementType.name3D) {
+			arg0 = arg0.toRef ? arg0.toRef(arguments[1]) : arg0.Calculate();
+			if (!arg0 || arg0.type === cElementType.error) {
+				return arg0 && arg0.type === cElementType.error ? arg0 : new cError(cErrorType.bad_reference);
+			}
+		}
+
+		if (arg0.type === cElementType.cell || arg0.type === cElementType.cellsRange) {
+			var bbox = arg0.getBBox0();
+			if (!bbox) {
+				return new cError(cErrorType.bad_reference);
+			}
+			anchorWs = arg0.getWS();
+			anchorCol = bbox.c1;
+			anchorRow = bbox.r1;
+		} else if (arg0.type === cElementType.cell3D || arg0.type === cElementType.cellsRange3D) {
+			var range3d = arg0.getRange ? arg0.getRange() : null;
+			var bbox3d = range3d && range3d.getBBox0 ? range3d.getBBox0() : (arg0.getBBox0 && arg0.getBBox0());
+			if (!bbox3d) {
+				return new cError(cErrorType.bad_reference);
+			}
+			anchorWs = arg0.getWS();
+			anchorCol = bbox3d.c1;
+			anchorRow = bbox3d.r1;
+			is3D = true;
+		} else if (arg0.type === cElementType.error) {
+			return arg0;
+		} else {
+			return new cError(cErrorType.bad_reference);
+		}
+
+		if (!anchorWs || !anchorWs.dynamicArrayManager) {
+			return new cError(cErrorType.bad_reference);
+		}
+
+		var anchorCell = null;
+		anchorWs.getCell3(anchorRow, anchorCol)._foreachNoEmpty(function (c) { anchorCell = c; });
+		if (anchorCell) {
+			anchorCell._checkDirty();
+		}
+
+		var spillRef = anchorWs.dynamicArrayManager.getDynamicArrayFirstCell(anchorCol, anchorRow);
+		if (!spillRef) {
+			return new cError(cErrorType.bad_reference);
+		}
+		// propagate #SPILL! from a blocked anchor formula
+		anchorWs.getCell3(spillRef.r1, spillRef.c1)._foreachNoEmpty(function (c) { anchorCell = c; });
+		if (anchorCell && anchorCell.formulaParsed && anchorCell.formulaParsed.aca && anchorCell.formulaParsed.ca) {
+			return new cError(cErrorType.cannot_be_spilled);
+		}
+
+		var rangeName = anchorWs.getRange3(spillRef.r1, spillRef.c1, spillRef.r2, spillRef.c2).getName();
+		if (is3D || (callerWs && callerWs !== anchorWs)) {
+			return new cArea3D(rangeName, anchorWs, anchorWs);
+		}
+		return new cArea(rangeName, anchorWs);
 	};
 
 	var g_oVLOOKUPCache = new VHLOOKUPCache(false);
