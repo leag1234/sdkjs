@@ -5016,6 +5016,48 @@
 		}
 	};
 
+	/**
+	 * Enter with a dashed frame around the copied or cut cells pastes them and removes the frame, like Excel.
+	 * The data comes from the copy made in this editor, so what is pasted is always what the frame shows.
+	 * @returns {boolean} false when there is nothing to paste: Enter then moves the active cell
+	 */
+	WorkbookView.prototype.pasteFramedRange = function () {
+		const oWs = this.getWorksheet();
+		if (!oWs || this.getCellEditMode() || oWs.objectRender.selectedGraphicObjectsExists()) {
+			return false;
+		}
+		let bFramed = false;
+		for (let i in this.wsViews) {
+			if (this.wsViews[i].getCutRange()) {
+				bFramed = true;
+				break;
+			}
+		}
+		const aCopied = bFramed && AscCommon.g_clipboardBase.LastCopyBinary;
+		if (!aCopied || AscCommon.g_clipboardBase.IsWorking()) {
+			return false;
+		}
+		let sInternal = null, sText = null;
+		for (let i = 0; i < aCopied.length; ++i) {
+			if (AscCommon.c_oAscClipboardDataFormat.Internal === aCopied[i].type) {
+				sInternal = aCopied[i].data;
+			} else if (AscCommon.c_oAscClipboardDataFormat.Text === aCopied[i].type) {
+				sText = aCopied[i].data;
+			}
+		}
+		if (!sInternal) {
+			return false;
+		}
+		this.Api.asc_PasteData(AscCommon.c_oAscClipboardDataFormat.Internal, sInternal, null, sText, true);
+		this.cleanCopyData(true);
+		if (AscCommon.g_clipboardBase.needClearBuffer) {
+			// the cut cells have moved: they can not be pasted a second time
+			AscCommon.g_clipboardBase.ClearBuffer();
+			AscCommon.g_clipboardBase.needClearBuffer = false;
+		}
+		return true;
+	};
+
 	WorkbookView.prototype.cleanCopyData = function (bDrawSelection, bCleanBuffer) {
 		if(this.cutIdSheet == null) {
 			var activeWs = this.wsViews[this.wsActive];

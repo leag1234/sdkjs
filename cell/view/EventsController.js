@@ -1174,6 +1174,11 @@
 							oThis.handlers.trigger("editCell", oEnterOptions);
 							break;
 						}
+						// Like Excel: while the copied (or cut) cells keep their dashed frame, Enter pastes them once
+						if (bCanEdit && !bIsSelect && oWb.pasteFramedRange()) {
+							nRetValue = keydownresult_PreventAll;
+							break;
+						}
 						// Special case (movement in the selected area is possible)
 						bSelectionActivePointChanged = true;
 						if (bIsSelect) {

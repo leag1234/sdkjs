@@ -1053,5 +1053,35 @@ $(function () {
 		}
 	});
 
+	QUnit.test("Test: Enter pastes the framed cells once", function (assert) {
+		const base = AscCommon.g_clipboardBase, format = AscCommon.c_oAscClipboardDataFormat;
+		// an earlier cut-and-paste test may leave this set; the test page has no clipboard API to clear the buffer with
+		base.needClearBuffer = false;
+		const value = function (address) { return ws.getRange2(address).getValue(); };
+		const select = function (c, r) { ws.selectionRange.ranges = [getRange(c, r, c, r)]; };
+		ws.getRange2("L1").setValue("framed");
+		select(11, 0);
+		base.LastCopyBinary = [{type: format.Text, data: "framed"},
+			{type: format.Internal, data: AscCommonExcel.g_clipboardExcel.copyProcessor.getBinaryForCopy(ws, wsView.objectRender)}];
+
+		select(12, 0);
+		assert.strictEqual(api.wb.pasteFramedRange(), false, "No frame: Enter moves the active cell");
+		assert.strictEqual(value("M1"), "", "No frame: nothing is pasted");
+
+		wsView.setCutRange([getRange(11, 0, 11, 0)]);
+		assert.strictEqual(api.wb.pasteFramedRange(), true, "A frame: Enter pastes");
+		assert.strictEqual(value("M1"), "framed", "The copied cell is pasted");
+		assert.strictEqual(wsView.getCutRange(), null, "The frame is removed");
+
+		select(12, 1);
+		assert.strictEqual(api.wb.pasteFramedRange(), false, "The second Enter moves the active cell");
+		assert.strictEqual(value("M2"), "", "The second Enter pastes nothing");
+
+		base.LastCopyBinary = null;
+		wsView.setCutRange([getRange(11, 0, 11, 0)]);
+		assert.strictEqual(api.wb.pasteFramedRange(), false, "A frame without data of this editor: Enter moves the active cell");
+		wsView.setCutRange(null);
+	});
+
 	QUnit.module("CopyPaste");
 });
