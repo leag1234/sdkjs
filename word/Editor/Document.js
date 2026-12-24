@@ -1994,7 +1994,15 @@ CDocument.prototype.private_IsLeftMarginHit = function(X, Y, PageIndex)
 	if (!oFrame)
 		return false;
 
+	// While a header or footer is being edited, the selection bar works on its lines (above and below the body).
+	if (this.private_IsMarginSelectionInHdrFtr())
+		return X < oFrame.X && (Y < oFrame.Y || Y > oFrame.YLimit);
+
 	return X < oFrame.X && Y >= oFrame.Y && Y <= oFrame.YLimit;
+};
+CDocument.prototype.private_IsMarginSelectionInHdrFtr = function()
+{
+	return docpostype_HdrFtr === this.GetDocPosType() && !!this.HdrFtr.CurHdrFtr;
 };
 CDocument.prototype.private_GetMarginSelectionPoint = function(X, Y, PageIndex)
 {
@@ -2004,7 +2012,7 @@ CDocument.prototype.private_GetMarginSelectionPoint = function(X, Y, PageIndex)
 
 	return {
 		X : oFrame.X,
-		Y : Math.min(Math.max(Y, oFrame.Y), oFrame.YLimit)
+		Y : this.private_IsMarginSelectionInHdrFtr() ? Y : Math.min(Math.max(Y, oFrame.Y), oFrame.YLimit)
 	};
 };
 CDocument.prototype.GetColumnContentFrame = function(pageAbs, columnAbs, sectPr)
@@ -10656,6 +10664,7 @@ CDocument.prototype.OnMouseDown = function(e, X, Y, PageIndex)
 			var nRightX = oFrame.XLimit - 0.1;
 			var nY      = oMarginPoint.Y;
 			var nButton = e.Button;
+			var isHdrFtrMargin = this.private_IsMarginSelectionInHdrFtr();
 			var fEvent  = function(nType, nClickCount, isShift)
 			{
 				return {Type : nType, ClickCount : nClickCount, Button : nButton, ShiftKey : !!isShift, CtrlKey : false};
@@ -10676,7 +10685,8 @@ CDocument.prototype.OnMouseDown = function(e, X, Y, PageIndex)
 			else if (2 === e.ClickCount)
 			{
 				this.RemoveSelection();
-				this.SetDocPosType(docpostype_Content);
+				if (!isHdrFtrMargin)
+					this.SetDocPosType(docpostype_Content);
 				this.Selection_SetStart(nLeftX, nY, fEvent(AscCommon.g_mouse_event_type_down, 3, false));
 				this.Selection_SetEnd(nLeftX, nY, fEvent(AscCommon.g_mouse_event_type_up, 3, false));
 				this.MarginSelection = {Active : false, SkipMouseUp : true};
@@ -10684,7 +10694,8 @@ CDocument.prototype.OnMouseDown = function(e, X, Y, PageIndex)
 			else
 			{
 				this.RemoveSelection();
-				this.SetDocPosType(docpostype_Content);
+				if (!isHdrFtrMargin)
+					this.SetDocPosType(docpostype_Content);
 				this.SetTextSelectionType(AscWord.TEXT_SELECTION_TYPE.Common);
 				this.Selection_SetStart(nLeftX, nY, fEvent(AscCommon.g_mouse_event_type_down, 1, false));
 				this.Selection_SetEnd(nRightX, nY, fEvent(AscCommon.g_mouse_event_type_move, 1, false));
@@ -27871,19 +27882,19 @@ CDocument.prototype.GetSectionEndMarkPr = function(nType)
 		switch (nType)
 		{
 			case c_oAscSectionBreakType.Column     :
-				strSectionBreak = " End of Section ";
+				strSectionBreak = " " + AscCommon.translateManager.getValue("End of Section") + " ";
 				break;
 			case c_oAscSectionBreakType.Continuous :
-				strSectionBreak = " Section Break (Continuous) ";
+				strSectionBreak = " " + AscCommon.translateManager.getValue("Section Break (Continuous)") + " ";
 				break;
 			case c_oAscSectionBreakType.EvenPage   :
-				strSectionBreak = " Section Break (Even Page) ";
+				strSectionBreak = " " + AscCommon.translateManager.getValue("Section Break (Even Page)") + " ";
 				break;
 			case c_oAscSectionBreakType.NextPage   :
-				strSectionBreak = " Section Break (Next Page) ";
+				strSectionBreak = " " + AscCommon.translateManager.getValue("Section Break (Next Page)") + " ";
 				break;
 			case c_oAscSectionBreakType.OddPage    :
-				strSectionBreak = " Section Break (Odd Page) ";
+				strSectionBreak = " " + AscCommon.translateManager.getValue("Section Break (Odd Page)") + " ";
 				break;
 		}
 

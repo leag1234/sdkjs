@@ -3002,21 +3002,27 @@ function (window, undefined) {
 	};
 
 	/** @constructor */
-	function asc_CParagraphSpacing(obj) {
+		function asc_CParagraphSpacing(obj) {
 
-		if (obj) {
-			this.Line = (undefined != obj.Line) ? obj.Line : null; // Distance between lines inside a paragraph
-			this.LineRule = (undefined != obj.LineRule) ? obj.LineRule : null; // Type of the distance between lines
-			this.Before = (undefined != obj.Before) ? obj.Before : null; // Additional spacing before the paragraph
-			this.After = (undefined != obj.After) ? obj.After : null; // Additional spacing after the paragraph
+			if (obj) {
+				this.Line = (undefined != obj.Line) ? obj.Line : null; // Distance between lines inside a paragraph
+				this.LineRule = (undefined != obj.LineRule) ? obj.LineRule : null; // Type of the distance between lines
+				this.Before = (undefined != obj.Before) ? obj.Before : null; // Additional spacing before the paragraph
+				this.After = (undefined != obj.After) ? obj.After : null; // Additional spacing after the paragraph
+				this.BeforeLines = (undefined != obj.BeforeLines) ? obj.BeforeLines : null; // Spacing before the paragraph in 1/100 lines
+				this.AfterLines = (undefined != obj.AfterLines) ? obj.AfterLines : null; // Spacing after the paragraph in 1/100 lines
+				this.LineUnit = (undefined != obj.LineUnit) ? obj.LineUnit : null; // Size of one line in mm
+			}
+			else {
+				this.Line = undefined; // Distance between lines inside a paragraph
+				this.LineRule = undefined; // Type of the distance between lines
+				this.Before = undefined; // Additional spacing before the paragraph
+				this.After = undefined; // Additional spacing after the paragraph
+				this.BeforeLines = undefined; // Spacing before the paragraph in 1/100 lines
+				this.AfterLines = undefined; // Spacing after the paragraph in 1/100 lines
+				this.LineUnit = undefined; // Size of one line in mm
+			}
 		}
-		else {
-			this.Line = undefined; // Distance between lines inside a paragraph
-			this.LineRule = undefined; // Type of the distance between lines
-			this.Before = undefined; // Additional spacing before the paragraph
-			this.After = undefined; // Additional spacing after the paragraph
-		}
-	}
 
 	asc_CParagraphSpacing.prototype.asc_getLine = function () {
 		return this.Line;
@@ -3027,9 +3033,18 @@ function (window, undefined) {
 	asc_CParagraphSpacing.prototype.asc_getBefore = function () {
 		return this.Before;
 	};
-	asc_CParagraphSpacing.prototype.asc_getAfter = function () {
-		return this.After;
-	};
+		asc_CParagraphSpacing.prototype.asc_getAfter = function () {
+			return this.After;
+		};
+		asc_CParagraphSpacing.prototype.asc_getBeforeLines = function () {
+			return this.BeforeLines;
+		};
+		asc_CParagraphSpacing.prototype.asc_getAfterLines = function () {
+			return this.AfterLines;
+		};
+		asc_CParagraphSpacing.prototype.asc_getLineUnit = function () {
+			return this.LineUnit;
+		};
 	asc_CParagraphSpacing.prototype.asc_putLine = function (v) {
 		this.Line = v;
 	};
@@ -3039,23 +3054,42 @@ function (window, undefined) {
 	asc_CParagraphSpacing.prototype.asc_putBefore = function (v) {
 		this.Before = v;
 	};
-	asc_CParagraphSpacing.prototype.asc_putAfter = function (v) {
-		this.After = v;
-	};
+		asc_CParagraphSpacing.prototype.asc_putAfter = function (v) {
+			this.After = v;
+		};
+		asc_CParagraphSpacing.prototype.asc_putBeforeLines = function (v) {
+			this.BeforeLines = v;
+		};
+		asc_CParagraphSpacing.prototype.asc_putAfterLines = function (v) {
+			this.AfterLines = v;
+		};
+		asc_CParagraphSpacing.prototype.asc_putLineUnit = function (v) {
+			this.LineUnit = v;
+		};
 
 	/** @constructor */
-	function asc_CParagraphInd(obj) {
-		if (obj) {
-			this.Left = (undefined != obj.Left) ? obj.Left : null; // Left indent
-			this.Right = (undefined != obj.Right) ? obj.Right : null; // Right indent
-			this.FirstLine = (undefined != obj.FirstLine) ? obj.FirstLine : null; // First line
+		function asc_CParagraphInd(obj) {
+			if (obj) {
+				this.Left = (undefined != obj.Left) ? obj.Left : null; // Left indent
+				this.Right = (undefined != obj.Right) ? obj.Right : null; // Right indent
+				this.FirstLine = (undefined != obj.FirstLine) ? obj.FirstLine : null; // First line
+				this.LeftChars = (undefined != obj.LeftChars) ? obj.LeftChars : null; // Left indent in 1/100 characters
+				this.RightChars = (undefined != obj.RightChars) ? obj.RightChars : null; // Right indent in 1/100 characters
+				this.FirstLineChars = (undefined != obj.FirstLineChars) ? obj.FirstLineChars : null; // First line indent in 1/100 characters
+				this.HangingChars = (undefined != obj.HangingChars) ? obj.HangingChars : null; // Hanging indent in 1/100 characters
+				this.CharUnit = (undefined != obj.CharUnit) ? obj.CharUnit : null; // Size of one character in mm
+			}
+			else {
+				this.Left = undefined; // Left indent
+				this.Right = undefined; // Right indent
+				this.FirstLine = undefined; // First line
+				this.LeftChars = undefined; // Left indent in 1/100 characters
+				this.RightChars = undefined; // Right indent in 1/100 characters
+				this.FirstLineChars = undefined; // First line indent in 1/100 characters
+				this.HangingChars = undefined; // Hanging indent in 1/100 characters
+				this.CharUnit = undefined; // Size of one character in mm
+			}
 		}
-		else {
-			this.Left = undefined; // Left indent
-			this.Right = undefined; // Right indent
-			this.FirstLine = undefined; // First line
-		}
-	}
 
 	asc_CParagraphInd.prototype.asc_getLeft = function () {
 		return this.Left;
@@ -3072,9 +3106,39 @@ function (window, undefined) {
 	asc_CParagraphInd.prototype.asc_getFirstLine = function () {
 		return this.FirstLine;
 	};
-	asc_CParagraphInd.prototype.asc_putFirstLine = function (v) {
-		this.FirstLine = v;
-	};
+		asc_CParagraphInd.prototype.asc_putFirstLine = function (v) {
+			this.FirstLine = v;
+		};
+		asc_CParagraphInd.prototype.asc_getLeftChars = function () {
+			return this.LeftChars;
+		};
+		asc_CParagraphInd.prototype.asc_putLeftChars = function (v) {
+			this.LeftChars = v;
+		};
+		asc_CParagraphInd.prototype.asc_getRightChars = function () {
+			return this.RightChars;
+		};
+		asc_CParagraphInd.prototype.asc_putRightChars = function (v) {
+			this.RightChars = v;
+		};
+		asc_CParagraphInd.prototype.asc_getFirstLineChars = function () {
+			return this.FirstLineChars;
+		};
+		asc_CParagraphInd.prototype.asc_putFirstLineChars = function (v) {
+			this.FirstLineChars = v;
+		};
+		asc_CParagraphInd.prototype.asc_getHangingChars = function () {
+			return this.HangingChars;
+		};
+		asc_CParagraphInd.prototype.asc_putHangingChars = function (v) {
+			this.HangingChars = v;
+		};
+		asc_CParagraphInd.prototype.asc_getCharUnit = function () {
+			return this.CharUnit;
+		};
+		asc_CParagraphInd.prototype.asc_putCharUnit = function (v) {
+			this.CharUnit = v;
+		};
 
 	/** @constructor */
 	function asc_CParagraphProperty(obj) {
@@ -8783,7 +8847,13 @@ function (window, undefined) {
 	prot["put_LineRule"] = prot["asc_putLineRule"] = prot.asc_putLineRule;
 	prot["get_Before"] = prot["asc_getBefore"] = prot.asc_getBefore;
 	prot["put_Before"] = prot["asc_putBefore"] = prot.asc_putBefore;
-	prot["get_After"] = prot["asc_getAfter"] = prot.asc_getAfter;
+		prot["get_After"] = prot["asc_getAfter"] = prot.asc_getAfter;
+		prot["get_BeforeLines"] = prot["asc_getBeforeLines"] = prot.asc_getBeforeLines;
+		prot["put_BeforeLines"] = prot["asc_putBeforeLines"] = prot.asc_putBeforeLines;
+		prot["get_AfterLines"] = prot["asc_getAfterLines"] = prot.asc_getAfterLines;
+		prot["put_AfterLines"] = prot["asc_putAfterLines"] = prot.asc_putAfterLines;
+		prot["get_LineUnit"] = prot["asc_getLineUnit"] = prot.asc_getLineUnit;
+		prot["put_LineUnit"] = prot["asc_putLineUnit"] = prot.asc_putLineUnit;
 	prot["put_After"] = prot["asc_putAfter"] = prot.asc_putAfter;
 
 	window["Asc"]["asc_CParagraphInd"] = window["Asc"].asc_CParagraphInd = asc_CParagraphInd;
@@ -8792,8 +8862,18 @@ function (window, undefined) {
 	prot["put_Left"] = prot["asc_putLeft"] = prot.asc_putLeft;
 	prot["get_Right"] = prot["asc_getRight"] = prot.asc_getRight;
 	prot["put_Right"] = prot["asc_putRight"] = prot.asc_putRight;
-	prot["get_FirstLine"] = prot["asc_getFirstLine"] = prot.asc_getFirstLine;
-	prot["put_FirstLine"] = prot["asc_putFirstLine"] = prot.asc_putFirstLine;
+		prot["get_FirstLine"] = prot["asc_getFirstLine"] = prot.asc_getFirstLine;
+		prot["put_FirstLine"] = prot["asc_putFirstLine"] = prot.asc_putFirstLine;
+		prot["get_LeftChars"] = prot["asc_getLeftChars"] = prot.asc_getLeftChars;
+		prot["put_LeftChars"] = prot["asc_putLeftChars"] = prot.asc_putLeftChars;
+		prot["get_RightChars"] = prot["asc_getRightChars"] = prot.asc_getRightChars;
+		prot["put_RightChars"] = prot["asc_putRightChars"] = prot.asc_putRightChars;
+		prot["get_FirstLineChars"] = prot["asc_getFirstLineChars"] = prot.asc_getFirstLineChars;
+		prot["put_FirstLineChars"] = prot["asc_putFirstLineChars"] = prot.asc_putFirstLineChars;
+		prot["get_HangingChars"] = prot["asc_getHangingChars"] = prot.asc_getHangingChars;
+		prot["put_HangingChars"] = prot["asc_putHangingChars"] = prot.asc_putHangingChars;
+		prot["get_CharUnit"] = prot["asc_getCharUnit"] = prot.asc_getCharUnit;
+		prot["put_CharUnit"] = prot["asc_putCharUnit"] = prot.asc_putCharUnit;
 
 	window["Asc"]["asc_CParagraphProperty"] = window["Asc"].asc_CParagraphProperty = asc_CParagraphProperty;
 	prot = asc_CParagraphProperty.prototype;

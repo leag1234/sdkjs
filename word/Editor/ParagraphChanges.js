@@ -751,6 +751,98 @@ CChangesParagraphIndRight.prototype.Load = private_ParagraphChangesOnLoadPr;
 CChangesParagraphIndRight.prototype.CheckLock = private_ParagraphContentChangesCheckLock;
 /**
  * @constructor
+ * @extends {AscDFH.CChangesBaseLongProperty}
+ */
+function CChangesParagraphIndLeftChars(Class, Old, New, Color)
+{
+	AscDFH.CChangesBaseLongProperty.call(this, Class, Old, New, Color);
+}
+CChangesParagraphIndLeftChars.prototype = Object.create(AscDFH.CChangesBaseLongProperty.prototype);
+CChangesParagraphIndLeftChars.prototype.constructor = CChangesParagraphIndLeftChars;
+CChangesParagraphIndLeftChars.prototype.Type = AscDFH.historyitem_Paragraph_Ind_LeftChars;
+CChangesParagraphIndLeftChars.prototype.private_SetValue = function(Value)
+{
+	var oParagraph = this.Class;
+	if (undefined === oParagraph.Pr.Ind)
+		oParagraph.Pr.Ind = new CParaInd();
+	oParagraph.Pr.Ind.LeftChars = Value;
+	oParagraph.CompiledPr.NeedRecalc = true;
+	oParagraph.private_UpdateTrackRevisionOnChangeParaPr(false);
+};
+CChangesParagraphIndLeftChars.prototype.Merge = private_ParagraphChangesOnMergePr;
+CChangesParagraphIndLeftChars.prototype.Load = private_ParagraphChangesOnLoadPr;
+CChangesParagraphIndLeftChars.prototype.CheckLock = private_ParagraphContentChangesCheckLock;
+/**
+ * @constructor
+ * @extends {AscDFH.CChangesBaseLongProperty}
+ */
+function CChangesParagraphIndRightChars(Class, Old, New, Color)
+{
+	AscDFH.CChangesBaseLongProperty.call(this, Class, Old, New, Color);
+}
+CChangesParagraphIndRightChars.prototype = Object.create(AscDFH.CChangesBaseLongProperty.prototype);
+CChangesParagraphIndRightChars.prototype.constructor = CChangesParagraphIndRightChars;
+CChangesParagraphIndRightChars.prototype.Type = AscDFH.historyitem_Paragraph_Ind_RightChars;
+CChangesParagraphIndRightChars.prototype.private_SetValue = function(Value)
+{
+	var oParagraph = this.Class;
+	if (undefined === oParagraph.Pr.Ind)
+		oParagraph.Pr.Ind = new CParaInd();
+	oParagraph.Pr.Ind.RightChars = Value;
+	oParagraph.CompiledPr.NeedRecalc = true;
+	oParagraph.private_UpdateTrackRevisionOnChangeParaPr(false);
+};
+CChangesParagraphIndRightChars.prototype.Merge = private_ParagraphChangesOnMergePr;
+CChangesParagraphIndRightChars.prototype.Load = private_ParagraphChangesOnLoadPr;
+CChangesParagraphIndRightChars.prototype.CheckLock = private_ParagraphContentChangesCheckLock;
+/**
+ * @constructor
+ * @extends {AscDFH.CChangesBaseLongProperty}
+ */
+function CChangesParagraphIndFirstLineChars(Class, Old, New, Color)
+{
+	AscDFH.CChangesBaseLongProperty.call(this, Class, Old, New, Color);
+}
+CChangesParagraphIndFirstLineChars.prototype = Object.create(AscDFH.CChangesBaseLongProperty.prototype);
+CChangesParagraphIndFirstLineChars.prototype.constructor = CChangesParagraphIndFirstLineChars;
+CChangesParagraphIndFirstLineChars.prototype.Type = AscDFH.historyitem_Paragraph_Ind_FirstLineChars;
+CChangesParagraphIndFirstLineChars.prototype.private_SetValue = function(Value)
+{
+	var oParagraph = this.Class;
+	if (undefined === oParagraph.Pr.Ind)
+		oParagraph.Pr.Ind = new CParaInd();
+	oParagraph.Pr.Ind.FirstLineChars = Value;
+	oParagraph.CompiledPr.NeedRecalc = true;
+	oParagraph.private_UpdateTrackRevisionOnChangeParaPr(false);
+};
+CChangesParagraphIndFirstLineChars.prototype.Merge = private_ParagraphChangesOnMergePr;
+CChangesParagraphIndFirstLineChars.prototype.Load = private_ParagraphChangesOnLoadPr;
+CChangesParagraphIndFirstLineChars.prototype.CheckLock = private_ParagraphContentChangesCheckLock;
+/**
+ * @constructor
+ * @extends {AscDFH.CChangesBaseLongProperty}
+ */
+function CChangesParagraphIndHangingChars(Class, Old, New, Color)
+{
+	AscDFH.CChangesBaseLongProperty.call(this, Class, Old, New, Color);
+}
+CChangesParagraphIndHangingChars.prototype = Object.create(AscDFH.CChangesBaseLongProperty.prototype);
+CChangesParagraphIndHangingChars.prototype.constructor = CChangesParagraphIndHangingChars;
+CChangesParagraphIndHangingChars.prototype.Type = AscDFH.historyitem_Paragraph_Ind_HangingChars;
+CChangesParagraphIndHangingChars.prototype.private_SetValue = function(Value)
+{
+	var oParagraph = this.Class;
+	if (undefined === oParagraph.Pr.Ind)
+		oParagraph.Pr.Ind = new CParaInd();
+	oParagraph.Pr.Ind.HangingChars = Value;
+	oParagraph.CompiledPr.NeedRecalc = true;
+	oParagraph.private_UpdateTrackRevisionOnChangeParaPr(false);
+};
+CChangesParagraphIndHangingChars.prototype.Merge = private_ParagraphChangesOnMergePr;
+CChangesParagraphIndHangingChars.prototype.Load = private_ParagraphChangesOnLoadPr;
+CChangesParagraphIndHangingChars.prototype.CheckLock = private_ParagraphContentChangesCheckLock;
+/**
+ * @constructor
  * @extends {AscDFH.CChangesBaseBoolProperty}
  */
 function CChangesParagraphContextualSpacing(Class, Old, New, Color)

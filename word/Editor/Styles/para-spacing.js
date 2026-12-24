@@ -42,6 +42,12 @@
 
 (function(window)
 {
+	function ParaLinesToMM(Lines, LinePitchTwips)
+	{
+		var LinePitchMM = (LinePitchTwips > 0 ? LinePitchTwips / 20 : 12) * 25.4 / 72;
+		return Lines / 100 * LinePitchMM;
+	}
+
 	/**
 	 * Class representing paragraph spacing
 	 * @constructor
@@ -87,6 +93,8 @@
 		{
 			this.Before = Spacing.Before;
 			this.BeforePct = undefined;
+			if ( undefined === Spacing.BeforeLines )
+				this.BeforeLines = undefined;
 		}
 
 		if ( undefined != Spacing.BeforeAutoSpacing )
@@ -96,6 +104,8 @@
 		{
 			this.After = Spacing.After;
 			this.AfterPct = undefined;
+			if ( undefined === Spacing.AfterLines )
+				this.AfterLines = undefined;
 		}
 
 		if ( undefined != Spacing.AfterAutoSpacing )
@@ -118,6 +128,20 @@
 
 		if (undefined !== Spacing.AfterLines)
 			this.AfterLines = Spacing.AfterLines;
+	};
+	ParaSpacing.prototype.ApplyLines = function(LinePitchTwips)
+	{
+		if ( undefined !== this.BeforeLines )
+		{
+			this.Before = ParaLinesToMM(this.BeforeLines, LinePitchTwips);
+			this.BeforeLines = undefined;
+		}
+
+		if ( undefined !== this.AfterLines )
+		{
+			this.After = ParaLinesToMM(this.AfterLines, LinePitchTwips);
+			this.AfterLines = undefined;
+		}
 	};
 	ParaSpacing.prototype.Is_Equal = function(Spacing)
 	{

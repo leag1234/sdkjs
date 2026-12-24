@@ -1999,6 +1999,10 @@
 	window['AscDFH'].historyitem_Paragraph_Spacing_AfterLines       = window['AscDFH'].historyitem_type_Paragraph | 46;
 	window['AscDFH'].historyitem_Paragraph_AutoSpaceDE             = window['AscDFH'].historyitem_type_Paragraph | 47;
 	window['AscDFH'].historyitem_Paragraph_AutoSpaceDN             = window['AscDFH'].historyitem_type_Paragraph | 48;
+	window['AscDFH'].historyitem_Paragraph_Ind_LeftChars           = window['AscDFH'].historyitem_type_Paragraph | 49;
+	window['AscDFH'].historyitem_Paragraph_Ind_RightChars          = window['AscDFH'].historyitem_type_Paragraph | 50;
+	window['AscDFH'].historyitem_Paragraph_Ind_FirstLineChars      = window['AscDFH'].historyitem_type_Paragraph | 51;
+	window['AscDFH'].historyitem_Paragraph_Ind_HangingChars        = window['AscDFH'].historyitem_type_Paragraph | 52;
 	//------------------------------------------------------------------------------------------------------------------
 	// Types of changes in the ParaTextPr class
 	//------------------------------------------------------------------------------------------------------------------

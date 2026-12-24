@@ -378,6 +378,7 @@
 			"word/Drawing/stylespainter.js",
 			"word/Drawing/DrawingDocumentInterface.js",
 			"word/Drawing/DrawingDocument.js",
+			"word/Drawing/PageNavigation.js",
 			"word/Drawing/GraphicsEvents.js",
 			"word/Drawing/Rulers.js",
 			"word/Drawing/printpreview.js",

@@ -512,7 +512,11 @@ var c_oSerProp_pPrType = {
 	Spacing_AfterLines: 48,
 	Spacing_BeforeLines: 49,
 	AutoSpaceDE: 50,
-	AutoSpaceDN: 51
+	AutoSpaceDN: 51,
+	Ind_LeftChars: 52,
+	Ind_RightChars: 53,
+	Ind_FirstLineChars: 54,
+	Ind_HangingChars: 55
 };
 var c_oSerProp_rPrType = {
     Bold:0,
@@ -2969,6 +2973,12 @@ function Binary_pPrWriter(memory, oNumIdMap, oBinaryHeaderFooterTableWriter, sav
             this.memory.WriteByte(c_oSerPropLenType.Long);
             this.bs.writeMmToTwips(Ind.Left);
         }
+        if(null != Ind.LeftChars && undefined !== Ind.LeftChars)
+        {
+            this.memory.WriteByte(c_oSerProp_pPrType.Ind_LeftChars);
+            this.memory.WriteByte(c_oSerPropLenType.Long);
+            this.memory.WriteLong(Ind.LeftChars);
+        }
         //Right
         if(null != Ind.Right)
         {
@@ -2976,12 +2986,30 @@ function Binary_pPrWriter(memory, oNumIdMap, oBinaryHeaderFooterTableWriter, sav
             this.memory.WriteByte(c_oSerPropLenType.Long);
             this.bs.writeMmToTwips(Ind.Right);
         }
+        if(null != Ind.RightChars && undefined !== Ind.RightChars)
+        {
+            this.memory.WriteByte(c_oSerProp_pPrType.Ind_RightChars);
+            this.memory.WriteByte(c_oSerPropLenType.Long);
+            this.memory.WriteLong(Ind.RightChars);
+        }
         //FirstLine
         if(null != Ind.FirstLine)
         {
             this.memory.WriteByte(c_oSerProp_pPrType.Ind_FirstLineTwips);
             this.memory.WriteByte(c_oSerPropLenType.Long);
             this.bs.writeMmToTwips(Ind.FirstLine);
+        }
+        if(null != Ind.FirstLineChars && undefined !== Ind.FirstLineChars)
+        {
+            this.memory.WriteByte(c_oSerProp_pPrType.Ind_FirstLineChars);
+            this.memory.WriteByte(c_oSerPropLenType.Long);
+            this.memory.WriteLong(Ind.FirstLineChars);
+        }
+        if(null != Ind.HangingChars && undefined !== Ind.HangingChars)
+        {
+            this.memory.WriteByte(c_oSerProp_pPrType.Ind_HangingChars);
+            this.memory.WriteByte(c_oSerPropLenType.Long);
+            this.memory.WriteLong(Ind.HangingChars);
         }
     };
     this.WriteSpacing = function(Spacing)
@@ -10072,8 +10100,12 @@ function Binary_pPrReader(doc, oReadResult, stream)
             case c_oSerProp_pPrType.Ind_Right: Ind.Right = this.bcr.ReadDouble();break;
             case c_oSerProp_pPrType.Ind_FirstLine: Ind.FirstLine = this.bcr.ReadDouble();break;
 			case c_oSerProp_pPrType.Ind_LeftTwips: Ind.Left = g_dKoef_twips_to_mm * this.stream.GetULongLE();break;
+			case c_oSerProp_pPrType.Ind_LeftChars: Ind.LeftChars = this.stream.GetULongLE();break;
 			case c_oSerProp_pPrType.Ind_RightTwips: Ind.Right = g_dKoef_twips_to_mm * this.stream.GetULongLE();break;
+			case c_oSerProp_pPrType.Ind_RightChars: Ind.RightChars = this.stream.GetULongLE();break;
 			case c_oSerProp_pPrType.Ind_FirstLineTwips: Ind.FirstLine = g_dKoef_twips_to_mm * this.stream.GetULongLE();break;
+			case c_oSerProp_pPrType.Ind_FirstLineChars: Ind.FirstLineChars = this.stream.GetULongLE();break;
+			case c_oSerProp_pPrType.Ind_HangingChars: Ind.HangingChars = this.stream.GetULongLE();break;
             default:
                 res = c_oSerConstants.ReadUnknown;
                 break;

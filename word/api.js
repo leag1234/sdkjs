@@ -5229,6 +5229,10 @@ background-repeat: no-repeat;\
 		else if (undefined === SpacingLine.BeforeAutoSpacing)
 			SpacingLine.Before = AscCommonWord.UnknownValue;
 
+		var oUnits = this.GetParagraphUnits();
+		if (oUnits)
+			SpacingLine.LineUnit = oUnits.LineUnit;
+
 		this.sendEvent("asc_onParaSpacingLine", new AscCommon.asc_CParagraphSpacing(SpacingLine));
 	};
 	asc_docs_api.prototype.sync_PageBreakCallback = function(isBreak)
@@ -5264,6 +5268,15 @@ background-repeat: no-repeat;\
 	};
 	asc_docs_api.prototype.sync_PrPropCallback          = function(prProp)
 	{
+		var oUnits = this.GetParagraphUnits();
+		if (oUnits)
+		{
+			if (prProp.Ind)
+				prProp.Ind.CharUnit = oUnits.CharUnit;
+			if (prProp.Spacing)
+				prProp.Spacing.LineUnit = oUnits.LineUnit;
+		}
+
 		var _len = this.SelectedObjectsStack.length;
 		if (_len > 0)
 		{
@@ -5275,6 +5288,29 @@ background-repeat: no-repeat;\
 		}
 
 		this.SelectedObjectsStack[this.SelectedObjectsStack.length] = new asc_CSelectedObject(c_oAscTypeSelectElement.Paragraph, new Asc.asc_CParagraphProperty(prProp));
+	};
+
+	asc_docs_api.prototype.GetParagraphUnits = function()
+	{
+		var oLogicDocument = this.private_GetLogicDocument();
+		if (!oLogicDocument)
+			return null;
+
+		var oParagraph = oLogicDocument.GetFirstParagraphInSelection();
+		if (!oParagraph)
+			return null;
+
+		var oCompiledPr = oParagraph.Get_CompiledPr2(false);
+		var nCharUnit = oParagraph.private_GetCharUnitFontSize(oCompiledPr.ParaPr.Ind, oCompiledPr.TextPr) * AscCommonWord.g_dKoef_pt_to_mm;
+		var oSectPr = oParagraph.Get_SectPr();
+		var oDocGrid = oSectPr ? oSectPr.GetDocGrid() : null;
+		var nLinePitch = (oDocGrid && oDocGrid.IsLines()) ? oDocGrid.LinePitch : 0;
+		var nLineUnit = (nLinePitch > 0) ? nLinePitch * AscCommonWord.g_dKoef_twips_to_mm : 12 * AscCommonWord.g_dKoef_pt_to_mm;
+
+		return {
+			CharUnit : nCharUnit,
+			LineUnit : nLineUnit
+		};
 	};
 
 	asc_docs_api.prototype.sync_MathPropCallback = function(MathProp)
@@ -9109,7 +9145,19 @@ background-repeat: no-repeat;\
 		{
 			if (this.WordControl.m_oEditor && this.WordControl.m_oEditor.HtmlElement)
 				this.WordControl.m_oEditor.HtmlElement.fullRepaint = true;
-			this.WordControl.zoom_Fire(0, this.WordControl.m_nZoomValue);
+			if (isMultiPage)
+			{
+				let oldZoom = this.WordControl.m_nZoomValue;
+				this.WordControl.m_nZoomValue = this.WordControl.calculate_zoom_FitToMultiplePages();
+				this.WordControl.m_nZoomType = 3;
+				this.WordControl.zoom_Fire(3, oldZoom);
+				this.WordControl.ScrollToPageTop(this.WordControl.m_oDrawingDocument.m_lCurrentPage);
+			}
+			else
+			{
+				this.WordControl.m_nZoomType = 0;
+				this.WordControl.zoom_Fire(0, this.WordControl.m_nZoomValue);
+			}
 		}
 	};
 	asc_docs_api.prototype.GetPagelessMode = function() {
@@ -16279,6 +16327,7 @@ background-repeat: no-repeat;\
 	asc_docs_api.prototype['sync_BeginCatchSelectedElements']           = asc_docs_api.prototype.sync_BeginCatchSelectedElements;
 	asc_docs_api.prototype['sync_EndCatchSelectedElements']             = asc_docs_api.prototype.sync_EndCatchSelectedElements;
 	asc_docs_api.prototype['getSelectedElements']                       = asc_docs_api.prototype.getSelectedElements;
+	asc_docs_api.prototype['GetParagraphUnits']                         = asc_docs_api.prototype.GetParagraphUnits;
 	asc_docs_api.prototype['sync_ChangeLastSelectedElement']            = asc_docs_api.prototype.sync_ChangeLastSelectedElement;
 	asc_docs_api.prototype['asc_getEditorPermissions']                  = asc_docs_api.prototype.asc_getEditorPermissions;
 	asc_docs_api.prototype['asc_setDocInfo']                            = asc_docs_api.prototype.asc_setDocInfo;

@@ -4182,7 +4182,27 @@
   	if (!ws.getHidden()) {
 		var pageOptionsMap = adjustPrint ? adjustPrint.asc_getPageOptionsMap() : null;
   		var pagePrintOptions = pageOptionsMap && pageOptionsMap[index] ? pageOptionsMap[index] : ws.PagePrintOptions;
+  		var firstSheetPage = printPagesData.arrPages.length;
   		wsView.calcPagesPrint(pagePrintOptions, onlySelection, index, printPagesData.arrPages, null, adjustPrint, null, skipEmptyPages);
+  		if (!skipEmptyPages && !(adjustPrint && adjustPrint.isOnlyFirstPage)) {
+  			this._removeTrailingEmptyPrintPages(wsView, pagePrintOptions, printPagesData.arrPages, firstSheetPage);
+  		}
+  	}
+  };
+  // Excel prints the blank pages that lie between pages with content, but not the blank pages at the end of
+  // a sheet (for example the pages of a last column strip that only the overflowing text of a header reaches).
+  // A fill counts as content; a sheet printed with gridlines keeps all its pages; a sheet keeps at least one page.
+  WorkbookView.prototype._removeTrailingEmptyPrintPages = function (wsView, pagePrintOptions, arrPages, firstSheetPage) {
+  	if (pagePrintOptions && pagePrintOptions.asc_getGridLines()) {
+  		return;
+  	}
+  	var emptyCheck = {countFill: true, textEnds: null};
+  	while (arrPages.length > firstSheetPage + 1) {
+  		var lastPage = arrPages[arrPages.length - 1];
+  		if (!lastPage || !lastPage.pageRange || !wsView._isPrintPageEmpty(lastPage.pageRange, emptyCheck)) {
+  			break;
+  		}
+  		arrPages.pop();
   	}
   };
   /**

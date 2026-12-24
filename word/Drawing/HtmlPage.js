@@ -907,17 +907,57 @@ function CEditorPage(api)
 		if (_new_value < 5)
 			_new_value = 5;
 
+		var _old_zoom_type = this.m_nZoomType;
 		this.m_nZoomType = 2;
 		if (_new_value != this.m_nZoomValue)
 		{
 			var _old_val      = this.m_nZoomValue;
 			this.m_nZoomValue = _new_value;
 			this.zoom_Fire(2, _old_val);
+			if (2 !== _old_zoom_type)
+				this.ScrollToPageTop(this.m_oDrawingDocument.m_lCurrentPage);
 			return true;
 		}
 		else
 		{
 			this.m_oApi.sync_zoomChangeCallback(this.m_nZoomValue, 2);
+			if (2 !== _old_zoom_type)
+				this.ScrollToPageTop(this.m_oDrawingDocument.m_lCurrentPage);
+		}
+		return false;
+	};
+
+	this.calculate_zoom_FitToMultiplePages = function()
+	{
+		var w = this.m_oEditor.HtmlElement.width;
+		var h = this.m_oEditor.HtmlElement.height;
+		w /= AscCommon.AscBrowser.retinaPixelRatio;
+		h /= AscCommon.AscBrowser.retinaPixelRatio;
+
+		return AscCommon.PageNavigation.calculateMultipageZoom({
+			viewportWidth  : w,
+			viewportHeight : h,
+			pageWidthMm    : this.m_dDocumentPageWidth,
+			pageHeightMm   : this.m_dDocumentPageHeight,
+			horizontalGapPx : this.getPageGapHor(),
+			mmToPix        : g_dKoef_mm_to_pix
+		});
+	};
+
+	this.zoom_FitToMultiplePages = function()
+	{
+		var _new_value = this.calculate_zoom_FitToMultiplePages();
+		this.m_nZoomType = 3;
+		if (_new_value != this.m_nZoomValue)
+		{
+			var _old_val      = this.m_nZoomValue;
+			this.m_nZoomValue = _new_value;
+			this.zoom_Fire(3, _old_val);
+			return true;
+		}
+		else
+		{
+			this.m_oApi.sync_zoomChangeCallback(this.m_nZoomValue, 3);
 		}
 		return false;
 	};
@@ -1684,9 +1724,78 @@ function CEditorPage(api)
 	{
 		if (this.pageViewMode !== EditorPageViewMode.MultiPage)
 			return false;
-		if (this.m_nZoomType !== 0)
+		if (this.m_nZoomType !== 0 && this.m_nZoomType !== 3)
 			return false;
 		return true;
+	};
+
+	this.GetAbsolutePageTops = function()
+	{
+		var tops = [];
+		var pages = this.m_oDrawingDocument.m_arrPages;
+		for (var i = 0; i < pages.length; i++)
+		{
+			if (pages[i].drawingPage)
+				tops.push(pages[i].drawingPage.top + this.m_dScrollY);
+		}
+		return tops;
+	};
+
+	this.GetPageNavigationStop = function(isPageUp)
+	{
+		if (!this.m_oEditor || !this.m_oEditor.HtmlElement || !this.m_oDrawingDocument)
+			return null;
+
+		let pageTops = this.GetAbsolutePageTops();
+		if (this.isUseMultiPageView())
+		{
+			const rowTops = [];
+			for (let i = 0; i < pageTops.length; i++)
+			{
+				if (0 === i || Math.abs(pageTops[i] - rowTops[rowTops.length - 1]) > 1)
+					rowTops.push(pageTops[i]);
+			}
+			pageTops = rowTops;
+		}
+
+		let viewHeight = this.m_oEditor.HtmlElement.height;
+		viewHeight /= AscCommon.AscBrowser.retinaPixelRatio;
+		return AscCommon.PageNavigation.getNextStop({
+			pageTops      : pageTops,
+			currentScroll : this.m_dScrollY,
+			viewHeight    : viewHeight,
+			snapToPageTop : this.isUseMultiPageView(),
+			direction     : isPageUp ? -1 : 1
+		});
+	};
+
+	this.ScrollToDocumentY = function(y)
+	{
+		if (!this.m_oScrollVerApi || !isFinite(y))
+			return;
+
+		y = Math.max(0, Math.min(y, this.m_dScrollY_max));
+		this.m_oScrollVerApi.scrollToY(y);
+	};
+
+	this.ScrollToPageTop = function(pageIndex)
+	{
+		var pages = this.m_oDrawingDocument.m_arrPages;
+		if (pageIndex < 0 || pageIndex >= pages.length)
+			return;
+
+		// One page per row: compute the position from the page heights at the current zoom,
+		// because drawingPage positions are only refreshed at the next paint after a zoom change.
+		if (!this.isUseMultiPageView())
+		{
+			this.ScrollToDocumentY(this.GetVerticalScrollTo(0, pageIndex));
+			return;
+		}
+
+		if (!pages[pageIndex].drawingPage)
+			return;
+
+		this.ScrollToDocumentY(pages[pageIndex].drawingPage.top + this.m_dScrollY);
 	};
 
 	this.GetVerticalScrollTo = function(y, page)
@@ -2709,7 +2818,20 @@ function CEditorPage(api)
 			|| [8, 9, 13, 46].indexOf(global_keyboardEvent.KeyCode) !== -1)
 			if (typeof oWordControl.m_oLogicDocument.CancelLocalFontRelayoutView === "function")
 				oWordControl.m_oLogicDocument.CancelLocalFontRelayoutView();
+		let isPageNavigationKey = (33 === global_keyboardEvent.KeyCode || 34 === global_keyboardEvent.KeyCode) &&
+			!global_keyboardEvent.AltKey && !global_keyboardEvent.CtrlKey;
+		let pageNavigationStop = isPageNavigationKey ?
+			(typeof oWordControl.GetPageNavigationStop === "function" ?
+				oWordControl.GetPageNavigationStop(33 === global_keyboardEvent.KeyCode) : null) : null;
+		if (null !== pageNavigationStop)
+			oWordControl.m_oApi.asc_LockScrollToTarget(true);
+
 		var _ret_mouseDown               = oWordControl.m_oLogicDocument.OnKeyDown(global_keyboardEvent);
+		if (null !== pageNavigationStop)
+		{
+			oWordControl.m_oApi.asc_LockScrollToTarget(false);
+			oWordControl.ScrollToDocumentY(pageNavigationStop);
+		}
 		oWordControl.bIsUseKeyPress      = ((_ret_mouseDown & keydownresult_PreventKeyPress) != 0) ? false : true;
 
 		oWordControl.EndUpdateOverlay();
@@ -3472,6 +3594,15 @@ function CEditorPage(api)
 		if (2 == this.m_nZoomType)
 		{
 			if (true === this.zoom_FitToPage())
+			{
+				this.m_oBoundsController.ClearNoAttack();
+				this.onTimerScroll_sync();
+				return;
+			}
+		}
+		if (3 == this.m_nZoomType)
+		{
+			if (true === this.zoom_FitToMultiplePages())
 			{
 				this.m_oBoundsController.ClearNoAttack();
 				this.onTimerScroll_sync();

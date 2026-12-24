@@ -112,6 +112,9 @@
 		DigitSep: true
 	};
 	const aRefTypes = [cElementType.cell, cElementType.cell3D, cElementType.cellsRange, cElementType.cellsRange3D];
+	function keepSavedValueOnOpenRecalc() {
+		return this.value;
+	}
 
 	(function(){
 		aStandartNumFormats[0] = "General";
@@ -3436,26 +3439,27 @@
 		if(!bNoBuildDep){
 			this.dependencyFormulas.initOpen();
 		}
+		//external references
+		this.externalReferences.forEach(function(elem){
+			elem && elem.initPostOpen && elem.initPostOpen();
+		});
+		if (this.MainDocument) {
+			g_cCalcRecursion.initCalcProperties(this.calcPr);
+		}
+
+		if (bSnapshot) {
+			this.snapshot = this._getSnapshot();
+		}
+
 		if(!bNoBuildDep && this.calcPr && this.calcPr.fullCalcOnLoad){
 			let bHistoryOn = AscCommon.History.Is_On();
 			if (bHistoryOn) {
 				AscCommon.History.TurnOff();
 			}
-			this._recalculateAllFormulas();
+			this._runOpenRecalc();
 			if (bHistoryOn) {
 				AscCommon.History.TurnOn();
 			}
-		}
-		//external references
-		this.externalReferences.forEach(function(elem){
-			elem && elem.initPostOpen && elem.initPostOpen();
-		});
-		if (bSnapshot) {
-			this.snapshot = this._getSnapshot();
-		}
-
-		if (this.MainDocument) {
-			g_cCalcRecursion.initCalcProperties(this.calcPr);
 		}
 
 	};
@@ -4445,13 +4449,77 @@
 				formula.buildDependencies();
 			}
 		});
-		this.dependencyFormulas.notifyChanged(formulas);
-		this.dependencyFormulas.calcTree();
+		return formulas;
+	};
+	Workbook.prototype._isFormulaCalculable = function (formula, checkedNames) {
+		if (formula.unknownOrCustomFunction) {
+			return false;
+		}
+
+		checkedNames = checkedNames || {};
+		let outStack = formula.outStack || [];
+		for (let i = 0; i < outStack.length; ++i) {
+			let elem = outStack[i];
+			if (elem && (cElementType.name === elem.type || cElementType.name3D === elem.type)) {
+				let defName = elem.getDefName();
+				if (defName && defName.parsedRef) {
+					let nameKey = defName.sheetId + ":" + defName.name;
+					if (checkedNames[nameKey]) {
+						continue;
+					}
+					checkedNames[nameKey] = true;
+					if (!this._isFormulaCalculable(defName.parsedRef, checkedNames)) {
+						return false;
+					}
+				}
+			}
+			if (elem && cElementType.func === elem.type &&
+				AscCommonExcel.cBaseFunction.prototype.Calculate === elem.Calculate) {
+				return false;
+			}
+		}
+
+		return true;
+	};
+	Workbook.prototype._setKeepSavedValuesOnOpenRecalc = function () {
+		this.keepSavedValueOnOpenRecalcFormulas = [];
+		let formulas = [];
+		this.forEach(function (ws) {
+			ws.getAllFormulas(formulas);
+		});
+		for (let i = 0; i < formulas.length; ++i) {
+			if (!this._isFormulaCalculable(formulas[i])) {
+				// The instance override keeps the saved value without increasing calculate/calcTree complexity.
+				formulas[i].calculate = keepSavedValueOnOpenRecalc;
+				this.keepSavedValueOnOpenRecalcFormulas.push(formulas[i]);
+			}
+		}
+	};
+	Workbook.prototype._runOpenRecalc = function () {
+		try {
+			this._setKeepSavedValuesOnOpenRecalc();
+			this.dependencyFormulas.notifyChanged(this._getCalculableFormulas());
+			this.dependencyFormulas.calcTree();
+		} catch (e) {
+			console.warn("Open recalc failed", e);
+		} finally {
+			this._clearKeepSavedValuesOnOpenRecalc();
+		}
+	};
+	Workbook.prototype._clearKeepSavedValuesOnOpenRecalc = function () {
+		let formulas = this.keepSavedValueOnOpenRecalcFormulas || [];
+		for (let i = 0; i < formulas.length; ++i) {
+			delete formulas[i].calculate;
+		}
+		this.keepSavedValueOnOpenRecalcFormulas = [];
+	};
+	Workbook.prototype._getCalculableFormulas = function () {
+		return this.getAllFormulas().filter((formula) => this._isFormulaCalculable(formula));
 	};
 	Workbook.prototype.calculate = function (type, sheetId) {
 		let formulas;
 		if (type === Asc.c_oAscCalculateType.All) {
-			this._recalculateAllFormulas();
+			formulas = this._recalculateAllFormulas();
 		} else if (type === Asc.c_oAscCalculateType.ActiveSheet) {
 			formulas = [];
 			let ws = sheetId !== undefined ? this.getWorksheetById(sheetId) : this.getActiveWs();

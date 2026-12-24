@@ -9116,8 +9116,7 @@ function BinaryPPTYLoader()
                 {
                     //sym
 
-                    s.SkipRecord();
-                    //rPr.RFonts.HAnsi = { Name: this.ReadTextFontTypeface(), Index : -1 };
+                    rPr.RFonts.Sym = { Name: this.ReadTextFontTypeface(), Index : -1 };
                     break;
                 }
                 case 7:
@@ -10515,6 +10514,30 @@ function BinaryPPTYLoader()
                                 var new_run = new ParaRun(par, false), hyperlink = null;
                                 if (null != _run)
                                 {
+                                    // <a:sym> run (e.g. a Wingdings arrow typed as U+F0E0): PowerPoint draws its symbol
+                                    // characters with the sym typeface, so give the run that font; the symbol-font tables
+                                    // (common/libfont/map.js) then map the codes to Unicode when the font is not installed.
+                                    if (_run.RFonts.Sym && _run.RFonts.Sym.Name && _text.length > 0)
+                                    {
+                                        let bSymbolRun = false;
+                                        for (let i = 0; i < _text.length; ++i)
+                                        {
+                                            let nCode = _text.charCodeAt(i);
+                                            if (nCode === 0x20 || nCode === 0x09 || nCode === 0x0A || nCode === 0x0D)
+                                                continue;
+                                            if (nCode < 0xF020 || nCode > 0xF0FF)
+                                            {
+                                                bSymbolRun = false;
+                                                break;
+                                            }
+                                            bSymbolRun = true;
+                                        }
+                                        if (bSymbolRun)
+                                        {
+                                            _run.RFonts.Ascii = { Name: _run.RFonts.Sym.Name, Index: -1 };
+                                            _run.RFonts.HAnsi = { Name: _run.RFonts.Sym.Name, Index: -1 };
+                                        }
+                                    }
 
                                     var text_pr = new CTextPr();
                                     if(_run.Unifill && !_run.Unifill.fill)

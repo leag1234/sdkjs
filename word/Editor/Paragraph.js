@@ -3127,6 +3127,8 @@ Paragraph.prototype.drawRunContentElements = function(CurPage, pGraphics, drawSt
 
 		pGraphics.Start_Command(AscFormat.DRAW_COMMAND_LINE, Line, CurLine, AscFormat.CLineStructure_DrawType_Content);
 
+		this.private_DrawBarTabs(CurPage, CurLine, pGraphics, drawState);
+
 		var Y = this.Pages[CurPage].Y + this.Lines[CurLine].Y;
 		var X = this.Pages[CurPage].X;
 
@@ -3161,6 +3163,38 @@ Paragraph.prototype.drawRunContentElements = function(CurPage, pGraphics, drawSt
 		}
 
 		pGraphics.End_Command();
+	}
+};
+
+Paragraph.prototype.private_DrawBarTabs = function(CurPage, CurLine, pGraphics, drawState)
+{
+	var Pr = drawState.getParagraphCompiledPr();
+	if (!Pr || !Pr.ParaPr || !Pr.ParaPr.Tabs)
+		return;
+
+	var oRun = this.Content[0];
+	if (!oRun)
+		return;
+
+	var oTextPr = oRun.Get_CompiledPr(false);
+	if (!oTextPr || !oTextPr.Color)
+		return;
+
+	var oColor = oTextPr.Color;
+	var nBarWidth = 0.75 * g_dKoef_pt_to_mm;
+	var oLine = this.Lines[CurLine];
+	var nY0 = this.Pages[CurPage].Y + oLine.Top;
+	var nY1 = this.Pages[CurPage].Y + oLine.Bottom;
+
+	for (var nTabIndex = 0, nTabCount = Pr.ParaPr.Tabs.GetCount(); nTabIndex < nTabCount; ++nTabIndex)
+	{
+		var oTab = Pr.ParaPr.Tabs.Get(nTabIndex);
+		if (tab_Bar !== oTab.Value)
+			continue;
+
+		pGraphics.p_color(oColor.r, oColor.g, oColor.b, 255);
+		var nX = this.isRtlDirection() ? this.Pages[CurPage].XLimit - oTab.Pos : this.Pages[CurPage].X + oTab.Pos;
+		pGraphics.drawVerLine(c_oAscLineDrawingRule.Left, nX, nY0, nY1, nBarWidth);
 	}
 };
 Paragraph.prototype.drawRunContentLines = function(CurPage, pGraphics, drawState)
@@ -11289,6 +11323,17 @@ Paragraph.prototype.Internal_CompileParaPr2 = function()
 			Pr.ParaPr.NumPr.Lvl = Lvl;
 		else
 			Pr.ParaPr.NumPr = undefined;
+
+		if (Pr.ParaPr.Ind)
+			Pr.ParaPr.Ind.ApplyChars(this.private_GetCharUnitFontSize(Pr.ParaPr.Ind, Pr.TextPr));
+
+		if (Pr.ParaPr.Spacing)
+		{
+			var oSectPr    = this.Get_SectPr();
+			var oDocGrid   = oSectPr ? oSectPr.GetDocGrid() : null;
+			var nLinePitch = oDocGrid && oDocGrid.IsLines() ? oDocGrid.LinePitch : 0;
+			Pr.ParaPr.Spacing.ApplyLines(nLinePitch);
+		}
 		
 		let logicDocument = this.GetLogicDocument();
 		if (logicDocument && logicDocument.IsDocumentEditor())
@@ -11730,35 +11775,154 @@ Paragraph.prototype.Clear_TextFormatting = function(bHighlight)
 
 	this.TextPr.Clear_Style();
 };
+/**
+ * Font size (pt) of one character unit for indents given in characters (w:firstLineChars etc.).
+ * Word uses the font size of the first text run of the paragraph, not the paragraph mark or the style.
+ */
+Paragraph.prototype.private_GetCharUnitFontSize = function(oInd, oStyleTextPr)
+{
+	var nDefault = oStyleTextPr && oStyleTextPr.FontSize ? oStyleTextPr.FontSize : 10.5;
+	if (undefined === oInd.LeftChars && undefined === oInd.RightChars && undefined === oInd.FirstLineChars && undefined === oInd.HangingChars)
+		return nDefault;
+
+	for (var nPos = 0, nCount = this.Content.length; nPos < nCount; ++nPos)
+	{
+		var oItem = this.Content[nPos];
+		if (para_Run !== oItem.Type)
+			continue;
+
+		if (oItem.Is_Empty({SkipEnd : true, SkipPlcHldr : false}))
+			continue;
+
+		return oItem.Pr && oItem.Pr.FontSize ? oItem.Pr.FontSize : nDefault;
+	}
+	return nDefault;
+};
 Paragraph.prototype.Set_Ind = function(Ind, bDeleteUndefined)
 {
 	if (undefined === this.Pr.Ind)
 		this.Pr.Ind = new CParaInd();
 
-	if (( undefined != Ind.FirstLine || true === bDeleteUndefined ) && this.Pr.Ind.FirstLine !== Ind.FirstLine)
+	var bFirstLineChars = undefined !== Ind.FirstLineChars;
+	var bHangingChars = undefined !== Ind.HangingChars;
+	var bLeftChars = undefined !== Ind.LeftChars;
+	var bRightChars = undefined !== Ind.RightChars;
+
+	if (bFirstLineChars && this.Pr.Ind.FirstLineChars !== Ind.FirstLineChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndFirstLineChars(this, this.Pr.Ind.FirstLineChars, Ind.FirstLineChars));
+		this.Pr.Ind.FirstLineChars = Ind.FirstLineChars;
+	}
+
+	if (bFirstLineChars && undefined !== this.Pr.Ind.HangingChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndHangingChars(this, this.Pr.Ind.HangingChars, undefined));
+		this.Pr.Ind.HangingChars = undefined;
+	}
+
+	if (bHangingChars && this.Pr.Ind.HangingChars !== Ind.HangingChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndHangingChars(this, this.Pr.Ind.HangingChars, Ind.HangingChars));
+		this.Pr.Ind.HangingChars = Ind.HangingChars;
+	}
+
+	if (bHangingChars && undefined !== this.Pr.Ind.FirstLineChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndFirstLineChars(this, this.Pr.Ind.FirstLineChars, undefined));
+		this.Pr.Ind.FirstLineChars = undefined;
+	}
+
+	if ((bFirstLineChars || bHangingChars) && undefined !== this.Pr.Ind.FirstLine)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndFirst(this, this.Pr.Ind.FirstLine, undefined));
+		this.Pr.Ind.FirstLine = undefined;
+	}
+
+	if (( undefined != Ind.FirstLine || true === bDeleteUndefined ) && !bFirstLineChars && !bHangingChars && this.Pr.Ind.FirstLine !== Ind.FirstLine)
 	{
 		this.private_AddPrChange();
 		AscCommon.History.Add(new CChangesParagraphIndFirst(this, this.Pr.Ind.FirstLine, Ind.FirstLine));
 		this.Pr.Ind.FirstLine = Ind.FirstLine;
 	}
 
-	if (( undefined != Ind.Left || true === bDeleteUndefined ) && this.Pr.Ind.Left !== Ind.Left)
+	if (( undefined != Ind.FirstLine || true === bDeleteUndefined ) && !bFirstLineChars && undefined !== this.Pr.Ind.FirstLineChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndFirstLineChars(this, this.Pr.Ind.FirstLineChars, undefined));
+		this.Pr.Ind.FirstLineChars = undefined;
+	}
+
+	if (( undefined != Ind.FirstLine || true === bDeleteUndefined ) && !bHangingChars && undefined !== this.Pr.Ind.HangingChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndHangingChars(this, this.Pr.Ind.HangingChars, undefined));
+		this.Pr.Ind.HangingChars = undefined;
+	}
+
+	if (bLeftChars && this.Pr.Ind.LeftChars !== Ind.LeftChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndLeftChars(this, this.Pr.Ind.LeftChars, Ind.LeftChars));
+		this.Pr.Ind.LeftChars = Ind.LeftChars;
+	}
+
+	if (bLeftChars && undefined !== this.Pr.Ind.Left)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndLeft(this, this.Pr.Ind.Left, undefined));
+		this.Pr.Ind.Left = undefined;
+	}
+
+	if (( undefined != Ind.Left || true === bDeleteUndefined ) && !bLeftChars && this.Pr.Ind.Left !== Ind.Left)
 	{
 		this.private_AddPrChange();
 		AscCommon.History.Add(new CChangesParagraphIndLeft(this, this.Pr.Ind.Left, Ind.Left));
 		this.Pr.Ind.Left = Ind.Left;
 	}
 
-	if (( undefined != Ind.Right || true === bDeleteUndefined ) && this.Pr.Ind.Right !== Ind.Right)
+	if (( undefined != Ind.Left || true === bDeleteUndefined ) && !bLeftChars && undefined !== this.Pr.Ind.LeftChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndLeftChars(this, this.Pr.Ind.LeftChars, undefined));
+		this.Pr.Ind.LeftChars = undefined;
+	}
+
+	if (bRightChars && this.Pr.Ind.RightChars !== Ind.RightChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndRightChars(this, this.Pr.Ind.RightChars, Ind.RightChars));
+		this.Pr.Ind.RightChars = Ind.RightChars;
+	}
+
+	if (bRightChars && undefined !== this.Pr.Ind.Right)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndRight(this, this.Pr.Ind.Right, undefined));
+		this.Pr.Ind.Right = undefined;
+	}
+
+	if (( undefined != Ind.Right || true === bDeleteUndefined ) && !bRightChars && this.Pr.Ind.Right !== Ind.Right)
 	{
 		this.private_AddPrChange();
 		AscCommon.History.Add(new CChangesParagraphIndRight(this, this.Pr.Ind.Right, Ind.Right));
 		this.Pr.Ind.Right = Ind.Right;
 	}
 
-	// Need to recalculate the final style
-	this.CompiledPr.NeedRecalc = true;
-	this.private_UpdateTrackRevisionOnChangeParaPr(true);
+	if (( undefined != Ind.Right || true === bDeleteUndefined ) && !bRightChars && undefined !== this.Pr.Ind.RightChars)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphIndRightChars(this, this.Pr.Ind.RightChars, undefined));
+		this.Pr.Ind.RightChars = undefined;
+}
+
+// Need to recalculate the final style
+this.CompiledPr.NeedRecalc = true;
+this.private_UpdateTrackRevisionOnChangeParaPr(true);
 };
 Paragraph.prototype.Set_Spacing = function(Spacing, bDeleteUndefined)
 {
@@ -11769,15 +11933,15 @@ Paragraph.prototype.Set_Spacing = function(Spacing, bDeleteUndefined)
 	{
 		var LineValue = Spacing.Line;
 
-		if (undefined !== Spacing.Line)
-		{
-			// TODO: A correction of the value is made here, because when working with a drop cap, values may appear
-			//       that are written incorrectly to the file, since in docx this value has the Twips type. Such a
-			//       correction should be moved to a separate function and added to all parameters.
-			if ((undefined !== Spacing.LineRule && Spacing.LineRule !== linerule_Auto)
-				|| (undefined === Spacing.LineRule && (linerule_Exact === this.Pr.Spacing.LineRule || linerule_AtLeast === this.Pr.Spacing.LineRule)))
-				LineValue = AscCommon.CorrectMMToTwips(((Spacing.Line / 25.4 * 72 * 20) | 0) * 25.4 / 20 / 72);
-		}
+	if (undefined !== Spacing.Line)
+	{
+		// TODO: A correction of the value is made here, because when working with a drop cap, values may appear
+		//       that are written incorrectly to the file, since in docx this value has the Twips type. Such a
+		//       correction should be moved to a separate function and added to all parameters.
+		if ((undefined !== Spacing.LineRule && Spacing.LineRule !== linerule_Auto)
+			|| (undefined === Spacing.LineRule && (linerule_Exact === this.Pr.Spacing.LineRule || linerule_AtLeast === this.Pr.Spacing.LineRule)))
+			LineValue = AscCommon.CorrectMMToTwips(((Spacing.Line / 25.4 * 72 * 20) | 0) * 25.4 / 20 / 72);
+	}
 
 		this.private_AddPrChange();
 		AscCommon.History.Add(new CChangesParagraphSpacingLine(this, this.Pr.Spacing.Line, LineValue));
@@ -11791,18 +11955,32 @@ Paragraph.prototype.Set_Spacing = function(Spacing, bDeleteUndefined)
 		this.Pr.Spacing.LineRule = Spacing.LineRule;
 	}
 
-	if (( undefined != Spacing.Before || true === bDeleteUndefined ) && this.Pr.Spacing.Before !== Spacing.Before)
+	if (( undefined != Spacing.Before || true === bDeleteUndefined ) && undefined === Spacing.BeforeLines && this.Pr.Spacing.Before !== Spacing.Before)
 	{
 		this.private_AddPrChange();
 		AscCommon.History.Add(new CChangesParagraphSpacingBefore(this, this.Pr.Spacing.Before, Spacing.Before));
 		this.Pr.Spacing.Before = Spacing.Before;
 	}
 
-	if (( undefined != Spacing.After || true === bDeleteUndefined ) && this.Pr.Spacing.After !== Spacing.After)
+	if (undefined !== Spacing.Before && undefined === Spacing.BeforeLines && undefined !== this.Pr.Spacing.BeforeLines)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphSpacingBeforeLines(this, this.Pr.Spacing.BeforeLines, undefined));
+		this.Pr.Spacing.BeforeLines = undefined;
+	}
+
+	if (( undefined != Spacing.After || true === bDeleteUndefined ) && undefined === Spacing.AfterLines && this.Pr.Spacing.After !== Spacing.After)
 	{
 		this.private_AddPrChange();
 		AscCommon.History.Add(new CChangesParagraphSpacingAfter(this, this.Pr.Spacing.After, Spacing.After));
 		this.Pr.Spacing.After = Spacing.After;
+	}
+
+	if (undefined !== Spacing.After && undefined === Spacing.AfterLines && undefined !== this.Pr.Spacing.AfterLines)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphSpacingAfterLines(this, this.Pr.Spacing.AfterLines, undefined));
+		this.Pr.Spacing.AfterLines = undefined;
 	}
 
 	if (( undefined != Spacing.AfterAutoSpacing || true === bDeleteUndefined ) && this.Pr.Spacing.AfterAutoSpacing !== Spacing.AfterAutoSpacing)
@@ -11832,6 +12010,13 @@ Paragraph.prototype.Set_Spacing = function(Spacing, bDeleteUndefined)
 		this.Pr.Spacing.BeforeLines = Spacing.BeforeLines;
 	}
 
+	if (undefined !== Spacing.BeforeLines && undefined !== this.Pr.Spacing.Before)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphSpacingBefore(this, this.Pr.Spacing.Before, undefined));
+		this.Pr.Spacing.Before = undefined;
+	}
+
 	if (null === Spacing.AfterLines || (bDeleteUndefined && undefined === Spacing.AfterLines))
 	{
 		this.private_AddPrChange();
@@ -11843,6 +12028,13 @@ Paragraph.prototype.Set_Spacing = function(Spacing, bDeleteUndefined)
 		this.private_AddPrChange();
 		AscCommon.History.Add(new CChangesParagraphSpacingAfterLines(this, this.Pr.Spacing.AfterLines, Spacing.AfterLines));
 		this.Pr.Spacing.AfterLines = Spacing.AfterLines;
+	}
+
+	if (undefined !== Spacing.AfterLines && undefined !== this.Pr.Spacing.After)
+	{
+		this.private_AddPrChange();
+		AscCommon.History.Add(new CChangesParagraphSpacingAfter(this, this.Pr.Spacing.After, undefined));
+		this.Pr.Spacing.After = undefined;
 	}
 
 	// Need to recalculate the final style

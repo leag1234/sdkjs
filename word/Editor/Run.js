@@ -3947,6 +3947,8 @@ ParaRun.prototype.Recalculate_Range = function(PRS, ParaPr, Depth)
 					
 					let isBreakAfter = Item.IsSpaceAfter(textPr.RFonts.Hint);
 
+					this.private_UpdateDecimalTab(PRS, ItemType, Item, Pos, X, SpaceLen, WordLen, Depth);
+
 					if (FirstItemOnLine
 						&& (X + SpaceLen + WordLen + GraphemeLen > XEnd
 							|| (PRS.IsNeedShapeFirstWord(PRS.Line) && PRS.IsLastElementInWord(this, Pos))))
@@ -4640,7 +4642,7 @@ ParaRun.prototype.Recalculate_Range = function(PRS, ParaPr, Depth)
                     // First check whether we already have a tab with which we must calculate, then calculate
                     // its width.
 
-					var isLastTabToRightEdge = PRS.LastTab && -1 !== PRS.LastTab.Value ? PRS.LastTab.TabRightEdge : false;
+					var isLastTabToRightEdge = this.private_GetLastTabRightEdge(PRS);
 
                     X = this.private_RecalculateLastTab(PRS.LastTab, X, XEnd, Word, WordLen, SpaceLen);
 
@@ -4651,9 +4653,7 @@ ParaRun.prototype.Recalculate_Range = function(PRS, ParaPr, Depth)
                     SpaceLen = 0;
                     WordLen = 0;
 
-                    var TabPos   = Item.IsPTab()
-						? Para.private_RecalculateGetPTabPos(PRS, X, ParaPr, PRS.Page, Item)
-						: Para.private_RecalculateGetTabPos(PRS, X, ParaPr, PRS.Page, false);
+                    var TabPos   = this.private_GetRecalculateTabPos(Para, PRS, Item, X, ParaPr);
                     var NewX     = X + TabPos.TabWidth;
                     var TabValue = TabPos.TabValue;
 
@@ -4664,7 +4664,8 @@ ParaRun.prototype.Recalculate_Range = function(PRS, ParaPr, Depth)
 					PRS.LastTab.X            = X;
 					PRS.LastTab.Item         = Item;
 					PRS.LastTab.TabRightEdge = TabPos.TabRightEdge;
-
+					PRS.LastTab.DecimalTextWidth = 0;
+					PRS.LastTab.DecimalSeparatorWidth = -1;
 					var nCompatibilityMode = PRS.getCompatibilityMode();
 
 					// If the tab is not a left tab, it cannot be calculated immediately, and if it is a left tab, then
@@ -5220,6 +5221,9 @@ ParaRun.prototype.Recalculate_LineMetrics = function(PRS, ParaPr, _CurLine, _Cur
 			}
 			case para_Space:
 			{
+				// Presentations: a line holding only spaces (e.g. an empty bulleted paragraph) keeps the text line height.
+				if (this.Paragraph && !this.Paragraph.bFromDocument)
+					UpdateLineMetricsText = true;
 				break;
 			}
 			case para_Drawing:
@@ -6062,6 +6066,100 @@ ParaRun.prototype.private_RecalculateNumbering = function(PRS, Item, ParaPr, _X)
     return X;
 };
 
+ParaRun.prototype.private_GetDecimalNumberText = function(Pos, RunIndex, DecimalSeparatorCode)
+{
+	let text     = "";
+	let run      = this;
+	let itemPos  = Pos;
+	let runIndex = RunIndex;
+
+	while (run)
+	{
+		for (; itemPos < run.Content.length; ++itemPos)
+		{
+			let item = run.Content[itemPos];
+			if (para_Text !== item.Type)
+				return text;
+
+			let charCode = item.GetCharCode();
+			let isDigit  = charCode >= 48 && charCode <= 57;
+			let isSeparator = charCode === DecimalSeparatorCode;
+			if (!isDigit && !isSeparator)
+				return text;
+
+			text += String.fromCharCode(charCode);
+		}
+
+		let parent    = run.GetParent();
+		// The index from the recalculation state is checked in O(1); runs inside other containers fall back to one lookup.
+		if (parent && parent.Content[runIndex] !== run)
+			runIndex = run.GetPosInParent(parent);
+		let nextRun   = parent && runIndex >= 0 && runIndex + 1 < parent.Content.length
+			? parent.Content[runIndex + 1]
+			: null;
+		if (!(nextRun instanceof ParaRun))
+			return text;
+
+		run      = nextRun;
+		runIndex++;
+		itemPos  = 0;
+	}
+
+	return text;
+};
+
+ParaRun.prototype.private_UpdateDecimalTab = function(PRS, ItemType, Item, Pos, X, SpaceLen, WordLen, Depth)
+{
+	if (para_Text !== ItemType || !PRS.LastTab || tab_Decimal !== PRS.LastTab.Value)
+		return;
+
+	if (PRS.LastTab.DecimalSeparatorWidth >= 0)
+		return;
+
+	let decimalSeparator = AscCommon.g_oDefaultCultureInfo && AscCommon.g_oDefaultCultureInfo.NumberDecimalSeparator
+		? AscCommon.g_oDefaultCultureInfo.NumberDecimalSeparator
+		: ".";
+	let charCode = Item.GetCharCode();
+	if (charCode !== decimalSeparator.charCodeAt(0))
+		return;
+
+	let runIndex = PRS.CurPos ? PRS.CurPos.Get(Depth - 1) : -1;
+	let numberText = this.private_GetDecimalNumberText(Pos, runIndex, decimalSeparator.charCodeAt(0));
+	let separatorPos = numberText.indexOf(decimalSeparator);
+
+	if (0 === separatorPos)
+		PRS.LastTab.DecimalSeparatorWidth = X + SpaceLen + WordLen - PRS.LastTab.X;
+};
+
+ParaRun.prototype.private_GetRecalculateTabWidth = function(LastTab, TabValue, TabPos, TabStartX, TabRangeW)
+{
+	if (tab_Decimal === TabValue)
+	{
+		let decimalOffset = LastTab.DecimalSeparatorWidth >= 0 ? LastTab.DecimalSeparatorWidth : TabRangeW;
+		return Math.max(TabPos - (TabStartX + decimalOffset), 0);
+	}
+
+	if (tab_Right === TabValue)
+		return Math.max(TabPos - (TabStartX + TabRangeW), 0);
+
+	if (tab_Center === TabValue)
+		return Math.max(TabPos - (TabStartX + TabRangeW / 2), 0);
+
+	return 0;
+};
+
+ParaRun.prototype.private_GetLastTabRightEdge = function(PRS)
+{
+	return PRS.LastTab && -1 !== PRS.LastTab.Value ? PRS.LastTab.TabRightEdge : false;
+};
+
+ParaRun.prototype.private_GetRecalculateTabPos = function(Para, PRS, Item, X, ParaPr)
+{
+	return Item.IsPTab()
+		? Para.private_RecalculateGetPTabPos(PRS, X, ParaPr, PRS.Page, Item)
+		: Para.private_RecalculateGetTabPos(PRS, X, ParaPr, PRS.Page, false);
+};
+
 ParaRun.prototype.private_RecalculateLastTab = function(LastTab, X, XEnd, Word, WordLen, SpaceLen)
 {
 	if (tab_Left === LastTab.Value)
@@ -6090,14 +6188,14 @@ ParaRun.prototype.private_RecalculateLastTab = function(LastTab, X, XEnd, Word, 
 			TabPos   = XEnd;
 		}
 
-        var TabCalcW = 0;
-        if ( tab_Right === TabValue )
-            TabCalcW = Math.max( TabPos - (TabStartX + TabRangeW), 0 );
-        else if ( tab_Center === TabValue )
-            TabCalcW = Math.max( TabPos - (TabStartX + TabRangeW / 2), 0 );
+        var TabCalcW = this.private_GetRecalculateTabWidth(LastTab, TabValue, TabPos, TabStartX, TabRangeW);
 
-        if ( X + TabCalcW > LastTab.PageXLimit )
-            TabCalcW = LastTab.PageXLimit - X;
+        if (tab_Decimal === TabValue && TabStartX + TabCalcW + TabRangeW > XEnd)
+        {
+            TabValue = tab_Right;
+            TabPos   = XEnd;
+            TabCalcW = this.private_GetRecalculateTabWidth(LastTab, TabValue, TabPos, TabStartX, TabRangeW);
+        }
 
         TabItem.Width        = TabCalcW;
         TabItem.WidthVisible = TabCalcW;

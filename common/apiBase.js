@@ -368,6 +368,10 @@
 			let memoryInfo = AscCommon.getMemoryInfo();
 			lineNumber = undefined !== lineNumber ? lineNumber : "";
 			column = undefined !== column ? column : "";
+			let errorData = {
+				message: String(errorMsg || "Unknown error"),
+				stack: stack || ""
+			};
 			var msg = 'Error: ' + errorMsg + '\n Script: ' + (url || "") + '\n Line: ' + lineNumber + ':' + column +
 				'\n userAgent: ' + (navigator.userAgent || navigator.vendor) + '\n platform: ' +
 				navigator.platform + '\n isLoadFullApi: ' + t.isLoadFullApi + '\n isDocumentLoadComplete: ' +
@@ -378,7 +382,7 @@
 			if (t.isLoadFullApi ) {
 				if(t.isDocumentLoadComplete) {
 					//todo disconnect and downloadAs ability
-					t.sendEvent("asc_onError", Asc.c_oAscError.ID.EditingError, c_oAscError.Level.NoCritical);
+					t.sendEvent("asc_onError", Asc.c_oAscError.ID.EditingError, c_oAscError.Level.NoCritical, errorData);
 					if (t.isCoAuthoringEnable) {
 						t.asc_coAuthoringDisconnect();
 					} else {

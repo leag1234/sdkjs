@@ -714,7 +714,16 @@
 					if (Pr.ParaPr.Ind.FirstLine < 0)
 						numItem.Draw(X, Y, graphics, this);
 					else
-						numItem.Draw(para.Pages[CurPage].X + Pr.ParaPr.Ind.Left, Y, graphics, this);
+					{
+						// Presentation bullets (numItem.Bullet) are drawn at the current position; Word numbering keeps the indent.
+						var nImageBulletWidth = numItem.Bullet ? numItem.Bullet.GetImageBulletWidth() : 0;
+						if (!numItem.Bullet)
+							numItem.Draw(para.Pages[CurPage].X + Pr.ParaPr.Ind.Left, Y, graphics, this);
+						else if (numItem.WidthVisible <= 0 && nImageBulletWidth > 0)
+							numItem.Draw(X - nImageBulletWidth / 2, Y, graphics, this);
+						else
+							numItem.Draw(X, Y, graphics, this);
+					}
 				}
 				else
 				{
@@ -755,4 +764,3 @@
 	AscWord.ParagraphContentDrawState = ParagraphContentDrawState;
 	
 })(window);
-

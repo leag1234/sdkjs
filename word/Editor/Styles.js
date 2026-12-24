@@ -15686,9 +15686,24 @@ CParaTabs.prototype.Read_FromBinary = function(Reader)
 
 function CParaInd()
 {
-    this.Left      = undefined; // Left indent
-    this.Right     = undefined; // Right indent
-    this.FirstLine = undefined; // First line
+    this.Left           = undefined; // Left indent
+    this.Right          = undefined; // Right indent
+    this.FirstLine      = undefined; // First line
+    this.LeftChars      = undefined; // Left indent in 1/100 character
+    this.RightChars     = undefined; // Right indent in 1/100 character
+    this.FirstLineChars = undefined; // First line indent in 1/100 character
+    this.HangingChars   = undefined; // Hanging indent in 1/100 character
+}
+
+function ParaCharsToMM(Chars, FontSizePt)
+{
+	return Chars / 100 * FontSizePt * 25.4 / 72;
+}
+
+function ParaLinesToMM(Lines, LinePitchTwips)
+{
+	var LinePitchMM = LinePitchTwips > 0 ? LinePitchTwips * 25.4 / 1440 : 12 * 25.4 / 72;
+	return Lines / 100 * LinePitchMM;
 }
 
 CParaInd.prototype =
@@ -15696,22 +15711,84 @@ CParaInd.prototype =
     Copy : function()
     {
         var Ind = new CParaInd();
-        Ind.Left      = this.Left;
-        Ind.Right     = this.Right;
-        Ind.FirstLine = this.FirstLine;
+        Ind.Left           = this.Left;
+        Ind.Right          = this.Right;
+        Ind.FirstLine      = this.FirstLine;
+        Ind.LeftChars      = this.LeftChars;
+        Ind.RightChars     = this.RightChars;
+        Ind.FirstLineChars = this.FirstLineChars;
+        Ind.HangingChars   = this.HangingChars;
         return Ind;
     },
 
     Merge : function(Ind)
     {
         if ( undefined != Ind.Left )
+        {
             this.Left = Ind.Left;
+            if ( undefined === Ind.LeftChars )
+                this.LeftChars = undefined;
+        }
 
         if ( undefined != Ind.Right )
+        {
             this.Right = Ind.Right;
+            if ( undefined === Ind.RightChars )
+                this.RightChars = undefined;
+        }
 
         if ( undefined != Ind.FirstLine )
+        {
             this.FirstLine = Ind.FirstLine;
+            if ( undefined === Ind.FirstLineChars && undefined === Ind.HangingChars )
+            {
+                this.FirstLineChars = undefined;
+                this.HangingChars   = undefined;
+            }
+        }
+
+        if ( undefined != Ind.LeftChars )
+            this.LeftChars = Ind.LeftChars;
+
+        if ( undefined != Ind.RightChars )
+            this.RightChars = Ind.RightChars;
+
+        if ( undefined != Ind.FirstLineChars )
+        {
+            this.FirstLineChars = Ind.FirstLineChars;
+            this.HangingChars   = undefined;
+        }
+
+        if ( undefined != Ind.HangingChars )
+        {
+            this.HangingChars   = Ind.HangingChars;
+            this.FirstLineChars = undefined;
+        }
+    },
+
+    ApplyChars : function(FontSizePt)
+    {
+        if ( undefined !== this.LeftChars )
+            this.Left = ParaCharsToMM(this.LeftChars, FontSizePt);
+
+        if ( undefined !== this.RightChars )
+            this.Right = ParaCharsToMM(this.RightChars, FontSizePt);
+
+        if ( undefined !== this.FirstLineChars )
+        {
+            this.FirstLine = ParaCharsToMM(this.FirstLineChars, FontSizePt);
+            this.FirstLineChars = undefined;
+        }
+        else if ( undefined !== this.HangingChars )
+        {
+            var HangingMM = ParaCharsToMM(this.HangingChars, FontSizePt);
+            this.Left      = (this.Left || 0) + HangingMM;
+            this.FirstLine = -HangingMM;
+            this.HangingChars = undefined;
+        }
+
+        this.LeftChars      = undefined;
+        this.RightChars     = undefined;
     },
 
     Is_Equal  : function(Ind)
@@ -15735,6 +15812,26 @@ CParaInd.prototype =
             this.FirstLine = Ind.FirstLine;
         else
             this.FirstLine = undefined;
+
+        if ( undefined != Ind.LeftChars )
+            this.LeftChars = Ind.LeftChars;
+        else
+            this.LeftChars = undefined;
+
+        if ( undefined != Ind.RightChars )
+            this.RightChars = Ind.RightChars;
+        else
+            this.RightChars = undefined;
+
+        if ( undefined != Ind.FirstLineChars )
+            this.FirstLineChars = Ind.FirstLineChars;
+        else
+            this.FirstLineChars = undefined;
+
+        if ( undefined != Ind.HangingChars )
+            this.HangingChars = Ind.HangingChars;
+        else
+            this.HangingChars = undefined;
     },
 
     Write_ToBinary : function(Writer)
@@ -15761,6 +15858,30 @@ CParaInd.prototype =
             Flags |= 4;
         }
 
+        if ( undefined != this.LeftChars )
+        {
+            Writer.WriteLong( this.LeftChars );
+            Flags |= 8;
+        }
+
+        if ( undefined != this.RightChars )
+        {
+            Writer.WriteLong( this.RightChars );
+            Flags |= 16;
+        }
+
+        if ( undefined != this.FirstLineChars )
+        {
+            Writer.WriteLong( this.FirstLineChars );
+            Flags |= 32;
+        }
+
+        if ( undefined != this.HangingChars )
+        {
+            Writer.WriteLong( this.HangingChars );
+            Flags |= 64;
+        }
+
         var EndPos = Writer.GetCurPosition();
         Writer.Seek( StartPos );
         Writer.WriteLong( Flags );
@@ -15779,13 +15900,29 @@ CParaInd.prototype =
 
         if ( Flags & 4 )
             this.FirstLine = Reader.GetDouble();
+
+        if ( Flags & 8 )
+            this.LeftChars = Reader.GetLong();
+
+        if ( Flags & 16 )
+            this.RightChars = Reader.GetLong();
+
+        if ( Flags & 32 )
+            this.FirstLineChars = Reader.GetLong();
+
+        if ( Flags & 64 )
+            this.HangingChars = Reader.GetLong();
     }
 };
 CParaInd.prototype.Is_Empty = function()
 {
 	if (undefined !== this.Left
 		|| undefined !== this.Right
-		|| undefined !== this.FirstLine)
+		|| undefined !== this.FirstLine
+		|| undefined !== this.LeftChars
+		|| undefined !== this.RightChars
+		|| undefined !== this.FirstLineChars
+		|| undefined !== this.HangingChars)
 		return false;
 
 	return true;
@@ -15807,11 +15944,29 @@ CParaInd.prototype.Get_Diff = function(Ind)
     if (this.FirstLine !== Ind.FirstLine)
         DiffInd.FirstLine = this.FirstLine;
 
+    if (this.LeftChars !== Ind.LeftChars)
+        DiffInd.LeftChars = this.LeftChars;
+
+    if (this.RightChars !== Ind.RightChars)
+        DiffInd.RightChars = this.RightChars;
+
+    if (this.FirstLineChars !== Ind.FirstLineChars)
+        DiffInd.FirstLineChars = this.FirstLineChars;
+
+    if (this.HangingChars !== Ind.HangingChars)
+        DiffInd.HangingChars = this.HangingChars;
+
     return DiffInd;
 };
 CParaInd.prototype.IsEqual = function(oInd)
 {
-	return (IsEqualNullableFloatNumbers(this.Left, oInd.Left) && IsEqualNullableFloatNumbers(this.Right, oInd.Right) && IsEqualNullableFloatNumbers(this.FirstLine, oInd.FirstLine));
+	return (IsEqualNullableFloatNumbers(this.Left, oInd.Left)
+		&& IsEqualNullableFloatNumbers(this.Right, oInd.Right)
+		&& IsEqualNullableFloatNumbers(this.FirstLine, oInd.FirstLine)
+		&& this.LeftChars === oInd.LeftChars
+		&& this.RightChars === oInd.RightChars
+		&& this.FirstLineChars === oInd.FirstLineChars
+		&& this.HangingChars === oInd.HangingChars);
 };
 
 function CNumPr(numId, iLvl)

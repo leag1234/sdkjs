@@ -210,7 +210,7 @@
 			var Widths = [];
 
 			var nStrWidth    = 0;
-			var strBreakPage = break_Page === this.BreakType ? " Page Break " : " Column Break ";
+			var strBreakPage = " " + AscCommon.translateManager.getValue(break_Page === this.BreakType ? "Page Break" : "Column Break") + " ";
 			var Len          = strBreakPage.length;
 			for (var Index = 0; Index < Len; Index++)
 			{

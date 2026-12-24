@@ -501,6 +501,15 @@ CPresentationBullet.prototype.Measure = function(Context, FirstTextPr, Num, Them
 	}
 	return { Width : X };
 };
+CPresentationBullet.prototype.GetImageBulletWidth = function()
+{
+	if (this.m_nType !== AscFormat.numbering_presentationnumfrmt_Blip)
+		return 0;
+
+	var sizes = AscCommon.getSourceImageSize(this.m_sSrc);
+	var x_height = this.m_oTextPr.FontSize * kHeightImageBullet;
+	return sizes.width * x_height / (sizes.height ? sizes.height : 1);
+};
 CPresentationBullet.prototype.Copy = function()
 {
 	var Bullet = new CPresentationBullet();

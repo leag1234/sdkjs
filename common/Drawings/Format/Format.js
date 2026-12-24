@@ -11232,6 +11232,7 @@
 				case AscFormat.phType_body:
 				case AscFormat.phType_subTitle:
 				case AscFormat.phType_obj:
+				case AscFormat.phType_pic:
 				case null: {
 					return this.bodyStyle;
 				}

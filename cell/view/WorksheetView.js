@@ -1667,6 +1667,20 @@ function isAllowPasteLink(pastedWb) {
 
 		return null;
 	};
+	/**
+	 * Whether an automatic row height measured on screen (pt) is no taller than the default row of the sheet, i.e. the
+	 * row only grew to the height of its cell fonts (no wrapped text, no large font). Such a row is printed with the
+	 * print rule of _getHeightForPrint (cell fonts floored at the stored default row height, like Excel), not with the
+	 * screen height rounded to whole pixels. Rows are measured while the pages are laid out (0c472a012e), so without
+	 * this every measured row printed at its screen height (14.25 pt instead of Excel's 14.53 pt for a 15 pt default).
+	 * @param {number} heightPt
+	 * @returns {boolean}
+	 */
+	WorksheetView.prototype._isDefaultHeightForPrint = function (heightPt) {
+		var stored = this.model.storedDefaultRowHeightPt || 0;
+		var limit = Math.max(AscCommonExcel.oDefaultMetrics.RowHeight, stored);
+		return heightPt > 0 && heightPt < limit + 0.01;
+	};
 	WorksheetView.prototype._getHeightForPrint = function (i) {
 		// _heightForPrint and defaultRowHeightForPrintPt are always in points, converting to px here
 		var height;
@@ -3121,7 +3135,8 @@ function isAllowPasteLink(pastedWb) {
 						// carries the sheet default height prints with the default row height of the print metrics.
 						var sheetDefault = t.model.oSheetFormatPr.oAllRow ? t.model.oSheetFormatPr.oAllRow.h : 0;
 						isDefaultForPrint = Math.abs(hR - AscCommonExcel.oDefaultMetrics.RowHeight) < 0.2 ||
-							(sheetDefault > 0 && Math.abs(hR - sheetDefault) < 0.01);
+							(sheetDefault > 0 && Math.abs(hR - sheetDefault) < 0.01) ||
+							(row.getCalcHeight() && t._isDefaultHeightForPrint(hR));
 					}
 				} else {
 					hR = -1;
@@ -3935,9 +3950,11 @@ function isAllowPasteLink(pastedWb) {
 	};
 
 	// Spreadsheets from OpenDocument files are printed the way LibreOffice Calc prints them: a page
-	// without content is left out (ScDocument::IsPrintEmpty). Excel prints such pages, so the print path
-	// passes skipEmptyPages (see WorkbookView.getSkipEmptyPrintPages) only for workbooks converted from
-	// ODS; page break preview and the page lines always get every page, as in LibreOffice.
+	// without content is left out (ScDocument::IsPrintEmpty). Excel prints such pages when they lie between
+	// pages with content, so the print path passes skipEmptyPages (see WorkbookView.getSkipEmptyPrintPages)
+	// only for workbooks converted from ODS; other workbooks only lose the blank pages at the end of a sheet
+	// (WorkbookView._removeTrailingEmptyPrintPages). Page break preview and the page lines always get every
+	// page, as in LibreOffice.
 	// Left out pages do not count toward c_kMaxPrintPages; at most c_kMaxPrintPages of them are checked.
 	// Returns true when the page was added.
 	WorksheetView.prototype._addPrintPage = function (arrPages, page, skipEmptyPages) {
@@ -3957,7 +3974,7 @@ function isAllowPasteLink(pastedWb) {
 	// A page is empty when its range has no cell with a value or formula (also one with an empty
 	// result), no comment, no sparkline, no border, no drawing object and no text running in from a cell
 	// on its left.
-	// A fill alone does not count, as in LibreOffice.
+	// A fill alone does not count, as in LibreOffice, unless opt_skipEmptyPages.countFill is set (Excel).
 	// opt_skipEmptyPages keeps the measured text extents, so that a cell is measured once per layout pass and
 	// not again for every page to its right.
 	WorksheetView.prototype._isPrintPageEmpty = function (range, opt_skipEmptyPages) {
@@ -3970,8 +3987,13 @@ function isAllowPasteLink(pastedWb) {
 				(border.t && !border.t.isEmpty()) || (border.b && !border.b.isEmpty())));
 		};
 
+		let countFill = !!(opt_skipEmptyPages && opt_skipEmptyPages.countFill);
+		let hasFill = function (style) {
+			return !!(countFill && style && style.fill && style.fill.notEmpty());
+		};
 		let hasContent = ws.getRange3(range.r1, range.c1, range.r2, range.c2)._foreachNoEmpty(function (cell) {
-			if (!cell.isNullText() || hasBorder(cell.getStyle())) {
+			let style = cell.getStyle();
+			if (!cell.isNullText() || hasBorder(style) || hasFill(style)) {
 				return true;
 			}
 		});
@@ -3982,13 +4004,13 @@ function isAllowPasteLink(pastedWb) {
 		let c, r, rowHasBorder = false;
 		for (c = range.c1; c <= range.c2; ++c) {
 			let col = ws._getColNoEmpty(c);
-			if (col && hasBorder(col.getStyle())) {
+			if (col && (hasBorder(col.getStyle()) || hasFill(col.getStyle()))) {
 				return false;
 			}
 		}
 		for (r = range.r1; r <= range.r2 && !rowHasBorder; ++r) {
 			ws._getRowNoEmpty(r, function (row) {
-				rowHasBorder = !!(row && hasBorder(row.getStyle()));
+				rowHasBorder = !!(row && (hasBorder(row.getStyle()) || hasFill(row.getStyle())));
 			});
 		}
 		if (rowHasBorder) {
@@ -5000,6 +5022,15 @@ function isAllowPasteLink(pastedWb) {
 		//this._isLockedLayoutOptions(callback);
 	};
 
+	WorksheetView.prototype._preparePrintScaleTextMetrics = function (ranges) {
+		for (var i = 0; i < ranges.length; ++i) {
+			var range = ranges[i].bbox ? ranges[i].bbox : ranges[i];
+			for (var row = range.r1; row <= range.r2; row += 1000) {
+				this._prepareCellTextMetricsCache(new asc_Range(range.c1, row, range.c2, Math.min(row + 999, range.r2)));
+			}
+		}
+	};
+
 	WorksheetView.prototype.fitToPages = function (width, height) {
 		//width/height - count of pages
 		//automatic -> width/height = undefined
@@ -5242,6 +5273,21 @@ function isAllowPasteLink(pastedWb) {
 		var pageHeightWithFieldsHeadings = ((pageHeight - pageBottomField) / vector_koef - topFieldInPx) /*/ scale*/;
 
 		var t = this;
+		var tRow1, tRow2;
+		if (pageOptions) {
+			pageOptions.initPrintTitles();
+			if (pageOptions.printTitlesHeight) {
+				var titleRanges;
+				AscCommonExcel.executeInR1C1Mode(false, function () {
+					titleRanges = AscCommonExcel.getRangeByRef(pageOptions.printTitlesHeight, t.model, true, true);
+				});
+				if (titleRanges && titleRanges.bbox) {
+					var titleBBox = titleRanges.bbox;
+					tRow1 = titleBBox.r1;
+					tRow2 = titleBBox.r2;
+				}
+			}
+		}
 		var doCalcScaleWidth = function(start, end) {
 			var res;
 			if(width) {
@@ -5258,6 +5304,20 @@ function isAllowPasteLink(pastedWb) {
 			var res;
 			if(height) {
 				var heightAllRows = pageHeadings ? _cellsTop * height : 0;
+				var baseTitleHeight = 0;
+				if (undefined !== tRow1 && tRow1 < start) {
+					for (var i = tRow1; i < Math.min(start, tRow2 + 1); ++i) {
+						baseTitleHeight += t._getHeightForPrint(i) * _retinaPixelRatio;
+					}
+				}
+				heightAllRows += baseTitleHeight * height;
+				var titleHeight = 0;
+				if (undefined !== tRow1) {
+					for (var i = Math.max(tRow1, start); i <= Math.min(tRow2, end); ++i) {
+						titleHeight += t._getHeightForPrint(i) * _retinaPixelRatio;
+					}
+				}
+				heightAllRows += titleHeight * Math.max(0, height - 1);
 				for(var i = start; i <= end; i++) {
 					//heightAllRows += t._getRowHeight(i);
 					heightAllRows += t._getHeightForPrint(i) * _retinaPixelRatio;
@@ -5271,6 +5331,9 @@ function isAllowPasteLink(pastedWb) {
 		var hScale;
 		var calcScaleByRanges = function(ranges) {
 			var tempWScale = null, tempHScale = null;
+			if (height) {
+				t._preparePrintScaleTextMetrics(ranges);
+			}
 			for(var i = 0; i < ranges.length; i++) {
 				var range = ranges[i].bbox ? ranges[i].bbox : ranges[i];
 				tempWScale = doCalcScaleWidth(range.c1, range.c2);
@@ -5330,6 +5393,9 @@ function isAllowPasteLink(pastedWb) {
 				//}
 
 				//TODO print area
+				if (height) {
+					this._preparePrintScaleTextMetrics([new asc_Range(0, 0, maxCol, maxRow)]);
+				}
 				wScale = doCalcScaleWidth(0, maxCol);
 				hScale = doCalcScaleHeight(0, maxRow);
 			}
@@ -10621,7 +10687,10 @@ function isAllowPasteLink(pastedWb) {
 				var _rowHeight = this.workbook.printPreviewState.isStart() ? newHeight * this.getZoom() : Asc.round(newHeight * this.getZoom());
 				if (rowInfo) {
 					rowInfo.setHeight(_rowHeight);
-					rowInfo._heightForPrint = AscCommonExcel.convertPxToPt(_rowHeight);
+					// see _isDefaultHeightForPrint: a row that only grew to its font height keeps the print rule
+					if (!(rowInfo._heightForPrint === null && this._isDefaultHeightForPrint(AscCommonExcel.convertPxToPt(_rowHeight)))) {
+						rowInfo._heightForPrint = AscCommonExcel.convertPxToPt(_rowHeight);
+					}
 				}
 				History.TurnOff();
 				res = newHeight;
