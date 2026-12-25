@@ -1769,6 +1769,30 @@ function CEditorPage(api)
 		});
 	};
 
+	// Document distance (mm) of a view move from the current scroll to the stop, without the gaps between pages.
+	// Null when it cannot be mapped to one column of pages (Multiple Pages) or when the view does not move.
+	this.GetPageNavigationMMDistance = function(stop)
+	{
+		if (this.isUseMultiPageView() || !isFinite(stop))
+			return null;
+
+		var from = this.m_dScrollY;
+		var to   = Math.max(0, Math.min(stop, this.m_dScrollY_max));
+		var lo   = Math.min(from, to), hi = Math.max(from, to);
+		if (hi - lo < 1)
+			return null;
+
+		var gaps = 0, tops = this.GetAbsolutePageTops();
+		for (var i = 1; i < tops.length; i++)
+		{
+			if (tops[i] > lo + 0.5 && tops[i] <= hi + 0.5)
+				gaps++;
+		}
+
+		var px = Math.max(0, hi - lo - gaps * this.getPageGapVer());
+		return px * g_dKoef_pix_to_mm * 100 / this.m_nZoomValue;
+	};
+
 	this.ScrollToDocumentY = function(y)
 	{
 		if (!this.m_oScrollVerApi || !isFinite(y))
@@ -2824,11 +2848,17 @@ function CEditorPage(api)
 			(typeof oWordControl.GetPageNavigationStop === "function" ?
 				oWordControl.GetPageNavigationStop(33 === global_keyboardEvent.KeyCode) : null) : null;
 		if (null !== pageNavigationStop)
+		{
 			oWordControl.m_oApi.asc_LockScrollToTarget(true);
+			// Word moves the caret by the same distance as the view, so that it stays on screen (#210):
+			// the caret move below uses this distance instead of a whole window height.
+			oWordControl.m_oDrawingDocument.pageNavigationMMHeight = oWordControl.GetPageNavigationMMDistance(pageNavigationStop);
+		}
 
 		var _ret_mouseDown               = oWordControl.m_oLogicDocument.OnKeyDown(global_keyboardEvent);
 		if (null !== pageNavigationStop)
 		{
+			oWordControl.m_oDrawingDocument.pageNavigationMMHeight = null;
 			oWordControl.m_oApi.asc_LockScrollToTarget(false);
 			oWordControl.ScrollToDocumentY(pageNavigationStop);
 		}

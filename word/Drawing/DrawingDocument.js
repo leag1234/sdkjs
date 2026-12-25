@@ -4491,6 +4491,10 @@ function CDrawingDocument()
 	};
 	this.GetVisibleMMHeight = function ()
 	{
+		// Set only while Page Up/Down runs: the distance the view moves (#210).
+		if (null !== this.pageNavigationMMHeight && undefined !== this.pageNavigationMMHeight)
+			return this.pageNavigationMMHeight;
+
 		var pixHeigth = this.m_oWordControl.m_oEditor.HtmlElement.height;
 		pixHeigth /= AscCommon.AscBrowser.retinaPixelRatio;
 		var pixBetweenPages = this.m_oWordControl.getPageGapVer() * (this.m_lDrawingEnd - this.m_lDrawingFirst);

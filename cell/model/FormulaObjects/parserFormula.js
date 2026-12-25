@@ -1568,7 +1568,6 @@ parserHelp.setDigitSeparator(AscCommon.g_oDefaultCultureInfo.NumberDecimalSepara
 		return row;
 	};
 
-
 	/**
 	 * @constructor
 	 * @extends {cBaseType}
@@ -12332,6 +12331,38 @@ function parserFormula( formula, parent, _ws ) {
 		this.oRecheckingFormula = null;
 		this.oCalculatedArgs = null;
 	}
+
+	/**
+	 * Method resets runtime calculation state after a failed calculation.
+	 * Configuration fields are intentionally preserved.
+	 * @memberof CalcRecursion
+	 */
+	CalcRecursion.prototype.resetCalculationState = function () {
+		this.nLevel = 0;
+		this.bIsForceBacktracking = false;
+		this.bIsProcessRecursion = false;
+		this.aElems = [];
+		this.aElemsPart = [];
+		this.oCheckedCells = null;
+		this.nIterStep = 1;
+		this.oStartCellIndex = null;
+		this.nRecursionCounter = 0;
+		this.oGroupChangedCells = null;
+		this.oPrevIterResult = null;
+		this.oDiffBetweenIter = null;
+		this.oRecursionCells = null;
+		this.nCellPasteValue = null;
+		this.bIsCellEdited = false;
+		this.bIsSheetCreating = false;
+		this.oIndirectFuncResult = null;
+		this.oOffsetFuncResult = null;
+		this.oCellContentFuncRes = null;
+		this.aCycleCell = [];
+		this.bRecheckFormula = false;
+		this.oRecheckingFormula = null;
+		this.oCalculatedArgs = null;
+	};
+
 
 	/**
 	 * Method returns the maximum recursion level.

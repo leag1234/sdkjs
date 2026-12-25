@@ -1760,6 +1760,18 @@
 				callback && callback();
 			}
 
+			this._cleanupCalcTree(false);
+		},
+		_cleanupCalcTree: function (isFailed) {
+			if (isFailed) {
+				this._foreachChanged(function (cell) {
+					if (cell) {
+						cell.setIsDirty(false);
+					}
+				});
+				g_cCalcRecursion.resetCalculationState();
+			}
+
 			g_cCalcRecursion.resetIterStep();
 			g_cCalcRecursion.setStartCellIndex(null);
 			g_cCalcRecursion.setGroupChangedCells(null);
@@ -4502,6 +4514,7 @@
 			this.dependencyFormulas.calcTree();
 		} catch (e) {
 			console.warn("Open recalc failed", e);
+			this.dependencyFormulas._cleanupCalcTree(true);
 		} finally {
 			this._clearKeepSavedValuesOnOpenRecalc();
 		}

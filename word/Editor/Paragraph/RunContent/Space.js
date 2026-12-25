@@ -138,12 +138,30 @@
 		}
 		else if (undefined !== editor && editor.ShowParaMarks)
 		{
+			let fontSize = (((this.Flags >> 16) & 0xFFFF) / 64);
 			Context.SetFontSlot(AscWord.fontslot_ASCII, this.GetFontCoef());
 
 			if (this.SpaceGap)
 				X += this.SpaceGap;
 
-			if (0x2003 === this.Value || 0x2002 === this.Value)
+			if (0x3000 === this.Value)
+			{
+				if (!Context.m_bIsTextDrawer &&
+					"function" === typeof Context.drawHorLine && "function" === typeof Context.drawVerLine)
+				{
+					let squareSize = fontSize * g_dKoef_pt_to_mm * 0.6;
+					let lineW      = fontSize * g_dKoef_pt_to_mm / 18;
+					let x         = X + (this.GetWidth() - squareSize) / 2;
+					let bottom    = Y + squareSize * 0.15;
+					let top       = bottom - squareSize;
+
+					Context.drawHorLine(0, top, x, x + squareSize, lineW);
+					Context.drawHorLine(0, bottom, x, x + squareSize, lineW);
+					Context.drawVerLine(0, x, top, bottom, lineW);
+					Context.drawVerLine(0, x + squareSize, top, bottom, lineW);
+				}
+			}
+			else if (0x2003 === this.Value || 0x2002 === this.Value)
 				Context.FillText(X, Y, String.fromCharCode(0x00B0));
 			else if (0x2005 === this.Value)
 				Context.FillText(X, Y, String.fromCharCode(0x007C));

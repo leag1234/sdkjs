@@ -635,13 +635,28 @@ $(function () {
 		const wb = reopen(function (wb, ws) {
 			// Parse the cell before the recursive name exists, so test setup does not calculate it.
 			ws.getRange2("A1").setValue("=Self");
-			wb.addDefName("Self", "Self+1");
+			ws.getRange2("C1").setValue("=1+1");
+			ws.getRange2("C3").setValue("=C2&\"!\"");
+			ws.getRange2("C2").setValue("=MYUDF(C1)");
+			setCachedValue(ws, "C2", "u1");
+			setCachedValue(ws, "C3", "u1!");
 			setCachedValue(ws, "A1", "saved");
+			wb.addDefName("Self", "Self+1");
 			wb.calcPr.fullCalcOnLoad = true;
 		});
 		const ws = wb.getWorksheet(0);
 
-		assert.strictEqual(ws.getRange2("A1").getValue(), "saved", "The saved cell value is kept");
+		assert.deepEqual(getStoredValues(ws, ["A1", "C2", "C3"]), ["saved", "u1", "u1!"], "The saved cell values are kept");
+		assert.deepEqual(getCellsToRecalc(wb), [], "No cells remain dirty after the failed open recalc");
+		assert.strictEqual(wb.dependencyFormulas.changedCell, null, "The changed-cell state is cleared");
+		assert.strictEqual(wb.dependencyFormulas.changedRange, null, "The changed-range state is cleared");
+		assert.strictEqual(AscCommonExcel.g_cCalcRecursion.getLevel(), 0, "The recursion level is reset");
+
+		ws.getRange2("H1000").setValue("5");
+		for (let row = 999; row >= 1; --row) {
+			ws.getRange2("H" + row).setValue("=H" + (row + 1) + "+1");
+		}
+		assert.strictEqual(Number(ws.getRange2("H1").getValue()), 1004, "A later reversed chain calculates correctly");
 	});
 
 	QUnit.test("fullCalcOnLoad uses iterative calculation settings from the file", function (assert) {
