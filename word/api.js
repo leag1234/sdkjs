@@ -14009,6 +14009,8 @@ background-repeat: no-repeat;\
 		this.WordControl.Init();
 
 		this.InitEditor();
+		// ElixirOffice: there are no balloons without the editor, so deleted text is shown in its line
+		this.WordControl.m_oLogicDocument.ReviewBalloonMode = Asc.c_oAscReviewBalloonMode.Inline;
 		this.DocumentType   = 2;
 		this.LoadedObjectDS = this.WordControl.m_oLogicDocument.CopyStyle();
 
