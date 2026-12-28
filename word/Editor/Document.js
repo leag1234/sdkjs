@@ -5564,6 +5564,11 @@ CDocument.prototype.DrawPage                                 = function(nPageInd
         AscWord.CellWidowReplay.assertLayoutReady(this);
     this.Draw(nPageIndex, pGraphics);
 };
+CDocument.prototype.private_IsShowTextBoundaries = function()
+{
+	var oApi = this.GetApi && this.GetApi();
+	return !!(oApi && oApi.ShowTextBoundaries && !oApi.isViewMode);
+};
 CDocument.prototype.CanDrawPage = function(nPageAbs)
 {
 	if (AscWord.CellWidowReplay.isLayoutFailed(this))
@@ -5662,6 +5667,9 @@ CDocument.prototype.Draw                                     = function(nPageInd
             {
                 pGraphics.RestoreGrState();
             }
+
+			if (pGraphics.DrawTextBoundary && pGraphics.isSupportEditFeatures() && this.private_IsShowTextBoundaries())
+				pGraphics.DrawTextBoundary(Column.X, PageSection.Y, Column.XLimit - Column.X, PageSection.YLimit - PageSection.Y);
 
 			for (var nFlowTableIndex = 0, nFlowTablesCount = Page.FlowTables.length; nFlowTableIndex < nFlowTablesCount; ++nFlowTableIndex)
 			{
@@ -28706,6 +28714,17 @@ CDocument.prototype.SetDefaultLanguage = function(nNewLang)
 		this.RestartSpellCheck();
 		this.UpdateInterface();
 	}
+};
+CDocument.prototype.SetAllTextLanguage = function(nNewLang)
+{
+	let oDocState = this.GetSelectionState();
+
+	// the main text, even when the cursor is in a header, footnote or text box
+	this.RemoveSelection();
+	this.SetDocPosType(docpostype_Content);
+	this.SelectAll();
+	this.AddToParagraph(new AscCommonWord.ParaTextPr({Lang : {Val : nNewLang}}));
+	this.SetSelectionState(oDocState);
 };
 CDocument.prototype.GetDefaultLanguage = function()
 {

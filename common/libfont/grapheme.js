@@ -285,6 +285,13 @@
 		
 		return oGrapheme[0];
 	}
+	function ClearGraphemesCache()
+	{
+		// Forget the lookup only: text that is not shaped again keeps valid grapheme indices,
+		// while new shaping creates new graphemes with the face that now stands behind the name.
+		for (let key in GRAPHEMES_CACHE)
+			delete GRAPHEMES_CACHE[key];
+	}
 	function GetFontNameByFontId(fontId)
 	{
 		return AscCommon.FontNameMap.GetName((fontId | 0) >> 8);
@@ -325,6 +332,7 @@
 	window['AscFonts'].GetGraphemeWidth      = GetGraphemeWidth;
 	window['AscFonts'].GetGraphemeBBox       = GetGraphemeBBox;
 	window['AscFonts'].GetGraphemeFontId     = GetGraphemeFontId;
+	window['AscFonts'].ClearGraphemesCache  = ClearGraphemesCache;
 	window['AscFonts'].GetFontNameByFontId   = GetFontNameByFontId;
 	window['AscFonts'].GetFontStyleByFontId  = GetFontStyleByFontId;
 	window['AscFonts'].GetGraphemeCodePoints = GetGraphemeCodePoints;

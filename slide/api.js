@@ -2672,7 +2672,7 @@ background-repeat: no-repeat;\
 		if (this.WordControl.m_oLogicDocument.Document_Is_SelectionLocked(changestype_Drawing_Props) === false)
 		{
 			this.WordControl.m_oLogicDocument.StartAction(AscDFH.historydescription_Presentation_PutTextPrFontSize, size);
-			this.WordControl.m_oLogicDocument.AddToParagraph(new AscCommonWord.ParaTextPr({FontSize : Math.min(size, 300)}), false);
+			this.WordControl.m_oLogicDocument.AddToParagraph(new AscCommonWord.ParaTextPr({FontSize : Math.min(size, AscCommon.FONT_SIZE_MAX_PRESENTATION)}), false);
 			this.WordControl.m_oLogicDocument.FinalizeAction();
 			// this is important for the mobile version
 			if (this.isMobileVersion)
@@ -5908,6 +5908,9 @@ background-repeat: no-repeat;\
 						}
 					}
 				}
+				// A font can finish loading after the first shaping pass. The grapheme cache is keyed by
+				// family name and glyph id, so the same name must not reuse glyphs from the old face.
+				AscFonts.ClearGraphemesCache();
 				this.WordControl.m_oLogicDocument.Recalculate({Drawings : {All : true, Map : {}}});
 				AscCommon.History.private_ClearRecalcData();
 				var presentation = this.WordControl.m_oLogicDocument;

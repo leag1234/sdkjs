@@ -1777,6 +1777,11 @@ Paragraph.prototype.Internal_Recalculate_CurPos = function(updateCurPos, updateT
 		let targetY = target.y;
 		let targetH = target.h;
 		let ascent  = target.ascent;
+		let targetBottomOffset = 0;
+		let paraLine = this.Lines[CurLine];
+		let paraPage = this.Pages[CurPage];
+		if (paraLine && paraPage)
+			targetBottomOffset = paraPage.Y + paraLine.Bottom - targetY;
 		
 		let color = positionCalculator.getTargetColor();
 		
@@ -1787,14 +1792,12 @@ Paragraph.prototype.Internal_Recalculate_CurPos = function(updateCurPos, updateT
 			&& !logicDocument.IsStartSelection()
 			&& this.IsSelectionUse())
 		{
-			let paraLine = this.Lines[CurLine];
-			let paraPage = this.Pages[CurPage];
-			
 			if (paraLine && paraPage)
 			{
 				targetY = paraPage.Y + paraLine.Top;
 				targetH = paraLine.Bottom - paraLine.Top;
 				ascent  = paraLine.Metrics.Ascent;
+				targetBottomOffset = paraLine.Bottom - paraLine.Top;
 			}
 		}
 		
@@ -1818,6 +1821,7 @@ Paragraph.prototype.Internal_Recalculate_CurPos = function(updateCurPos, updateT
 			
 			targetH = bot - top;
 			targetY = top;
+			targetBottomOffset = bot - top;
 		}
 		
 		if (this.Parent && this.Parent instanceof AscWord.CDocumentContent)
@@ -1836,12 +1840,13 @@ Paragraph.prototype.Internal_Recalculate_CurPos = function(updateCurPos, updateT
 				{
 					targetH = 0;
 					ascent  = 0;
+					targetBottomOffset = 0;
 				}
 			}
 		}
 		
 		drawingDocument.SetTargetColor(color.r, color.g, color.b);
-		drawingDocument.SetTargetSize(targetH, ascent);
+		drawingDocument.SetTargetSize(targetH, ascent, targetBottomOffset);
 		drawingDocument.UpdateTargetTransform(transform);
 		drawingDocument.UpdateTarget(targetX, targetY, absPage);
 	}

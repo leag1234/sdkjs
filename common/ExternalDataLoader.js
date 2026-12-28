@@ -202,7 +202,11 @@
 	};
 	CExternalDataPromiseGetter.prototype.getPromise = function () {
 		const oThis = this;
-		if (this.isLocalDesktop()) {
+		if (this.data && this.data["stream"]) {
+			return new Promise(function (fResolve) {
+				oThis.resolveStream(oThis.data["stream"], fResolve);
+			});
+		} else if (this.isLocalDesktop()) {
 			return this.getLocalDesktopPromise();
 		} else if (!window["NATIVE_EDITOR_ENJINE"]) {
 			return this.getSDKPromise();
@@ -255,4 +259,3 @@
 	AscCommon.getLocalFileLink = getLocalFileLink;
 
 })(window);
-

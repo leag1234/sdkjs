@@ -9078,9 +9078,9 @@ PasteProcessor.prototype =
 						font_size = Math.round(2 * font_size * g_dKoef_mm_to_pt) / 2;
 					}// half values are allowed.
 
-					//TODO use constant
-					if (font_size > 300) {
-						font_size = 300;
+					var fontSizeMax = AscCommon.getFontSizeMax();
+					if (font_size > fontSizeMax) {
+						font_size = fontSizeMax;
 					} else if (font_size === 0) {
 						font_size = 1;
 					}
@@ -9713,9 +9713,9 @@ PasteProcessor.prototype =
 					else
 						font_size = Math.round(2 * font_size * g_dKoef_mm_to_pt) / 2;// half values are allowed.
 
-					//TODO use constant
-					if (font_size > 300)
-						font_size = 300;
+					var fontSizeMax = AscCommon.getFontSizeMax();
+					if (font_size > fontSizeMax)
+						font_size = fontSizeMax;
 					else if (font_size === 0)
 						font_size = 1;
 
@@ -10334,9 +10334,9 @@ PasteProcessor.prototype =
 					else
 						font_size = Math.round(2 * font_size * g_dKoef_mm_to_pt) / 2;// half values are allowed.
 
-					//TODO use constant
-					if (font_size > 300)
-						font_size = 300;
+					var fontSizeMax = AscCommon.getFontSizeMax();
+					if (font_size > fontSizeMax)
+						font_size = fontSizeMax;
 					else if (font_size === 0)
 						font_size = 1;
 
@@ -14603,9 +14603,9 @@ ParseHtmlStyle.prototype.applyStyles = function (textPr) {
 			else
 				font_size = Math.round(2 * font_size * g_dKoef_mm_to_pt) / 2;// half values are allowed.
 
-			//TODO use constant
-			if (font_size > 300)
-				font_size = 300;
+			var fontSizeMax = AscCommon.getFontSizeMax();
+			if (font_size > fontSizeMax)
+				font_size = fontSizeMax;
 			else if (font_size === 0)
 				font_size = 1;
 

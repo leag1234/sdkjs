@@ -1289,7 +1289,7 @@
 		return text.length * 8;
 	};
 
-	CTextInputPrototype.move = function(x, y, targetHeight)
+	CTextInputPrototype.move = function(x, y, targetHeight, compositionBottom)
 	{
 		if (this.Api.isUseOldMobileVersion())
 			return;
@@ -1299,7 +1299,10 @@
 			return;
 
 		var xPos = x ? x : parseInt(oTarget.style.left);
-		var yPos = (y ? y : parseInt(oTarget.style.top)) + parseInt(oTarget.style.height);
+		var targetY = y ? y : parseInt(oTarget.style.top);
+		var yPos = (compositionBottom === undefined)
+			? targetY + parseInt(oTarget.style.height)
+			: compositionBottom;
 
 		if (AscCommon.AscBrowser.isSafariMobile)
 		{
@@ -1370,7 +1373,9 @@
 			if (this.IsComposition)
 				nLeft -= this.getCompositionTextWidth();
 			this.HtmlArea.style.left = nLeft + "px";
-			this.HtmlArea.style.top  = (oTargetRect.bottom - oDivRect.top - nVisibleHeight) + "px";
+			this.HtmlArea.style.top  = (compositionBottom === undefined)
+				? (oTargetRect.bottom - oDivRect.top - nVisibleHeight) + "px"
+				: (this.FixedPosCheckElementY + compositionBottom - oDivRect.top - nVisibleHeight) + "px";
 		}
 
 		if (window.g_asc_plugins)

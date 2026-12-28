@@ -863,6 +863,7 @@
 		this.InterfaceLocale = null;
 
 		this.ShowParaMarks        = false;
+		this.ShowTextBoundaries   = false; // Word: File > Options > Advanced > Show text boundaries
 		this.ShowSmartGuides        = true;
 		this.isAddSpaceBetweenPrg = false;
 		this.isPageBreakBefore    = false;
@@ -3598,7 +3599,7 @@ background-repeat: no-repeat;\
 		if (false === this.WordControl.m_oLogicDocument.Document_Is_SelectionLocked(AscCommon.changestype_Paragraph_TextProperties))
 		{
 			this.WordControl.m_oLogicDocument.StartAction(AscDFH.historydescription_Document_SetTextFontSize, null, null, size);
-			this.WordControl.m_oLogicDocument.AddToParagraph(new AscCommonWord.ParaTextPr({FontSize : Math.min(size, 300)}));
+			this.WordControl.m_oLogicDocument.AddToParagraph(new AscCommonWord.ParaTextPr({FontSize : Math.min(size, AscCommon.FONT_SIZE_MAX_WORD)}));
 			this.WordControl.m_oLogicDocument.Recalculate();
 			this.WordControl.m_oLogicDocument.UpdateInterface();
 			this.WordControl.m_oLogicDocument.FinalizeAction();
@@ -3731,6 +3732,21 @@ background-repeat: no-repeat;\
 			this.WordControl.m_oLogicDocument.Recalculate();
 			this.WordControl.m_oLogicDocument.UpdateInterface();
 			this.WordControl.m_oLogicDocument.FinalizeAction();
+		}
+	};
+
+	asc_docs_api.prototype.asc_setDocumentLanguage = function(value)
+	{
+		let oLogicDocument = this.WordControl.m_oLogicDocument;
+		if (false === oLogicDocument.Document_Is_SelectionLocked(AscCommon.changestype_Document_Content))
+		{
+			oLogicDocument.StartAction(AscDFH.historydescription_Document_SetTextLang);
+			oLogicDocument.SetDefaultLanguage(value);
+			oLogicDocument.SetAllTextLanguage(value);
+			oLogicDocument.Spelling.CheckCurrentParagraph();
+			oLogicDocument.Recalculate();
+			oLogicDocument.UpdateInterface();
+			oLogicDocument.FinalizeAction();
 		}
 	};
 	
@@ -4831,6 +4847,20 @@ background-repeat: no-repeat;\
 	asc_docs_api.prototype.sync_ShowParaMarks     = function()
 	{
 		this.sendEvent("asc_onShowParaMarks", this.get_ShowParaMarks());
+	};
+	// Word's "Show text boundaries": dotted lines around the text area of each page column, on screen only.
+	asc_docs_api.prototype.asc_SetShowTextBoundaries = function(isShow)
+	{
+		isShow = !!isShow;
+		if (this.ShowTextBoundaries === isShow)
+			return;
+		this.ShowTextBoundaries = isShow;
+		if (this.WordControl)
+			this.WordControl.OnRePaintAttack();
+	};
+	asc_docs_api.prototype.asc_GetShowTextBoundaries = function()
+	{
+		return this.ShowTextBoundaries;
 	};
 	asc_docs_api.prototype.put_ShowTableEmptyLine = function(isShow)
 	{
@@ -16506,6 +16536,8 @@ background-repeat: no-repeat;\
 	asc_docs_api.prototype['put_ShowParaMarks']                         = asc_docs_api.prototype.put_ShowParaMarks;
 	asc_docs_api.prototype['get_ShowParaMarks']                         = asc_docs_api.prototype.get_ShowParaMarks;
 	asc_docs_api.prototype['put_ShowTableEmptyLine']                    = asc_docs_api.prototype.put_ShowTableEmptyLine;
+	asc_docs_api.prototype['asc_SetShowTextBoundaries']                 = asc_docs_api.prototype.asc_SetShowTextBoundaries;
+	asc_docs_api.prototype['asc_GetShowTextBoundaries']                 = asc_docs_api.prototype.asc_GetShowTextBoundaries;
 	asc_docs_api.prototype['get_ShowTableEmptyLine']                    = asc_docs_api.prototype.get_ShowTableEmptyLine;
 	asc_docs_api.prototype['put_PageBreak']                             = asc_docs_api.prototype.put_PageBreak;
 	asc_docs_api.prototype['put_WidowControl']                          = asc_docs_api.prototype.put_WidowControl;

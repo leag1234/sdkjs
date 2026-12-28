@@ -1769,11 +1769,30 @@ function CEditorPage(api)
 		});
 	};
 
+	this.GetMultiPageRowSize = function()
+	{
+		if (!this.isUseMultiPageView())
+			return 1;
+
+		var tops = this.GetAbsolutePageTops();
+		var index = 0;
+		while (index < tops.length && tops[index] < this.m_dScrollY - 0.5)
+			index++;
+		if (index >= tops.length)
+			return 1;
+
+		var rowTop = tops[index];
+		var count = 1;
+		while (index + count < tops.length && Math.abs(tops[index + count] - rowTop) <= 1)
+			count++;
+		return count;
+	};
+
 	// Document distance (mm) of a view move from the current scroll to the stop, without the gaps between pages.
-	// Null when it cannot be mapped to one column of pages (Multiple Pages) or when the view does not move.
+	// Null when the view does not move.
 	this.GetPageNavigationMMDistance = function(stop)
 	{
-		if (this.isUseMultiPageView() || !isFinite(stop))
+		if (!isFinite(stop))
 			return null;
 
 		var from = this.m_dScrollY;
@@ -1781,6 +1800,9 @@ function CEditorPage(api)
 		var lo   = Math.min(from, to), hi = Math.max(from, to);
 		if (hi - lo < 1)
 			return null;
+
+		if (this.isUseMultiPageView())
+			return this.GetMultiPageRowSize() * this.m_dDocumentPageHeight;
 
 		var gaps = 0, tops = this.GetAbsolutePageTops();
 		for (var i = 1; i < tops.length; i++)
@@ -2861,6 +2883,9 @@ function CEditorPage(api)
 			oWordControl.m_oDrawingDocument.pageNavigationMMHeight = null;
 			oWordControl.m_oApi.asc_LockScrollToTarget(false);
 			oWordControl.ScrollToDocumentY(pageNavigationStop);
+			// The caret can snap past the target on sparse pages. Reveal it without
+			// changing the page-navigation stop when it is already visible.
+			oWordControl.m_oDrawingDocument.scrollToTarget();
 		}
 		oWordControl.bIsUseKeyPress      = ((_ret_mouseDown & keydownresult_PreventKeyPress) != 0) ? false : true;
 

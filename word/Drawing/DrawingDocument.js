@@ -1967,6 +1967,7 @@ function CDrawingDocument()
 	this.m_dTargetY = -1;
 	this.m_lTargetPage = -1;
 	this.m_dTargetSize = 1;
+	this.m_dTargetBottomOffset = 0;
 
 	this.TargetCursorColor = {R: 0, G: 0, B: 0};
 
@@ -2244,9 +2245,10 @@ function CDrawingDocument()
 		this.TargetCursorColor.B = b;
 	};
 
-	this.SetTargetSize = function (size)
+	this.SetTargetSize = function (size, ascent, bottomOffset)
 	{
 		this.m_dTargetSize = size;
+		this.m_dTargetBottomOffset = (bottomOffset === undefined) ? 0 : bottomOffset;
 		//this.TargetHtmlElement.style.height = Number(this.m_dTargetSize * this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100) + "px";
 		//this.TargetHtmlElement.style.width = "2px";
 	};
@@ -2354,7 +2356,17 @@ function CDrawingDocument()
 		if (AscCommon.g_inputContext)
 		{
 			var targetSizePx = (this.m_dTargetSize * this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100) >> 0;
-			AscCommon.g_inputContext.move(this.TargetHtmlElementLeft, this.TargetHtmlElementTop, targetSizePx);
+			// During IME composition the OS opens the candidate window under the input area:
+			// put its bottom at the bottom of the composed line, which can be lower than the caret
+			// (East Asian fallback fonts have a bigger descent than the caret's font).
+			var targetBottomPx;
+			if (AscCommon.g_inputContext.IsComposition)
+			{
+				targetBottomPx = this.TargetHtmlElementTop
+					+ ((this.m_dTargetBottomOffset * this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100) >> 0)
+					+ 2;
+			}
+			AscCommon.g_inputContext.move(this.TargetHtmlElementLeft, this.TargetHtmlElementTop, targetSizePx, targetBottomPx);
 		}
 	};
 

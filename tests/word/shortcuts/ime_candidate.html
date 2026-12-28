@@ -13,6 +13,10 @@
 			document.write('<script type="text/javascript" src="' + item + '"><\/script>');
 		});
 	</script>
+	<script type="text/javascript" src="../common/common.js"></script>
+	<script type="text/javascript" src="../common/editor.js"></script>
+	<script type="text/javascript" src="../common/document.js"></script>
+	<script type="text/javascript" src="../common/measurer.js"></script>
 </head>
 <body>
 <div id="editor_sdk" style="position:relative; width:800px; height:600px;">
@@ -69,6 +73,89 @@ function editorCaretX(input)
 
 QUnit.module("IME candidate position");
 
+function createCompositionEditor(zoom)
+{
+	var drawingDocument = new AscCommon.CDrawingDocument();
+	drawingDocument.m_oWordControl = editor.WordControl;
+	drawingDocument.m_oApi = editor;
+	drawingDocument.TargetHtmlElement = document.getElementById("ime_target");
+	drawingDocument.m_arrPages = [{
+		drawingPage: new CDrawingPage(),
+		width_mm: 210,
+		height_mm: 297
+	}];
+	drawingDocument.m_lPagesCount = 1;
+	drawingDocument.m_lCurrentPage = 0;
+	drawingDocument.m_lDrawingFirst = 0;
+	drawingDocument.m_lDrawingEnd = 0;
+	drawingDocument.AutoShapesTrack = {
+		SetCurrentPage: function() {},
+		transformPageMatrix: function()
+		{
+			return null;
+		}
+	};
+
+	editor.WordControl.m_oDrawingDocument = drawingDocument;
+	editor.WordControl.m_nZoomValue = zoom;
+	editor.WordControl.OnScroll = function() {};
+	editor.WordControl.onMouseMove = function() {};
+	editor.WordControl.m_oEditor = { HtmlElement: document.createElement("canvas") };
+	editor.WordControl.m_oEditor.HtmlElement.width = 1000;
+	editor.WordControl.m_oEditor.HtmlElement.height = 1000;
+	editor.WordControl.CalculateDocumentSize = function() {};
+	editor.WordControl.m_oHorRuler = new CHorRuler();
+	editor.WordControl.m_oVerRuler = new CVerRuler();
+	editor.WordControl.m_oHorRuler.m_oWordControl = editor.WordControl;
+	editor.WordControl.m_oVerRuler.m_oWordControl = editor.WordControl;
+	editor.WordControl.m_oHorRuler.m_oCanvas = document.createElement("canvas");
+	editor.WordControl.m_oVerRuler.m_oCanvas = document.createElement("canvas");
+	editor.WordControl.UpdateHorRuler = function() {};
+	editor.WordControl.UpdateVerRuler = function() {};
+	editor.WordControl.OnUpdateOverlay = function() {};
+	editor.WordControl.m_oOverlay = { m_oContext: document.createElement("canvas").getContext("2d") };
+	editor.WordControl.m_oOverlayApi = { m_oContext: document.createElement("canvas").getContext("2d") };
+	editor.sync_currentPageCallback = function() {};
+	editor.sync_countPagesCallback = function() {};
+	editor.getDrawingDocument = function()
+	{
+		return AscTest.DrawingDocument;
+	};
+	AscTest.DrawingDocument = drawingDocument;
+
+	var logicDocument = AscTest.CreateLogicDocument();
+	logicDocument.DrawingDocument = drawingDocument;
+	drawingDocument.m_oLogicDocument = logicDocument;
+	editor.WordControl.m_oLogicDocument = logicDocument;
+	return logicDocument;
+}
+
+function createCalibri24Paragraph()
+{
+	AscTest.ClearDocument();
+	var paragraph = AscTest.CreateParagraph();
+	paragraph.TextPr.Value.FontSize = 24;
+	paragraph.TextPr.Value.RFonts.Ascii = { Name: "Calibri", Index: -1 };
+	paragraph.TextPr.Value.RFonts.HAnsi = { Name: "Calibri", Index: -1 };
+	AscTest.AddTextToParagraph(paragraph, "");
+	AscTest.DrawingDocument.m_oLogicDocument.Add_ToContent(0, paragraph);
+	AscTest.Recalculate();
+	AscTest.DrawingDocument.m_oLogicDocument.Set_CurrentElement(0, true);
+	AscTest.MoveCursorToParagraph(paragraph, true);
+	paragraph.CurPos.Line = 0;
+	paragraph.CurPos.Range = 0;
+	paragraph.RecalculateCurPos(true, true, true);
+	return paragraph;
+}
+
+function compositionTargetBottomPx(zoom)
+{
+	var drawingDocument = AscTest.DrawingDocument;
+	var parentTop = document.getElementById("ime_parent").getBoundingClientRect().top;
+	var bottomOffsetPx = (drawingDocument.m_dTargetBottomOffset * zoom * g_dKoef_mm_to_pix / 100) >> 0;
+	return parentTop + drawingDocument.TargetHtmlElementTop + bottomOffsetPx + 2;
+}
+
 QUnit.test("composition: textarea caret aligns with editor caret (short)", function(assert)
 {
 	var input = makeInput();
@@ -102,6 +189,88 @@ QUnit.test("no composition: textarea left edge stays at editor caret", function(
 	var areaLeft = parseFloat(input.HtmlArea.style.left) || 0;
 	assert.ok(Math.abs(divRect.left + areaLeft - editorCaretX(input)) <= 2,
 		"left edge " + (divRect.left + areaLeft) + " vs editor " + editorCaretX(input));
+});
+
+QUnit.test("composition: textarea bottom follows the provided line bottom", function(assert)
+{
+	var input = makeInput();
+	input.IsComposition = true;
+	input.move(0, 100, 20, 150);
+	assert.strictEqual(
+		input.HtmlArea.getBoundingClientRect().bottom,
+		input.FixedPosCheckElementY + 150,
+		"textarea bottom is the composition bottom");
+});
+
+QUnit.test("no composition: textarea bottom keeps the previous behavior", function(assert)
+{
+	var input = makeInput();
+	input.IsComposition = false;
+	input.move(0, 100, 20);
+	assert.strictEqual(
+		input.HtmlArea.getBoundingClientRect().bottom,
+		document.getElementById("ime_target").getBoundingClientRect().bottom,
+		"textarea bottom remains the caret bottom");
+});
+
+QUnit.test("composition: candidate bottom clears one and three characters at 100% zoom", function(assert)
+{
+	var logicDocument = createCompositionEditor(100);
+	var input = makeInput();
+	var moveCalls = 0;
+	var oldMove = input.move.bind(input);
+	input.move = function()
+	{
+		moveCalls++;
+		return oldMove.apply(this, arguments);
+	};
+	AscCommon.g_inputContext = input;
+	var paragraph = createCalibri24Paragraph();
+	input.IsComposition = true;
+
+	assert.ok(logicDocument.getCompositeInput().begin(), "composition begins");
+	moveCalls = 0;
+	AscTest.ReplaceCompositeInput([0x3042]);
+	assert.ok(moveCalls > 0, "target moves after the first composition replacement");
+	assert.ok(AscTest.DrawingDocument.m_dTargetBottomOffset > 0, "composition line bottom offset is updated");
+	var expectedBottom = compositionTargetBottomPx(100);
+	var actualBottom = input.HtmlArea.getBoundingClientRect().bottom;
+	assert.ok(Math.abs(actualBottom - expectedBottom) <= 0.5,
+		"one character textarea bottom " + actualBottom + " equals line bottom " + expectedBottom);
+
+	AscTest.ReplaceCompositeInput([0x3042, 0x3044, 0x3046]);
+	expectedBottom = compositionTargetBottomPx(100);
+	actualBottom = input.HtmlArea.getBoundingClientRect().bottom;
+	assert.ok(Math.abs(actualBottom - expectedBottom) <= 0.5,
+		"three character textarea bottom " + actualBottom + " equals line bottom " + expectedBottom);
+
+	AscTest.EndCompositeInput();
+	input.IsComposition = false;
+});
+
+QUnit.test("composition: candidate bottom clears one and three characters at 200% zoom", function(assert)
+{
+	var logicDocument = createCompositionEditor(200);
+	var input = makeInput();
+	AscCommon.g_inputContext = input;
+	var paragraph = createCalibri24Paragraph();
+	input.IsComposition = true;
+
+	AscTest.BeginCompositeInput();
+	AscTest.ReplaceCompositeInput([0x3042]);
+	var expectedBottom = compositionTargetBottomPx(200);
+	var actualBottom = input.HtmlArea.getBoundingClientRect().bottom;
+	assert.ok(Math.abs(actualBottom - expectedBottom) <= 0.5,
+		"one character textarea bottom " + actualBottom + " equals line bottom " + expectedBottom);
+
+	AscTest.ReplaceCompositeInput([0x3042, 0x3044, 0x3046]);
+	expectedBottom = compositionTargetBottomPx(200);
+	actualBottom = input.HtmlArea.getBoundingClientRect().bottom;
+	assert.ok(Math.abs(actualBottom - expectedBottom) <= 0.5,
+		"three character textarea bottom " + actualBottom + " equals line bottom " + expectedBottom);
+
+	AscTest.EndCompositeInput();
+	input.IsComposition = false;
 });
 
 QUnit.start();

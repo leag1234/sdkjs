@@ -10166,7 +10166,7 @@ function FontSize_IncreaseDecreaseValue(bIncrease, Value)
 {
     // Rule for changing sizes:
     // 1. If the value is less than 8, then we increase/decrease by 1 (from 1 to 8)
-    // 2. If the value is greater than 72, then we increase/decrease by 10 (from 80 to infinity
+    // 2. If the value is greater than 72, then we increase/decrease by 10 (up to the editor maximum)
     // 3. If the value is in the range [8,72], then we go through the following numbers 8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72
 
     var Sizes = [8,9,10,11,12,14,16,18,20,22,24,26,28,36,48,72];
@@ -10183,7 +10183,7 @@ function FontSize_IncreaseDecreaseValue(bIncrease, Value)
         }
         else if ( Value >= Sizes[Sizes.length - 1] )
         {
-            NewValue = Math.min( 300, Math.floor( Value / 10 + 1 ) * 10 );
+            NewValue = Math.min( AscCommon.getFontSizeMax(), Math.floor( Value / 10 + 1 ) * 10 );
         }
         else
         {

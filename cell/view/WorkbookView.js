@@ -6090,12 +6090,12 @@
 						};
 
 						let editor;
-						if (!t.Api["asc_isSupportFeature"]("ooxml") || isLocalDesktop) {
+						if (!t.Api["asc_isSupportFeature"]("ooxml") || isLocalDesktop || (oPortalData && oPortalData["binary"])) {
 							// in this case we request the binary
 							// in response an archive arrives - inside it there must be 1 file "Editor.bin"
 
 							let binaryData = stream;
-							if (!isLocalDesktop) {
+							if (!isLocalDesktop && !(oPortalData && oPortalData["binary"])) {
 								//xlst
 								binaryData = null;
 								let jsZlib = new AscCommon.ZLib();

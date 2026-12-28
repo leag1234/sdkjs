@@ -145,6 +145,16 @@
     Visio:3
   };
 
+  var FONT_SIZE_MAX_WORD = 1638;
+  var FONT_SIZE_MAX_PRESENTATION = 4000;
+
+  function getFontSizeMax() {
+    var api = (window["Asc"] && window["Asc"]["editor"]) || window["editor"];
+    return api && api.editorId === c_oEditorId.Presentation
+      ? FONT_SIZE_MAX_PRESENTATION
+      : FONT_SIZE_MAX_WORD;
+  }
+
   var c_oCloseCode = {
     serverShutdown: 4001,
     sessionIdle: 4002,
@@ -229,6 +239,9 @@
 
   window["AscCommon"].ConnectionState = ConnectionState;
   window["AscCommon"].c_oEditorId = c_oEditorId;
+  window["AscCommon"].FONT_SIZE_MAX_WORD = FONT_SIZE_MAX_WORD;
+  window["AscCommon"].FONT_SIZE_MAX_PRESENTATION = FONT_SIZE_MAX_PRESENTATION;
+  window["AscCommon"].getFontSizeMax = getFontSizeMax;
   window["AscCommon"].c_oCloseCode = c_oCloseCode;
   window["AscCommon"].c_oAscServerCommandErrors = c_oAscServerCommandErrors;
   window["AscCommon"].c_oAscForceSaveTypes = c_oAscForceSaveTypes;

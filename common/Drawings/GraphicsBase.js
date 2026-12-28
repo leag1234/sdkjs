@@ -515,6 +515,9 @@
 		return false;
 	};
 
+	CGraphicsBase.prototype.DrawTextBoundary = function(x, y, w, h)
+	{
+	};
 	CGraphicsBase.prototype.DrawHeaderEdit = function(yPos, lock_type, sectionNum, bIsRepeat, type)
 	{
 	};

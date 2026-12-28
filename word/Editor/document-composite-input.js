@@ -211,10 +211,11 @@
 		document.UpdateUndoRedo();
 		document.FinalizeAction(false);
 		
-		document.private_UpdateCursorXY(true, true);
+		document.DrawingDocument.UpdateTargetFromPaint = true;
+		document.private_UpdateCursorXY(true, true, true);
+		document.DrawingDocument.UpdateTargetFromPaint = false;
 	};
 	//--------------------------------------------------------export----------------------------------------------------
 	AscWord.DocumentCompositeInput = DocumentCompositeInput;
 	
 })(window);
-

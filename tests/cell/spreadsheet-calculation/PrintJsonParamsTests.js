@@ -129,6 +129,20 @@ $(function () {
 		assert.strictEqual(printed.asc_getFitToWidth(), 0, "scale in the json params: not fitted");
 	});
 
+	QUnit.test("A copy of the page options made for the print panel keeps its print titles", function (assert) {
+		let ws = api.wbModel.getWorksheet(0);
+		let copy = api.asc_getPageOptions(0, true, true);
+		assert.notOk(copy.ws, "the copy has no worksheet");
+		copy.printTitlesHeight = "$1:$2";
+		// Fitting to a page in the print settings asks the copy for its print titles (#227).
+		copy.initPrintTitles();
+		assert.strictEqual(copy.printTitlesHeight, "$1:$2", "the rows chosen in the print panel");
+
+		ws.PagePrintOptions.printTitlesHeight = "$1:$2";
+		ws.PagePrintOptions.initPrintTitles();
+		assert.strictEqual(ws.PagePrintOptions.printTitlesHeight, null, "the sheet's own options still read the sheet's print titles");
+	});
+
 	QUnit.module("Print pages of a sheet with automatic row heights");
 
 	QUnit.test("Rows with an automatic height are measured before the pages are laid out", function (assert) {

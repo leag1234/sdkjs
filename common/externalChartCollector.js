@@ -157,6 +157,7 @@ function (window, undefined) {
 				for (let i = 0; i < _arrAfterPromise.length; i++) {
 					let externalReferenceId = _arrAfterPromise[i].externalReferenceId;
 					let stream = _arrAfterPromise[i].stream;
+					const oPortalData = _arrAfterPromise[i].data;
 
 					const arrExternalChartReferences = mapExternalReferences[externalReferenceId];
 					if (stream && arrExternalChartReferences) {
@@ -167,9 +168,9 @@ function (window, undefined) {
 						Asc.getBinaryOtherTableGVar(wb);
 						AscCommonExcel.g_DefNameWorksheet = new AscCommonExcel.Worksheet(wb, -1);
 						let nEditor;
-						if (!(oApi)["asc_isSupportFeature"]("ooxml") || isLocalDesktop) {
+						if (!(oApi)["asc_isSupportFeature"]("ooxml") || isLocalDesktop || (oPortalData && oPortalData["binary"])) {
 							let binaryData = stream;
-							if (!isLocalDesktop) {
+							if (!isLocalDesktop && !(oPortalData && oPortalData["binary"])) {
 								binaryData = null;
 								let jsZlib = new AscCommon.ZLib();
 								if (!jsZlib.open(stream)) {

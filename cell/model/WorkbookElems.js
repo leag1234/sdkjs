@@ -13746,6 +13746,12 @@ function RangeDataManagerElem(bbox, data)
 	asc_CPageOptions.prototype.initPrintTitles = function () {
 		// the function was added only to pass to the interface the current print titles, which are stored as a named range
 
+		// A copy made for the print panel has no worksheet: it already carries the print titles read from the
+		// sheet, or the ones chosen in the panel, so keep them.
+		if (!this.ws) {
+			return;
+		}
+
 		this.printTitlesWidth = null;
 		this.printTitlesHeight = null;
 

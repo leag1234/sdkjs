@@ -3685,7 +3685,7 @@
 	PDFEditorApi.prototype.put_TextPrFontSize = function(size) {
 		let oDoc = this.getPDFDoc();
 		oDoc.DoAction(function() {
-			oDoc.AddToParagraph(new AscCommonWord.ParaTextPr({FontSize : Math.min(size, 300)}));
+			oDoc.AddToParagraph(new AscCommonWord.ParaTextPr({FontSize : Math.min(size, AscCommon.FONT_SIZE_MAX_WORD)}));
 		}, AscDFH.historydescription_Presentation_ParagraphAdd, this);
 	};
 	PDFEditorApi.prototype.put_TextPrFontName = function(name) {

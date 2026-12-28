@@ -1664,6 +1664,31 @@
 		return Asc.editor.WordControl.m_oDrawingDocument.AutoShapesTrack;
 	};
 
+	// Dotted rectangle (in mm) for Word's "Show text boundaries"; screen only, never printed or exported.
+	CGraphics.prototype.DrawTextBoundary = function(x, y, w, h)
+	{
+		var ctx = this.m_oContext;
+		if (!ctx)
+			return;
+		var x1 = this.m_oFullTransform.TransformPointX(x, y), y1 = this.m_oFullTransform.TransformPointY(x, y);
+		var x2 = this.m_oFullTransform.TransformPointX(x + w, y + h), y2 = this.m_oFullTransform.TransformPointY(x + w, y + h);
+		x1 = (x1 >> 0) + 0.5; y1 = (y1 >> 0) + 0.5; x2 = (x2 >> 0) + 0.5; y2 = (y2 >> 0) + 0.5;
+		var bIntegerGrid = this.m_bIntegerGrid;
+		if (!bIntegerGrid)
+			this.SetIntegerGrid(true);
+		var ratio = AscCommon.AscBrowser.retinaPixelRatio || 1;
+		ctx.save();
+		ctx.beginPath();
+		ctx.strokeStyle = this.isDarkMode ? "rgba(225, 225, 225, 0.6)" : "rgba(128, 128, 128, 0.7)";
+		ctx.lineWidth = Math.max(1, ratio >> 0);
+		if (ctx.setLineDash)
+			ctx.setLineDash([Math.max(1, ratio >> 0), Math.max(2, (2 * ratio) >> 0)]);
+		ctx.rect(x1, y1, x2 - x1, y2 - y1);
+		ctx.stroke();
+		ctx.restore();
+		if (!bIntegerGrid)
+			this.SetIntegerGrid(false);
+	};
 	CGraphics.prototype.DrawHeaderEdit = function(yPos, lock_type, sectionNum, bIsRepeat, type)
 	{
 		this.StartDrawShape();
