@@ -1351,10 +1351,18 @@
 		if (AscCommon.AscBrowser.isChrome &&
 			this.Api.editorId === AscCommon.c_oEditorId.Word)
 		{
-			if (targetHeight > 0)
+			// The IME gets the box of the text in the textarea, not its line: a small font in a high line gives a small
+			// box in the middle of the line. Make the text as high as the space from the top of the caret to the bottom
+			// that is asked for (1.15 is the height of a line of Arial).
+			var nAreaHeight = (compositionBottom === undefined) ? targetHeight : (compositionBottom - targetY);
+			if (nAreaHeight > 0)
 			{
-				this.HtmlArea.style.height = targetHeight + "px";
-				this.HtmlArea.style.lineHeight = targetHeight + "px";
+				this.HtmlArea.style.height = nAreaHeight + "px";
+				this.HtmlArea.style.lineHeight = nAreaHeight + "px";
+				this.HtmlArea.style.fontSize = (nAreaHeight / 1.15) + "px";
+				// one line: a wrapped text would put the caret of the textarea elsewhere
+				this.HtmlArea.style.whiteSpace = "pre";
+				this.HtmlArea.style.width = Math.max(200, Math.ceil(this.getCompositionTextWidth()) + nAreaHeight) + "px";
 			}
 			var oTargetRect = AscCommon.UI.getBoundingClientRect(oTarget);
 			var oDivRect    = AscCommon.UI.getBoundingClientRect(this.HtmlDiv);
@@ -1364,14 +1372,10 @@
 			// scrollTop = scrollHeight above: with several lines the composition line is the last
 			// visible one, whose bottom is the textarea's client bottom rather than the first line's.
 			var nVisibleHeight = (this.HtmlArea.scrollHeight > this.HtmlArea.clientHeight) ? this.HtmlArea.clientHeight : nLineHeight;
-			// During composition the editor caret is already at the end of the
-			// composed text, and the IME places its candidate window at the
-			// textarea caret (left edge + width of the composition text inside
-			// the textarea). Aligning the left edge with the editor caret would
-			// count that offset twice, so align the textarea caret instead.
-			var nLeft = oTargetRect.left - oDivRect.left;
-			if (this.IsComposition)
-				nLeft -= this.getCompositionTextWidth();
+			// The editor caret is at the end of the text of the textarea (the composition, and the text typed before it),
+			// and the IME places its candidate window at the textarea caret (left edge + width of this text). Aligning
+			// the left edge with the editor caret would count that offset twice, so align the textarea caret instead.
+			var nLeft = oTargetRect.left - oDivRect.left - this.getCompositionTextWidth();
 			this.HtmlArea.style.left = nLeft + "px";
 			this.HtmlArea.style.top  = (compositionBottom === undefined)
 				? (oTargetRect.bottom - oDivRect.top - nVisibleHeight) + "px"

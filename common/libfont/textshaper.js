@@ -121,6 +121,13 @@
 		this.ResetBuffer();
 		
 		let oFontInfo = this.GetFontInfo(this.FontSlot);
+
+		// No font at all: the file of the first font of the document could not be read. Use another loaded font.
+		if (!this.FontId)
+			this.FontId = AscCommon.g_oTextMeasurer.SetFallbackFont(oFontInfo.Style);
+		if (!this.FontId)
+			return this.ClearBuffer();
+
 		let nFontId   = AscCommon.FontNameMap.GetId(this.FontId.m_pFaceInfo.family_name);
 		AscCommon.g_oTextMeasurer.SetFontInternal(this.FontId.m_pFaceInfo.family_name, AscFonts.MEASURE_FONTSIZE, oFontInfo.Style);
 

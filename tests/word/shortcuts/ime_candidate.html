@@ -202,6 +202,81 @@ QUnit.test("composition: textarea bottom follows the provided line bottom", func
 		"textarea bottom is the composition bottom");
 });
 
+// The box that the IME gets: the text in the textarea, not the line around it.
+function textareaTextBox(input)
+{
+	var style = window.getComputedStyle(input.HtmlArea);
+	var mirror = document.createElement("div");
+	["fontFamily", "fontSize", "fontWeight", "lineHeight", "whiteSpace"].forEach(function(name) { mirror.style[name] = style[name]; });
+	mirror.style.position = "fixed";
+	mirror.style.top = "0px";
+	mirror.textContent = input.HtmlArea.value;
+	document.body.appendChild(mirror);
+	var range = document.createRange();
+	range.selectNodeContents(mirror);
+	var textRect = range.getBoundingClientRect();
+	var top = input.HtmlArea.getBoundingClientRect().top + textRect.top - mirror.getBoundingClientRect().top;
+	document.body.removeChild(mirror);
+	return { top: top, bottom: top + textRect.height };
+}
+
+QUnit.test("composition: the text of the textarea is as high as the composed line (#102)", function(assert)
+{
+	[20, 100].forEach(function(size)
+	{
+		var input = makeInput();
+		input.IsComposition = true;
+		input.HtmlArea.value = "あ";
+		input.HtmlArea.selectionEnd = 1;
+		input.move(0, 100, size, 100 + size * 1.2);
+		var box = textareaTextBox(input);
+		var bottom = input.FixedPosCheckElementY + 100 + size * 1.2;
+		assert.ok(Math.abs(box.bottom - bottom) <= 0.05 * size + 1, "text bottom " + box.bottom + " vs " + bottom);
+		assert.ok(box.bottom - box.top > size, "text height " + (box.bottom - box.top));
+	});
+});
+
+QUnit.test("the text typed before does not move the caret of the textarea (#102)", function(assert)
+{
+	var input = makeInput();
+	input.IsComposition = false;
+	input.HtmlArea.value = "Hello ";
+	input.HtmlArea.selectionEnd = 6;
+	input.move(0, 100, 40, 160);
+	assert.ok(Math.abs(textareaCaretX(input) - editorCaretX(input)) <= 2,
+		"caret x " + textareaCaretX(input) + " vs editor " + editorCaretX(input));
+});
+
+QUnit.test("Linux: the position before the first character has room for an East Asian line (#102)", function(assert)
+{
+	createCompositionEditor(100);
+	var drawingDocument = AscTest.DrawingDocument;
+	var isLinuxOS = AscCommon.AscBrowser.isLinuxOS;
+	var inputContext = AscCommon.g_inputContext;
+	var bottom;
+	AscCommon.g_inputContext = { IsComposition: false, move: function(x, y, height, compositionBottom) { bottom = compositionBottom; } };
+	try
+	{
+		var koef = g_dKoef_mm_to_pix;
+		drawingDocument.TargetHtmlElementTop = 0;
+		AscCommon.AscBrowser.isLinuxOS = true;
+		drawingDocument.SetTargetSize(20, 15, 20, 20);
+		drawingDocument.MoveTargetInInputContext();
+		assert.ok(Math.abs(bottom - 30.8 * koef) <= 3, "Latin line: " + bottom);
+		drawingDocument.SetTargetSize(20, 15, 25, 31);
+		drawingDocument.MoveTargetInInputContext();
+		assert.ok(Math.abs(bottom - 25 * koef) <= 3, "line with an East Asian text: " + bottom);
+		AscCommon.AscBrowser.isLinuxOS = false;
+		drawingDocument.MoveTargetInInputContext();
+		assert.strictEqual(bottom, undefined, "other systems ask for the position during the composition");
+	}
+	finally
+	{
+		AscCommon.AscBrowser.isLinuxOS = isLinuxOS;
+		AscCommon.g_inputContext = inputContext;
+	}
+});
+
 QUnit.test("no composition: textarea bottom keeps the previous behavior", function(assert)
 {
 	var input = makeInput();

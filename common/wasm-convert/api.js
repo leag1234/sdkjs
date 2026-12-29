@@ -42,7 +42,7 @@
   if (!formats[from] || !formats[to]) throw error('format','Unsupported conversion format');
   if (!(input instanceof Uint8Array) && !(input instanceof ArrayBuffer)) throw error('input','Expected document bytes');
   if (options.signal && options.signal.aborted) throw error('cancelled','Conversion cancelled');
-  var runtime=new URL(options.runtime || 'runtime/aea2655faafd-2b494c91c533-st/',base);
+  var runtime=new URL(options.runtime || 'runtime/297c2cdee6e9-28ab4ca5c1fd-st/',base);
   if (!runtime.pathname.endsWith('/')) runtime.pathname += '/';
   if (runtime.origin !== window.location.origin) throw error('runtime','Conversion runtime must be same-origin');
   var bytes=new Uint8Array(input instanceof ArrayBuffer?input.slice(0):input.slice()),files=[];

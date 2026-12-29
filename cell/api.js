@@ -10064,6 +10064,8 @@ var editor;
 					oThis.wb && oThis.wb.externalSelectionController.onExternalChangeSelection(event.data);
 				} else if ("SetFormulaEditMode" === event.data.type) {
 					oThis.wb && oThis.wb.externalSelectionController.onExternalSetFormulaMode(event.data);
+				} else if ("ExternalDocumentPath" === event.data.type) {
+					oThis.wb && oThis.wb.externalSelectionController.onExternalDocumentPath(event.data);
 				} else if ("CloseTab" === event.data.type) {
 					//console.log("closeTab")
 				} else if ("ClipboardChange" === event.data.type) {

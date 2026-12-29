@@ -7712,7 +7712,57 @@
 
 		// Flag to enable handling of document visibility changes
 		this.supportVisibilityChangeOption = false;
+
+		// link from the workbook whose formula is edited to this workbook (local desktop files)
+		this.localLink = null;
 	}
+
+	/**
+	 * Tells the other open workbooks where the workbook of the edited formula is, so that they can write a link
+	 * with a folder. Only the desktop application knows this location (Api["eoExternalLinks"]).
+	 */
+	CExternalSelectionController.prototype.sendLocalDocumentPath = function() {
+		let oThis = this;
+		let localLinks = this.wb.Api && this.wb.Api["eoExternalLinks"];
+		if (!localLinks) {
+			return;
+		}
+		localLinks["documentPath"]().then(function(path) {
+			oThis.sendExternalEvent({type: "ExternalDocumentPath", id: oThis.wb.Api.DocInfo.Id, path: path});
+		}, function() {});
+	};
+
+	/**
+	 * Prepares the link to this workbook for the workbook whose formula is edited
+	 * @param {Object} data - id and path of the workbook of the formula, path is null when it was never saved
+	 */
+	CExternalSelectionController.prototype.onExternalDocumentPath = function(data) {
+		let oThis = this;
+		let localLinks = this.wb.Api && this.wb.Api["eoExternalLinks"];
+		let mode = this.getExternalFormulaEditMode();
+		if (!localLinks || !mode || mode.id !== data.id) {
+			return;
+		}
+		localLinks["linkFrom"](data.path).then(function(link) {
+			if (oThis.getExternalFormulaEditMode() === mode) {
+				oThis.localLink = link || null;
+			}
+		}, function() {});
+	};
+
+	/**
+	 * Book and sheet part of a reference to this workbook, for example 'Reports/[Sales.xlsx]Data'
+	 * @param {string} sheetName
+	 * @returns {string|null} null when the location of this workbook is not known
+	 */
+	CExternalSelectionController.prototype.getLocalLinkPrefix = function(sheetName) {
+		if (!this.localLink || !this.getExternalFormulaEditMode()) {
+			return null;
+		}
+		let split = Math.max(this.localLink.lastIndexOf("/"), this.localLink.lastIndexOf("\\")) + 1;
+		let prefix = this.localLink.substring(0, split) + "[" + this.localLink.substring(split) + "]" + sheetName;
+		return "'" + prefix.replace(/'/g, "''") + "'!";
+	};
 
 	/**
 	 * Cleans up controller state
@@ -7722,6 +7772,7 @@
 		this.activeTabFormula = null;
 		this.selfActiveTabFormula = null;
 		this.lockSendChangeSelection = false;
+		this.localLink = null;
 	};
 
 	/**
@@ -7881,11 +7932,17 @@
 		}
 
 		this.setExternalFormulaEditMode(!data.isClose ? {id: data.id} : null);
+		this.localLink = null;
 
 		if (this.wb.getCellEditMode() && data.isClose && (isExternalFormulaEditMode || this.wb.isFormulaEditMode)) {
 			var cancelClose = isExternalFormulaEditMode ? true : !data.saveValue;
 			this.wb.closeCellEditor(cancelClose);
 			this.clean();
+			// the formula belongs to this workbook and was finished in another one: come back here, as Excel does
+			let localLinks = this.wb.Api && this.wb.Api["eoExternalLinks"];
+			if (!isExternalFormulaEditMode && localLinks) {
+				localLinks["activate"]();
+			}
 		} else if (!this.supportVisibilityChangeOption && !this.wb.getCellEditMode() && !data.isClose) {
 			this.onOpenCellEditor();
 		}
@@ -7973,6 +8030,7 @@
 				type: "SetFormulaEditMode",
 				id: this.wb.Api.DocInfo.Id
 			});
+			this.sendLocalDocumentPath();
 		}
 	};
 

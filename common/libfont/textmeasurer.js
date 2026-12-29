@@ -157,6 +157,28 @@
 			return {Font : oFont, CodePoint : codePoint};
 		},
 
+		/**
+		 * Set the first font that can be used, when the requested one has no readable file
+		 * @param style {number}
+		 * @returns {?AscFonts.CFontFile} null when no font is loaded
+		 */
+		SetFallbackFont : function(style)
+		{
+			this.SetFontInternal("Arial", AscFonts.MEASURE_FONTSIZE, style);
+
+			let infos = AscFonts.g_font_infos || [];
+			let files = AscFonts.g_font_files || [];
+			for (let i = 0; i < infos.length && !this.GetCurrentFont(); ++i)
+			{
+				// ASCW3 only has the special symbols of the editor
+				let file = files[infos[i].indexR];
+				if (file && 0 === file.Status && "ASCW3" !== infos[i].Name)
+					this.SetFontInternal(infos[i].Name, AscFonts.MEASURE_FONTSIZE, style);
+			}
+
+			return this.GetCurrentFont();
+		},
+
 		GetCurrentFont : function()
 		{
 			return this.m_oManager.m_pFont;

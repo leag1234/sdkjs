@@ -1778,10 +1778,14 @@ Paragraph.prototype.Internal_Recalculate_CurPos = function(updateCurPos, updateT
 		let targetH = target.h;
 		let ascent  = target.ascent;
 		let targetBottomOffset = 0;
+		let lineTextHeight = 0;
 		let paraLine = this.Lines[CurLine];
 		let paraPage = this.Pages[CurPage];
 		if (paraLine && paraPage)
+		{
 			targetBottomOffset = paraPage.Y + paraLine.Bottom - targetY;
+			lineTextHeight = paraLine.Metrics.TextAscent + paraLine.Metrics.TextDescent;
+		}
 		
 		let color = positionCalculator.getTargetColor();
 		
@@ -1846,7 +1850,7 @@ Paragraph.prototype.Internal_Recalculate_CurPos = function(updateCurPos, updateT
 		}
 		
 		drawingDocument.SetTargetColor(color.r, color.g, color.b);
-		drawingDocument.SetTargetSize(targetH, ascent, targetBottomOffset);
+		drawingDocument.SetTargetSize(targetH, ascent, targetBottomOffset, lineTextHeight);
 		drawingDocument.UpdateTargetTransform(transform);
 		drawingDocument.UpdateTarget(targetX, targetY, absPage);
 	}

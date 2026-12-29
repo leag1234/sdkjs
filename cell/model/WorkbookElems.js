@@ -15245,7 +15245,8 @@ function RangeDataManagerElem(bbox, data)
 		//path
 		//referenceData
 		if (obj["path"] !== this.Id) {
-			this.setId(this._checkAndCorrectPath(obj["path"], obj["filePath"]));
+			// isLink: the path is already written as a link of this workbook
+			this.setId(obj["isLink"] ? obj["path"] : this._checkAndCorrectPath(obj["path"], obj["filePath"]));
 		}
 
 		if (obj["referenceData"] && (!this.referenceData || this.referenceData["instanceId"] !== obj["referenceData"]["instanceId"] ||
@@ -15639,7 +15640,8 @@ function RangeDataManagerElem(bbox, data)
 	ExternalReference.prototype.updateData = function (arr, oPortalData, noData, workbook) {
 		var t = this;
 		var isChanged = false;
-		var cloneER = this.clone();
+		// with the sheets: an undo puts this copy back, and without sheet names the saved formulas are broken
+		var cloneER = this.clone(true);
 
 		let existedWsArray = [];
 		for (var i = 0; i < arr.length; i++) {

@@ -1929,6 +1929,9 @@ function TransformRectByMatrix(m, arr, offX, offY, koefX, koefY)
 	return ret;
 }
 
+// How much a line of Latin text grows, in caret heights, when it gets a character of an East Asian font (Noto CJK)
+var EAST_ASIAN_LINE_GROWTH = 0.54;
+
 function CDrawingDocument()
 {
 	this.IsLockObjectsEnable = false;
@@ -1968,6 +1971,7 @@ function CDrawingDocument()
 	this.m_lTargetPage = -1;
 	this.m_dTargetSize = 1;
 	this.m_dTargetBottomOffset = 0;
+	this.m_dTargetLineTextHeight = 0;
 
 	this.TargetCursorColor = {R: 0, G: 0, B: 0};
 
@@ -2245,10 +2249,11 @@ function CDrawingDocument()
 		this.TargetCursorColor.B = b;
 	};
 
-	this.SetTargetSize = function (size, ascent, bottomOffset)
+	this.SetTargetSize = function (size, ascent, bottomOffset, lineTextHeight)
 	{
 		this.m_dTargetSize = size;
 		this.m_dTargetBottomOffset = (bottomOffset === undefined) ? 0 : bottomOffset;
+		this.m_dTargetLineTextHeight = (lineTextHeight === undefined) ? 0 : lineTextHeight;
 		//this.TargetHtmlElement.style.height = Number(this.m_dTargetSize * this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100) + "px";
 		//this.TargetHtmlElement.style.width = "2px";
 	};
@@ -2355,16 +2360,24 @@ function CDrawingDocument()
 	{
 		if (AscCommon.g_inputContext)
 		{
-			var targetSizePx = (this.m_dTargetSize * this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100) >> 0;
-			// During IME composition the OS opens the candidate window under the input area:
-			// put its bottom at the bottom of the composed line, which can be lower than the caret
-			// (East Asian fallback fonts have a bigger descent than the caret's font).
+			var koef = this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100;
+			var targetSizePx = (this.m_dTargetSize * koef) >> 0;
+			// The OS opens the IME candidate window under the input area: during a composition its bottom is the bottom
+			// of the composed line, which can be lower than the caret (East Asian fallback fonts are taller).
 			var targetBottomPx;
 			if (AscCommon.g_inputContext.IsComposition)
 			{
-				targetBottomPx = this.TargetHtmlElementTop
-					+ ((this.m_dTargetBottomOffset * this.m_oWordControl.m_nZoomValue * g_dKoef_mm_to_pix / 100) >> 0)
-					+ 2;
+				targetBottomPx = this.TargetHtmlElementTop + ((this.m_dTargetBottomOffset * koef) >> 0) + 2;
+			}
+			else if (AscCommon.AscBrowser.isLinuxOS && this.m_dTargetSize > 0)
+			{
+				// On Linux, Chromium gives the caret position to the input method only with the next key. The window
+				// for the first character therefore opens at the position from before the composition: leave the room
+				// that the line will need for this character, unless the line already has such a tall text.
+				var bottomOffset = Math.max(this.m_dTargetBottomOffset, this.m_dTargetSize);
+				if (this.m_dTargetLineTextHeight < 1.25 * this.m_dTargetSize)
+					bottomOffset += EAST_ASIAN_LINE_GROWTH * this.m_dTargetSize;
+				targetBottomPx = this.TargetHtmlElementTop + ((bottomOffset * koef) >> 0) + 2;
 			}
 			AscCommon.g_inputContext.move(this.TargetHtmlElementLeft, this.TargetHtmlElementTop, targetSizePx, targetBottomPx);
 		}

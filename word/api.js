@@ -9187,8 +9187,20 @@ background-repeat: no-repeat;\
 			{
 				this.WordControl.m_nZoomType = 0;
 				this.WordControl.zoom_Fire(0, this.WordControl.m_nZoomValue);
+				// ElixirOffice (#210): leaving Multiple Pages brings the insertion point back on screen, as Word does.
+				// Deferred, so that a zoom the interface sets right after (100%, page width) comes first.
+				let oApi = this;
+				setTimeout(function() { oApi.private_ElixirScrollToTarget(); }, 0);
 			}
 		}
+	};
+	asc_docs_api.prototype.private_ElixirScrollToTarget = function() {
+		let oLogicDocument = this.WordControl && this.WordControl.m_oLogicDocument;
+		let oDrawingDocument = this.WordControl && this.WordControl.m_oDrawingDocument;
+		if (!oLogicDocument || !oDrawingDocument || this.WordControl.pageViewMode === AscCommonWord.EditorPageViewMode.MultiPage)
+			return;
+		oDrawingDocument.isScrollToTargetAttack = true;
+		oLogicDocument.private_UpdateCursorXY(true, true);
 	};
 	asc_docs_api.prototype.GetPagelessMode = function() {
 		return !!(this.WordControl && this.WordControl.isPagelessMode);

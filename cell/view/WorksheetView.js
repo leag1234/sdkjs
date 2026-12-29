@@ -14456,7 +14456,11 @@ function isAllowPasteLink(pastedWb) {
 					let fromPath = isLocalDesktop && externalSelectionController && externalSelectionController.activeTabFormula && externalSelectionController.activeTabFormula.path;
 					let thisPath = isLocalDesktop && window["AscDesktopEditor"]["LocalFileGetSourcePath"]();
 					let titleName;
-					if (fromPath && thisPath) {
+					let localPrefix = externalSelectionController && externalSelectionController.getLocalLinkPrefix(this.model.getName());
+					if (localPrefix) {
+						name = localPrefix + name;
+						addSheet = false;
+					} else if (fromPath && thisPath) {
 						titleName = buildRelativePath(thisPath, fromPath);
 						exPath = "[" + titleName + "]"
 						name = "'" + exPath + this.model.getName() + "'!" + name;
